@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LLMProvider } from '../core/ai';
-import { ask, converse, detectIntent, NOTHING, reattribute, verify, type Evidence } from '../core/assistant';
+import { ask, converse, detectIntent, NOTHING, reattribute, UNSURE, verify, type Evidence } from '../core/assistant';
 import { isoDate } from '../core/dates';
 import { groupByItem, search } from '../core/search';
 import { newRepo, note } from './helpers';
@@ -8,7 +8,7 @@ import { newRepo, note } from './helpers';
 const now = new Date(2026, 11, 23, 9), T = isoDate(now);
 /** Stands in for a model so the checks around it can be tested. Real models are exercised in e2e.test.ts and eval.ts. */
 const scripted = (text: string, spy?: (p: string) => void): LLMProvider => ({
-  place: 'device', label: 'scripted', budget: 4000, json: async () => ({}),
+  place: 'device', label: 'scripted', budget: 4000, json: async () => ({ answers: true }),
   async *stream(m) { spy?.(m.at(-1)!.content); yield text; },
 });
 
@@ -42,7 +42,7 @@ describe('answers from records', () => {
     const repo = await newRepo(), a = await ask('Remind me to call Ana tomorrow at 3pm', [], { repo, llm: null, embedder: null, now });
     expect(a.state).toBe('action');
     expect(await repo.count('task')).toBe(0);
-    expect((await repo.get('suggestion', a.suggestionId!))!.payload).toEqual({ title: 'Call Ana', due_date: '2026-12-24', due_time: '15:00' });
+    expect((await repo.get('suggestion', a.suggestionIds![0]!))!.payload).toEqual({ title: 'Call Ana', due_date: '2026-12-24', due_time: '15:00' });
   });
 });
 
@@ -68,6 +68,21 @@ describe('answers from saved text', () => {
     await note(repo, 'Flat', 'The boiler code is 7731.');
     const broken: LLMProvider = { ...scripted(''), async *stream() { yield 'The'; throw new Error('out of memory'); } };
     for (const llm of [null, broken]) expect(await ask('boiler code', [], { repo, llm, embedder: null, now })).toMatchObject({ state: 'data', content: expect.stringContaining('7731'), citations: [{ label: 'Flat' }] });
+  });
+  it('takes a second look when the source lacks a word of the question', async () => {
+    const repo = await newRepo();
+    await note(repo, 'Piano', 'The tuner came for an hour and charged 95 EUR.');
+    const looks: string[] = [], says = (answers: unknown): LLMProvider => ({ ...scripted('The charge was 95 EUR [1].'), place: 'hub', json: async (m) => { looks.push(m.at(-1)!.content); if (answers instanceof Error) throw answers; return { answers }; } });
+    const about = (q: string, r: unknown) => ask(q, [], { repo, llm: says(r), embedder: null, now });
+    const other = await about('What did the plumber charge for an hour?', false);
+    expect([other.state, other.content.startsWith(UNSURE), other.content.includes('The tuner came'), other.citations.length]).toEqual(['data', true, true, 1]);
+    expect(looks[0]).toMatch(/Piano[\s\S]*95 EUR[\s\S]*Question: What did the plumber charge for an hour\?/);
+    expect((await about('What did the plumber charge for an hour?', true)).state).toBe('grounded');
+    expect((await about('What did the plumber charge for an hour?', new Error('gone'))).state).toBe('unverified');
+    expect((await about('What did the plumber charge for an hour?', {})).state).toBe('unverified');
+    looks.length = 0;
+    expect((await about('What did the tuner charge for an hour?', false)).state).toBe('grounded');
+    expect(looks).toEqual([]);
   });
   it('understands a follow-up question', async () => {
     const repo = await newRepo();
@@ -136,6 +151,8 @@ describe('citations point at the source that says it', () => {
     await note(repo, 'Boiler', 'The boiler is serviced every October by Heatwise.');
     const phone = await ask('Who services the boiler?', [], { repo, llm: scripted(NOTHING), embedder: null, now });
     expect(phone.content).toContain('no clear answer'); expect(phone.content).toContain('Heatwise'); expect(phone.citations).toHaveLength(1);
-    expect((await ask('Who services the boiler?', [], { repo, llm: { ...scripted(NOTHING), place: 'hub' }, embedder: null, now })).state).toBe('no_evidence');
+    const hub = (answers: boolean) => ask('Who services the boiler?', [], { repo, llm: { ...scripted(NOTHING), place: 'hub', json: async () => ({ answers }) }, embedder: null, now });
+    expect((await hub(false)).state).toBe('no_evidence');
+    expect(await hub(true)).toMatchObject({ state: 'data', citations: [{ n: 1 }] });
   });
 });

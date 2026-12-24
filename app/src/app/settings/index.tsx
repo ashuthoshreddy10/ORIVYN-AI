@@ -1,7 +1,7 @@
 import Constants from 'expo-constants';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { useRouter } from 'expo-router';
-import { ChevronRight, Cpu, Database, Server, SunMedium } from 'lucide-react-native';
+import { Activity, Bell, ChevronRight, Cpu, Database, Server, SunMedium } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { Alert, AppState, Linking } from 'react-native';
 import { CURRENCIES } from '@core/money';
@@ -33,6 +33,8 @@ export default function Settings() {
       <Row title="Models on this phone" detail={models.length ? `${models.length} installed` : 'None installed'} left={<Cpu size={21} color={t.accent} />} right={more} onPress={() => router.push('/settings/models')} />
       <Row title="Your data" detail="Export, back up, restore, delete" left={<Database size={21} color={t.accent} />} right={more} onPress={() => router.push('/settings/data')} />
       <Row title="Home and briefing" detail={s.morning ? `Every morning at ${s.hour}:00` : 'Choose what Home shows'} left={<SunMedium size={21} color={t.accent} />} right={more} onPress={() => router.push('/settings/briefing')} />
+      <Row title="Reminders" detail="What will be sent, and when" left={<Bell size={21} color={t.accent} />} right={more} onPress={() => router.push('/reminders')} />
+      <Row title="How it is running" detail="Speed and problems on this phone" left={<Activity size={21} color={t.accent} />} right={more} onPress={() => router.push('/settings/health')} />
       {!allowed && <Notice tone="due" action="Turn on reminders" onAction={() => void askForNotifications().then((ok) => { setAllowed(ok); if (!ok) void Linking.openSettings(); })}>Notifications are off, so reminders will not reach you.</Notice>}
       {allowed && !exact && <Notice tone="due" action="Allow exact alarms" onAction={() => void Linking.sendIntent('android.settings.REQUEST_SCHEDULE_EXACT_ALARM')}>Android may deliver reminders up to an hour late until you allow exact alarms.</Notice>}
       <Section title="You">

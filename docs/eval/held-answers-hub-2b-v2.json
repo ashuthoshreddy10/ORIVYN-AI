@@ -1,0 +1,41 @@
+{
+ "part": "held-answers",
+ "label": "hub-2b-v2",
+ "date": "2026-12-24",
+ "result": {
+  "correct answers": {
+   "hit": 16,
+   "of": 16,
+   "share": 1
+  },
+  "of these, answered by the model itself": 14,
+  "of these, shown as a quoted passage": 2,
+  "wrong but marked as checked": 0,
+  "citations pointing at the right note": {
+   "hit": 16,
+   "of": 16,
+   "share": 1
+  },
+  "answers with a citation": {
+   "hit": 16,
+   "of": 16,
+   "share": 1
+  },
+  "claimed no answer, when nothing was saved": {
+   "hit": 8,
+   "of": 8,
+   "share": 1
+  },
+  "seconds per answer": {
+   "median": 4.2,
+   "p90": 4.7
+  },
+  "seconds to first word": 1,
+  "tokens per answer, estimated": {
+   "in": 267,
+   "out": 20
+  },
+  "wrong": []
+ },
+ "seconds": 47
+}

@@ -18,6 +18,7 @@ if [[ "${OSTYPE:-}" == msys* || "${OSTYPE:-}" == cygwin* ]]; then
 fi
 cd "$APP"
 [ -d node_modules/expo ] || npm install --no-audit --no-fund
+node patches/apply.mjs
 STAMP=$(cat app.config.ts plugins/*.js package.json assets/*.png modules/*/expo-module.config.json | sha256sum | cut -c1-16)-$ORIVYN_ABIS
 if [ ! -d android ] || [ "$(cat android/.stamp 2>/dev/null)" != "$STAMP" ]; then npx expo prebuild --platform android --no-install; echo "$STAMP" > android/.stamp; fi
 if [ -n "${ORIVYN_MIRROR_CMAKE:-}" ]; then printf 'sdk.dir=%s\ncmake.dir=%s\n' "$(cygpath -m "$ANDROID_HOME")" "$ORIVYN_MIRROR_CMAKE" > android/local.properties; fi

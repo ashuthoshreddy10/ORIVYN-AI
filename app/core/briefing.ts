@@ -2,11 +2,30 @@ import { addDays, isoDate, sayDate } from './dates';
 import { formatMoney, nextRenewal } from './money';
 import type { Repo } from './repo';
 import type { Item, Subscription, Suggestion, Task } from './schema';
-import { isOverdue, urgentFirst } from './tasks';
+import { findEntities, search } from './search';
+import { isOverdue, planReminders, urgentFirst, type Reminder } from './tasks';
 
 export interface Briefing {
   greeting: string; line: string;
   today: Task[]; overdue: Task[]; upcoming: Task[]; renewals: { sub: Subscription; date: string }[]; review: Suggestion[]; recent: Item[]; opened: Item[]; failed: Item[];
+  /** The next reminder within a day. */ reminder: Reminder | null; /** Open, without a date, and either important or old. */ waiting: Task[]; /** Saved items that belong to what is coming up. */ helpful: { item: Item; task: Task }[];
+}
+
+/** For each task that is coming up, the saved item that fits it: where it came from, what mentions the same person or place, or what uses its words. */
+export async function helpfulFor(repo: Repo, tasks: Task[], limit = 3): Promise<{ item: Item; task: Task }[]> {
+  const out: { item: Item; task: Task }[] = [];
+  for (const task of tasks.slice(0, 6)) {
+    if (out.length === limit) break;
+    let id = task.item_id;
+    if (!id || !(await repo.get('item', id))) {
+      const names = (await findEntities(repo, task.title)).filter((e) => (e.type === 'person' || e.type === 'org' || e.type === 'place') && ` ${task.title.toLowerCase()} `.includes(` ${e.name.toLowerCase()} `));
+      id = names.length ? (await repo.list('item', 'id IN (SELECT item_id FROM mention WHERE entity_id = ? AND deleted = 0)', [names[0]!.id], 'ORDER BY created_at DESC LIMIT 1'))[0]?.id ?? null : null;
+      id ??= (await search(repo, task.title, { kinds: ['item', 'chunk'] })).find((h) => h.coverage >= 0.75)?.item_id ?? null;
+    }
+    const item = id && !out.some((o) => o.item.id === id) ? await repo.get('item', id) : null;
+    if (item) out.push({ item, task });
+  }
+  return out;
 }
 
 /** Counted from the user's records by code, so it cannot mention something that is not there. */
@@ -20,6 +39,10 @@ export async function briefing(repo: Repo, now: Date, name = ''): Promise<Briefi
   const seen = new Set(recent.map((i) => i.id)), opened = (await repo.list('item', "kind IN ('document','photo') AND id IN (SELECT item_id FROM opened)", [], 'ORDER BY (SELECT at FROM opened WHERE item_id = item.id) DESC LIMIT 8')).filter((i) => !seen.has(i.id)).slice(0, 4);
   const failed = await repo.list('item', "status = 'failed'", [], 'ORDER BY created_at DESC LIMIT 3');
 
+  const reminder = planReminders(await repo.list('task', 'remind_at > ? AND done_at IS NULL', [now.getTime()]), await repo.list('subscription', 'active = 1'), now, 1).find((r) => r.at < now.getTime() + 86_400_000) ?? null;
+  const waiting = await repo.list('task', 'done_at IS NULL AND due_date IS NULL AND (priority > 0 OR created_at < ?)', [now.getTime() - 14 * 86_400_000], 'ORDER BY priority DESC, created_at LIMIT 3');
+  const helpful = await helpfulFor(repo, [...dueToday, ...overdue, ...upcoming]);
+
   const parts: string[] = [], n = (c: number, w: string) => `${c === 1 ? 'one' : c} ${w}${c === 1 ? '' : 's'}`;
   if (dueToday.length) parts.push(`${n(dueToday.length, 'task')} due today`);
   if (overdue.length) parts.push(`${n(overdue.length, 'task')} overdue`);
@@ -29,6 +52,6 @@ export async function briefing(repo: Repo, now: Date, name = ''): Promise<Briefi
   if (!dueToday.length && next) line += ` Next up: ${next.title}, ${sayDate(next.due_date!, today)}.`;
   if (renewals[0]) line += ` ${renewals[0].sub.name} renews ${sayDate(renewals[0].date, today)} for ${formatMoney(renewals[0].sub.amount_minor, renewals[0].sub.currency)}.`;
   const hello = h < 5 ? 'Good evening' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
-  return { greeting: name ? `${hello}, ${name}` : hello, line, today: dueToday, overdue, upcoming, renewals, review, recent, opened, failed };
+  return { greeting: name ? `${hello}, ${name}` : hello, line, today: dueToday, overdue, upcoming, renewals, review, recent, opened, failed, reminder, waiting, helpful };
 }
 export { isOverdue };

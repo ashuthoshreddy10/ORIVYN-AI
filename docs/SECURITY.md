@@ -21,6 +21,7 @@ The export is a plain zip on purpose, so other programs can read it. The app say
 - **Every query is limited to the signed-in user.** Tests try to read, write and link across accounts.
 - **Rate limits** cover sign-in, sign-up and AI use.
 - **Logs** contain ids, timings and error types. They never contain content, questions or email addresses.
+- **The app's own list of problems and timings** (*Settings, How it is running*) stays on the phone, in the encrypted database. Quoted text, numbers, addresses and paths are removed first. Only the person can share it.
 - **Deletion is real.** Deleting an item empties its records, search index and files on the phone and the hub. Deleting the account removes all rows and files at once.
 - **No stray copies.** Pickers, the camera and the recorder leave a copy in the app's cache. It is deleted once the file is saved, and a wipe empties the whole cache.
 - **Phone backups leave ORIVYN's data out** (Android backup and iCloud), because the database key would not survive them. Use the app's own backup.

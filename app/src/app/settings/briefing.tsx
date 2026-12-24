@@ -2,7 +2,7 @@ import { saveSettings, useApp, type Settings } from '@/lib/app';
 import { askForNotifications } from '@/lib/notify';
 import { Chips, problem, Screen, Section, T, Toggle } from '@/ui/kit';
 
-const SECTIONS: [keyof Settings['sections'], string, string][] = [['review', 'To review', 'Tasks and expenses found in what you saved'], ['today', 'Today', 'Tasks that are due or overdue'], ['upcoming', 'Next 7 days', 'What is coming up'], ['renewals', 'Renewing soon', 'Subscriptions about to renew'], ['recent', 'Recently saved', 'The latest items']];
+const SECTIONS: [keyof Settings['sections'], string, string][] = [['capture', 'Quick capture', 'Write, record and scan from Home'], ['review', 'To review', 'Tasks and expenses found in what you saved'], ['today', 'Today', 'Tasks that are due or overdue'], ['helpful', 'May help', 'Saved items that belong to tasks coming up'], ['upcoming', 'Next 7 days', 'What is coming up'], ['waiting', 'Still open', 'Important or old tasks without a date'], ['renewals', 'Renewing soon', 'Subscriptions about to renew'], ['recent', 'Recently saved', 'The latest items']];
 export default function BriefingSettings() {
   const s = useApp((x) => x.settings);
   const morning = async (on: boolean) => { if (on && !(await askForNotifications())) return problem(new Error('Allow notifications for ORIVYN in the system settings first.'), 'Notifications are off'); await saveSettings({ morning: on }); };

@@ -3,14 +3,13 @@ import { Trash2 } from 'lucide-react-native';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { isoDate } from '@core/dates';
-import { CURRENCIES } from '@core/money';
+import { CURRENCIES, EXPENSE_TOPICS } from '@core/money';
 import type { Expense } from '@core/schema';
 import { getRepo, useApp } from '@/lib/app';
 import { useQuery } from '@/lib/hooks';
 import { Button, Chips, confirm, Field, IconButton, Screen, Section, success, T } from '@/ui/kit';
 import { AmountField, DateField, ItemRow } from '@/ui/parts';
 
-const TOPICS = ['groceries', 'eating out', 'home', 'transport', 'health', 'work', 'leisure', 'other'];
 export default function ExpenseScreen() {
   const { id } = useLocalSearchParams<{ id: string }>(), currency = useApp((s) => s.settings.currency), row = useQuery((r) => (id === 'new' ? Promise.resolve(null) : r.get('expense', id)), ['expense'], [id]);
   if (row === undefined) return <Screen title=""><View /></Screen>;
@@ -28,7 +27,7 @@ function Form({ row, currency }: { row: Expense | null; currency: string }) {
       <Chips label="Currency" wrap={false} value={cur} onChange={(c) => edit({ currency: c })} options={[currency, ...CURRENCIES.filter((c) => c !== currency)].map((c) => ({ value: c, label: c }))} />
       <Field label="Paid to" value={f.merchant ?? ''} onChangeText={(merchant) => edit({ merchant })} maxLength={120} />
       <DateField past label="Paid on" value={f.spent_on ?? null} onChange={(spent_on) => edit({ spent_on })} />
-      <Chips label="Topic" value={f.category ?? ''} onChange={(category) => edit({ category: category === f.category ? '' : category })} options={TOPICS.map((c) => ({ value: c, label: c.replace(/^./, (x) => x.toUpperCase()) }))} />
+      <Chips label="Topic" value={f.category ?? ''} onChange={(category) => edit({ category: category === f.category ? '' : category })} options={EXPENSE_TOPICS.map((c) => ({ value: c, label: c.replace(/^./, (x) => x.toUpperCase()) }))} />
       <Field label="Note" value={f.note ?? ''} onChangeText={(note) => edit({ note })} multiline />
       {source && <Section title="Comes from"><ItemRow item={source} first /></Section>}
     </Screen>

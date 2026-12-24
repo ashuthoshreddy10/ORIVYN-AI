@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Repo } from '@core/repo';
 import type { Kind } from '@core/schema';
 import { useNavigation, usePreventRemove } from 'expo-router';
-import { getRepo } from './app';
+import { getRepo, trouble } from './app';
 
 /** Runs a read now and again whenever one of the given kinds changes. Undefined until the first result. */
 export function useQuery<T>(read: (repo: Repo) => Promise<T>, kinds: Kind[], deps: unknown[] = []): T | undefined {
@@ -14,7 +14,7 @@ export function useQuery<T>(read: (repo: Repo) => Promise<T>, kinds: Kind[], dep
   useEffect(() => {
     const repo = getRepo();
     let live = true, timer: ReturnType<typeof setTimeout> | null = null;
-    const run = () => { timer = null; const n = ++latest.current; stable(repo).then((v) => { if (live && n === latest.current) setValue(v); }, () => undefined); };
+    const run = () => { timer = null; const n = ++latest.current; stable(repo).then((v) => { if (live && n === latest.current) setValue(v); }, (e) => trouble(`reading ${kinds.join(', ')}`, e)); };
     run();
     const off = repo.subscribe((changed) => { if (!timer && kinds.some((k) => changed.has(k))) timer = setTimeout(run, 60); });
     return () => { live = false; if (timer) clearTimeout(timer); off(); };

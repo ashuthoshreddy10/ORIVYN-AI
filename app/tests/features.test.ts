@@ -44,6 +44,7 @@ describe('tasks', () => {
     await repo.put('subscription', null, { name: 'Streamly', amount_minor: 999, currency: 'USD', period: 'monthly', next_renewal: '2026-12-01', remind_days: 2, active: true });
     const plan = planReminders(await repo.list('task'), await repo.list('subscription'), now);
     expect(plan.map((p) => [p.title, isoDate(new Date(p.at))])).toEqual([['Soon', '2026-12-23'], ['Streamly renews Friday', '2026-12-30']]);
+    expect(plan[1]!.ahead).toEqual({ title: 'Streamly', detail: 'Renews 1 Jan 2027, $9.99' }); // seen today, "Friday" would be the wrong one
   });
   it('accepting twice creates one task', async () => {
     const repo = await newRepo();

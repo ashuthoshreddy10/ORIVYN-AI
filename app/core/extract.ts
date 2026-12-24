@@ -5,7 +5,7 @@
  */
 import { findDates, isIsoDate, type FoundDate } from './dates';
 import { derivedId } from './ids';
-import { CURRENCIES, findMoney, parseAmount, toMinor } from './money';
+import { CURRENCIES, expenseTopic, findMoney, parseAmount, toMinor } from './money';
 import type { Repo } from './repo';
 import type { EntityType, Fact, Item, Origin, Period, SuggestionBody } from './schema';
 
@@ -233,9 +233,11 @@ export async function saveDraft(repo: Repo, item: Item, draft: Draft, stamp: str
   await repo.tx(async (t) => {
     // The user may answer a suggestion of the quick reading before the thorough one is done. Never ask the same thing twice.
     const decided = await t.list('suggestion', "item_id = ? AND state <> 'pending'", [item.id]);
+    const spent = draft.suggestions.some((s) => s.type === 'expense'), before = spent ? await t.list('expense', "category <> ''", [], 'ORDER BY created_at DESC LIMIT 500') : [];
+    const text = spent ? (await t.list('chunk', 'item_id = ?', [item.id], 'ORDER BY ord')).map((c) => c.text).join('\n') : '';
     for (const s of draft.suggestions) {
       if (decided.some((d) => d.type === s.type && (s.type !== 'task' || sameTask((d.payload as { title: string }).title, s.payload.title)))) continue;
-      const p = s.payload, key = s.type === 'task' ? loose(s.payload.title) : s.type;
+      const p = s.type === 'expense' && !s.payload.category ? { ...s.payload, category: expenseTopic(s.payload.merchant, text, before) } : s.payload, key = s.type === 'task' ? loose(s.payload.title) : s.type;
       const id = derivedId('suggestion', item.id, s.type, key);
       keep.add(id);
       await t.put('suggestion', id, { item_id: item.id, type: s.type, payload: p, quote: s.quote, confidence: s.confidence, origin: s.origin, state: 'pending', created_at: item.created_at } as never, machine);

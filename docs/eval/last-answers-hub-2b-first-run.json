@@ -1,0 +1,57 @@
+{
+ "part": "last-answers",
+ "label": "after",
+ "date": "2026-12-24",
+ "result": {
+  "correct answers": {
+   "hit": 14,
+   "of": 16,
+   "share": 0.875
+  },
+  "of these, answered by the model itself": 12,
+  "of these, shown as a quoted passage": 2,
+  "wrong but marked as checked": 0,
+  "citations pointing at the right note": {
+   "hit": 14,
+   "of": 14,
+   "share": 1
+  },
+  "answers with a citation": {
+   "hit": 14,
+   "of": 16,
+   "share": 0.875
+  },
+  "claimed no answer, when nothing was saved": {
+   "hit": 11,
+   "of": 12,
+   "share": 0.917
+  },
+  "seconds per answer": {
+   "median": 5,
+   "p90": 6
+  },
+  "seconds to first word": 1.3,
+  "tokens per answer, estimated": {
+   "in": 319,
+   "out": 24
+  },
+  "wrong": [
+   {
+    "q": "Who beat me at chess?",
+    "said": "I couldn't find anything you've saved about that.",
+    "state": "no_evidence"
+   },
+   {
+    "q": "Which jabs did I need for Africa?",
+    "said": "I couldn't find anything you've saved about that.",
+    "state": "no_evidence"
+   },
+   {
+    "q": "What is the dose of the malaria tablets?",
+    "said": "The malaria tablets are prescribed to be started one day before departure. [1]",
+    "state": "grounded"
+   }
+  ]
+ },
+ "seconds": 59
+}

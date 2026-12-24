@@ -3,7 +3,7 @@ import { AndroidImportance, AndroidNotificationVisibility } from 'expo-notificat
 import { briefing } from '@core/briefing';
 import { addDays, fromIso, isoDate } from '@core/dates';
 import type { Repo } from '@core/repo';
-import { completeTask, planReminders } from '@core/tasks';
+import { completeTask, planReminders, type Reminder } from '@core/tasks';
 import type { Settings } from './app';
 
 const { DATE } = Notifications.SchedulableTriggerInputTypes;
@@ -33,7 +33,8 @@ async function refresh(repo: Repo, settings: Settings): Promise<void> {
   if (!(await notificationsAllowed())) return;
   await setupNotifications();
   const now = new Date();
-  const want = new Map(planReminders(await repo.list('task', 'remind_at > ? AND done_at IS NULL', [now.getTime()]), await repo.list('subscription', 'active = 1'), now)
+  type Planned = Omit<Reminder, 'ahead'> & { channel: string; category: string | undefined };
+  const want = new Map<string, Planned>(planReminders(await repo.list('task', 'remind_at > ? AND done_at IS NULL', [now.getTime()]), await repo.list('subscription', 'active = 1'), now)
     .map((r) => [`${r.key}@${r.at}#${r.title}#${r.body}`, { ...r, channel: 'reminders', category: r.key.startsWith('task:') ? 'task' : undefined }]));
   if (settings.morning) {
     // Written ahead of time from the records, so the lines are real even if the phone stays offline until then.

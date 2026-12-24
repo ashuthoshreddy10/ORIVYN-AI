@@ -1,10 +1,11 @@
-import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
+import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus, type AudioPlayer } from 'expo-audio';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { ArrowLeftRight, Check, ExternalLink, Eye, MoreHorizontal, Pause, Pencil, Play, RefreshCw, Trash2, X } from 'lucide-react-native';
+import { ArrowLeftRight, Check, Copy, ExternalLink, Eye, MessageCircle, MoreHorizontal, Pause, Pencil, Play, RefreshCw, Trash2, X } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, View, type ScrollViewInstance } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, ScrollView, View, type ScrollViewInstance } from 'react-native';
 import { isoDate, sayDate } from '@core/dates';
+import { versionsOf } from '@core/compare';
 import type { Chunk, Fact } from '@core/schema';
 import { related } from '@core/search';
 import { urgentFirst } from '@core/tasks';
@@ -25,6 +26,7 @@ export default function ItemScreen() {
       r.db.all<{ id: string; name: string; type: string }>('SELECT e.id, e.name, e.type FROM mention m JOIN entity e ON e.id = m.entity_id AND e.deleted = 0 WHERE m.item_id = ? AND m.deleted = 0 ORDER BY e.type, e.name', [id]), related(r, id, 4)]);
     return { item, files, chunks, facts, suggestions: urgentFirst(suggestions), tasks, money, subs, people, near };
   }, ['item', 'attachment', 'chunk', 'fact', 'suggestion', 'task', 'expense', 'subscription', 'mention'], [id]);
+  const versions = useQuery((r) => versionsOf(r, id), ['item', 'chunk'], [id]), [seek, setSeek] = useState<{ at: number; n: number } | null>(null);
   useEffect(() => { void getRepo().db.run('INSERT INTO opened VALUES (?, ?) ON CONFLICT(item_id) DO UPDATE SET at = excluded.at', [id, Date.now()]).catch(() => undefined); }, [id]);
   const [menu, setMenu] = useState(false), [editing, setEditing] = useState(false), [showAll, setShowAll] = useState(!!chunk);
   const scroll = useRef<ScrollViewInstance>(null), textAt = useRef(0), jumped = useRef(false);
@@ -63,8 +65,10 @@ export default function ItemScreen() {
           {item.status === 'failed' && <Notice tone="bad" action="Try again" onAction={() => void readAgain(id)}>{status ?? ''}</Notice>}
           {item.status === 'ready' && item.error && <Notice tone="due" action="Read it again" onAction={() => void readAgain(id)}>{item.error}</Notice>}
 
-          {audio && <Player attachment={audio.id} known={audio.duration_ms} />}
+          {versions?.slice(0, 2).map((v) => <Notice key={v.id} icon={Copy} action={v.same ? 'Open it' : 'See what changed'} onAction={() => router.push(v.same ? `/item/${v.id}` : `/compare?a=${v.newer ? id : v.id}&b=${v.newer ? v.id : id}`)}>{v.same ? `“${v.title}” has the same text.` : `“${v.title}” is ${v.newer ? 'a newer' : 'an earlier'} item with mostly the same text. ${v.changed} ${v.changed === 1 ? 'sentence differs' : 'sentences differ'}.`}</Notice>)}
+          {audio && <Player attachment={audio.id} known={audio.duration_ms} seek={seek} />}
           {!!item.summary && <View style={{ marginTop: space.l, flexDirection: 'row', gap: 10 }}><View style={{ paddingTop: 9 }}><Mark origin="inferred" /></View><T as="lead" selectable testID="summary" style={{ flex: 1 }}>{item.summary}</T></View>}
+          {chunks.length > 0 && <Button title="Ask about this" icon={MessageCircle} kind="quiet" onPress={() => router.push(`/chat/new?about=${id}`)} style={{ marginTop: space.l, alignSelf: 'flex-start' }} />}
           {thinking && <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center', marginTop: space.l }}><ActivityIndicator size="small" color={t.accent} /><T as="small" tone="soft">Looking for tasks, dates and people…</T></View>}
 
           {suggestions.length > 0 && <Section title="To review">{suggestions.map((s) => <SuggestionCard key={s.id} s={s} />)}</Section>}
@@ -81,7 +85,7 @@ export default function ItemScreen() {
           {chunks.length > 0 && (
             <View onLayout={(e) => { textAt.current = e.nativeEvent.layout.y; }}>
               <Section title={item.kind === 'voice' ? 'Transcript' : item.kind === 'note' ? 'Note' : 'Text'} action={item.kind === 'voice' ? undefined : files.length ? 'View original' : undefined} onAction={() => router.push(`/viewer/${id}`)}>
-                {(showAll ? chunks : chunks.slice(0, 6)).map((c, i, a) => <Passage key={c.id} c={c} active={c.id === chunk} previous={a[i - 1]} item={id} onPlace={(y) => { if (c.id === chunk && !jumped.current) { jumped.current = true; setTimeout(() => scroll.current?.scrollTo({ y: textAt.current + y - 60, animated: true }), 80); } }} />)}
+                {(showAll ? chunks : chunks.slice(0, 6)).map((c, i, a) => <Passage key={c.id} c={c} active={c.id === chunk} previous={a[i - 1]} item={id} onTime={audio ? (ms) => { setSeek({ at: ms, n: (seek?.n ?? 0) + 1 }); scroll.current?.scrollTo({ y: 0, animated: true }); } : undefined} onPlace={(y) => { if (c.id === chunk && !jumped.current) { jumped.current = true; setTimeout(() => scroll.current?.scrollTo({ y: textAt.current + y - 60, animated: true }), 80); } }} />)}
                 {!showAll && chunks.length > 6 && <Button title={`Show all ${chunks.length} passages`} kind="plain" onPress={() => setShowAll(true)} style={{ alignSelf: 'flex-start' }} />}
               </Section>
             </View>
@@ -111,12 +115,12 @@ function FactRow({ f, first }: { f: Fact; first: boolean }) {
   );
 }
 
-function Passage({ c, active, previous, item, onPlace }: { c: Chunk; active: boolean; previous?: Chunk; item: string; onPlace: (y: number) => void }) {
+function Passage({ c, active, previous, item, onTime, onPlace }: { c: Chunk; active: boolean; previous?: Chunk; item: string; onTime?: (ms: number) => void; onPlace: (y: number) => void }) {
   const t = useTheme(), router = useRouter(), doubtful = c.source === 'ocr' && c.confidence !== null && c.confidence < 0.7;
   return (
     <View onLayout={(e) => onPlace(e.nativeEvent.layout.y)} style={{ marginTop: space.m, padding: active ? space.m : 0, borderRadius: radius.m, backgroundColor: active ? t.wash : 'transparent' }}>
       {c.page !== null && c.page !== previous?.page && <Pressable accessibilityRole="link" onPress={() => router.push(`/viewer/${item}?page=${c.page}`)}><T as="label" tone="accent" style={{ marginBottom: 4 }}>Page {c.page}</T></Pressable>}
-      {c.t0 !== null && <T as="label" tone="faint" style={{ marginBottom: 4 }}>{clock(c.t0)}</T>}
+      {c.t0 !== null && (onTime ? <Pressable accessibilityRole="button" accessibilityLabel={`Play from ${clock(c.t0)}`} onPress={() => onTime(c.t0!)} style={{ alignSelf: 'flex-start', minWidth: 44, minHeight: 44, justifyContent: 'center', marginVertical: -11 }}><T as="label" tone="accent" style={{ marginBottom: 4 }}>{clock(c.t0)}</T></Pressable> : <T as="label" tone="faint" style={{ marginBottom: 4 }}>{clock(c.t0)}</T>)}
       <T selectable>{c.text}</T>
       {doubtful && <T as="small" tone="due">Hard to read. Check it against the original.</T>}
     </View>
@@ -134,13 +138,31 @@ function Edit({ id, title, category, onDone }: { id: string; title: string; cate
   );
 }
 
-function Player({ attachment, known }: { attachment: string; known: number | null }) {
+/** An iPhone switched to silent plays nothing unless the app says that the sound was asked for. */
+async function play(player: AudioPlayer) {
+  if (Platform.OS === 'ios') await setAudioModeAsync({ playsInSilentMode: true });
+  player.play();
+}
+function Player({ attachment, known, seek }: { attachment: string; known: number | null; seek: { at: number; n: number } | null }) {
   const t = useTheme(), [uri, setUri] = useState<string | null>(null), player = useAudioPlayer(uri), s = useAudioPlayerStatus(player), [width, setWidth] = useState(1);
-  const total = s.duration > 0 ? s.duration * 1000 : known ?? 0, at = s.currentTime * 1000, wanted = useRef(false);
-  useEffect(() => { if (uri && wanted.current && s.isLoaded) { wanted.current = false; player.play(); } }, [uri, s.isLoaded, player]);
+  const total = s.duration > 0 ? s.duration * 1000 : known ?? 0, at = s.currentTime * 1000, wanted = useRef(false), from = useRef<number | null>(null), done = useRef(0);
+  useEffect(() => {
+    if (!uri || !s.isLoaded || !wanted.current) return;
+    wanted.current = false;
+    const start = from.current; from.current = null;
+    void (async () => { if (start !== null) await player.seekTo(start / 1000); await play(player); })().catch(problem);
+  }, [uri, s.isLoaded, player]);
+  // A tapped time in the transcript plays from there.
+  useEffect(() => {
+    if (!seek || seek.n === done.current) return;
+    done.current = seek.n;
+    if (uri && s.isLoaded) { void player.seekTo(seek.at / 1000).then(() => play(player)).catch(problem); return; }
+    wanted.current = true; from.current = seek.at;
+    if (!uri) originalUri(attachment).then(setUri).catch(problem);
+  }, [seek, uri, s.isLoaded, player, attachment]);
   const toggle = async () => {
     if (!uri) { wanted.current = true; try { setUri(await originalUri(attachment)); } catch (e) { problem(e); } return; }
-    if (s.playing) player.pause(); else { if (s.didJustFinish || at >= total - 100) await player.seekTo(0); player.play(); }
+    if (s.playing) player.pause(); else { if (s.didJustFinish || at >= total - 100) await player.seekTo(0); await play(player); }
   };
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, marginTop: space.l }}>

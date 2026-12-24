@@ -1,7 +1,7 @@
 """The six product journeys on a running app, driven like a person would. Prints one line per check and saves screenshots.
 
 Before: emulator started with `-grpc 8554`, app installed, hub running on this computer (README, "Develop").
-Usage:  python scripts/device/journeys.py [setup document voice memory offline briefing privacy]
+Usage:  python scripts/device/journeys.py [setup document voice memory versions reminders talk one_item look formats find_by home_help spend access offline briefing privacy]
         EMULATOR_STUBS=<folder> is needed for the voice journey, see mic.py.
 """
 import re
@@ -11,7 +11,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from ui import APP, adb, back, errors, hide_keyboard, inside, launch, nodes, scroll_to, see, sh, shot, tap, type_text, wait
+from ui import APP, adb, back, errors, hide_keyboard, inside, launch, nodes, pressable, scroll_to, see, sh, shot, tap, type_text, wait
 
 ROOT = Path(__file__).parents[2]
 HUB, PASSWORD = "10.0.2.2:8000", "correct horse battery"
@@ -41,6 +41,12 @@ def tab(name):
         hide_keyboard()
         back()
     tap(name)
+    if name == "Home":  # it stays where it was left
+        for _ in range(8):
+            if see("#briefing"):
+                break
+            sh("input swipe 540 700 540 1900 200")
+            time.sleep(0.3)
 
 
 def pick(name):
@@ -51,9 +57,22 @@ def pick(name):
     if not see(name):
         tap("Show roots")
         time.sleep(1)
-        tap("Downloads")
-    tap(name)
+        tap([n for n in nodes() if n.text == "Downloads"][-1])  # the drawer lies over a page that may say Downloads too
+        time.sleep(1)
+    tap(scroll_to(name))
     wait("#item")
+
+
+def add(title):
+    """Press Add on the card with this title, not on a neighbour that is half in view."""
+    for _ in range(4):
+        n = scroll_to(title, down=False)
+        b = next((x for x in nodes() if x.desc == "Add" and x.box[1] > n.box[1]), None)
+        if b and b.mid[1] < 2150:
+            return tap(b)
+        sh("input swipe 540 1500 540 1100 250")
+        time.sleep(0.4)
+    raise AssertionError(f"no Add under {title}")
 
 
 def ask(question, expect, limit=90):
@@ -99,9 +118,7 @@ def document():
     first = next(n for n in ns if n.box[1] > label.box[1] and n.cls == "TextView" and (n.text or n.desc) != (label.text or label.desc))
     check("the suggestion with the deadline comes first", "Pay" in f"{first.text}{first.desc}", first.text or first.desc)
     check("the details are listed", bool(scroll_to("~^15 January 2027")))
-    scroll_to("~Add this task", down=False)
-    wait("~Add this task", 30)
-    tap("Add")
+    add(first.text or first.desc)
     tab("Tasks")
     check("the accepted suggestion is a task", bool(wait("~^Task: .*due 15 Jan 2027", 10)))
     shot("tasks")
@@ -117,6 +134,14 @@ def document():
     time.sleep(2)
     shot("viewer")
     check("the original PDF opens", not see("~could not"))
+
+
+def microphone(on=True, seconds=15):
+    for _ in range(seconds):
+        if ("running" in sh(f"cmd appops get {APP} RECORD_AUDIO")) == on:
+            return True
+        time.sleep(1)
+    return False
 
 
 def voice():
@@ -135,11 +160,10 @@ def voice():
     check("Android reports the microphone in use", "running" in sh(f"cmd appops get {APP} RECORD_AUDIO"))
     t = threading.Thread(target=mic.play, args=(str(ROOT / ".local/meeting.wav"),))
     t.start()
-    time.sleep(5)
-    shot("recording")
-    t.join()
+    t.join()  # nothing else meanwhile: a screenshot makes the emulator drop the rest of the sound
     sh("input tap 776 2195")  # Pause
     wait("Continue", 10)
+    shot("recording")
     a = see("#record-time").text
     time.sleep(2)
     check("pausing stops the clock", a == see("#record-time").text, a)
@@ -150,14 +174,48 @@ def voice():
     _, s = seconds(lambda: wait("~Add this task", 120))
     time.sleep(3)
     shot("voice")
+    tap(scroll_to("~^Play from 0:00"))
+    # Android's tool cannot read a screen while the bar on it moves, so look once the recording has ended.
+    n = wait("~^0:[12]\\d / 0:[12]\\d$", 45)
+    check("a time in the transcript plays the recording from there", len(set(n.text.split(" / "))) == 1, n.text)
     check("tasks are suggested, none added", True, f"{s} s more")
-    tap("Add")
+    tap(scroll_to("Add"))
     time.sleep(1)
     tab("Tasks")
     time.sleep(1)
     shot("voice-task")
     alarms = sh(f"dumpsys alarm | grep -c {APP}")
     check("a reminder is scheduled with Android", int(alarms.strip() or 0) > 0, f"{alarms.strip()} alarm entries")
+    # Once after a saved recording, twice after a discarded one.
+    for after in ("saving", "discarding", "discarding again"):
+        tab("Capture")
+        tap("Record. Speak, get a transcript")
+        tap("Start recording")
+        check(f"another recording starts after {after}", microphone())
+        sh("input tap 776 2195")  # Pause
+        wait("Continue", 10)
+        tap("Discard")
+        tap("~^Discard$")
+        check("the microphone is free again", microphone(on=False))
+        wait("Capture")
+
+
+def recordings(times=10):
+    """Whether a recording starts depends on timing inside Android, so once is not enough."""
+    started = 0
+    for _ in range(times):
+        tab("Capture")
+        tap("Record. Speak, get a transcript")
+        tap("Start recording")
+        if not microphone():
+            continue  # a message is on the screen; the next round closes it
+        started += 1
+        sh("input tap 776 2195")  # Pause
+        wait("Continue", 10)
+        tap("Discard")
+        tap("~^Discard$")
+        microphone(on=False)
+    check("a recording starts every time", started == times, f"{started} of {times}")
 
 
 def memory():
@@ -181,6 +239,203 @@ def memory():
     check("search finds it", bool(wait("#hit", 15)))
     hide_keyboard()
     shot("search")
+
+
+def open_link(path):
+    sh(f"am start -a android.intent.action.VIEW -d 'orivyn://{path}' {APP}")
+    time.sleep(1)
+
+
+def versions():
+    for f in ("terms-1.pdf", "terms-2.pdf"):
+        push(f".local/samples/{f}")
+        pick(f)
+        wait("~The monthly fee is", 120)
+    check("a newer copy of a document is noticed", bool(wait("~earlier item with mostly the same text. 1 sentence differs", 20)))
+    shot("versions")
+    tap("See what changed")
+    wait("#compare")
+    check("the change is shown", bool(scroll_to("~monthly fee is 40 EUR")) and bool(scroll_to("~monthly fee is 45 EUR")))
+
+
+def reminders():
+    tab("Tasks")
+    type_text("Water the plants tomorrow at 6pm", "#quick-task")
+    sh("input keyevent 66")
+    tap("~^Task: Water the plants")
+    wait("#task")
+    hide_keyboard()
+    tap(scroll_to("Home"))
+    tap("Save")
+    check("a task shows its topic", bool(wait("~18:00, home", 10)))
+    check("tasks can be filtered by topic", bool(see("Any topic")))
+    tap("Reminders")
+    wait("#reminders")
+    check("the reminder is listed", bool(wait("~17:30.*Water the plants", 10)))
+    tap("~17:30.*Water the plants")
+    shot("reminders")
+    tap("Tomorrow at 9:00")
+    check("a reminder can be moved", bool(wait("~09:00.*Water the plants", 10)))
+    tap("~09:00.*Water the plants")
+    tap("Turn off")
+    time.sleep(1.5)
+    check("a reminder can be turned off", not see("~Water the plants"))
+
+
+def talk():
+    ask("I need to send the garden plan to Tom Becker by Friday", "~Add this task")
+    shot("said")
+    check("a sentence becomes a suggestion, not a question", bool(see("~Send the garden plan")))
+    tap("Add")
+    check("adding it says where it went", bool(wait("~Added to your tasks", 10)))
+    ask("What did I ask you about the blood type?", "~You asked before")
+    check("earlier questions are remembered", bool(see("~What is my blood type")))
+    shot("recall")
+
+
+def one_item():
+    tab("Memory")
+    tap("~^Note: The landlord")
+    wait("#item")
+    tap(scroll_to("Ask about this"))
+    wait("~Only about")
+    type_text("What is the landlord called?", "#ask")
+    hide_keyboard()
+    tap("Send")
+    check("one item can be asked about", bool(wait("~Tom Becker.*|~Open source 1", 90)))
+    check("the answer stays with that item", bool(wait("~Open source 1: The landlord", 90)))
+    shot("about")
+
+
+def look():
+    tab("Home")
+    tap("Search everything")
+    type_text("plants", "#search-box")
+    wait("~^Task: Water", 15)
+    hide_keyboard()
+    tap("This month") if time.localtime().tm_mday < 30 else tap("This year")
+    check("a time filter keeps tasks typed by hand", bool(wait("~^Task: Water", 10)))
+    shot("filters")
+
+    tab("Home")
+    time.sleep(1)
+    check("Home offers quick capture", bool(see("Write") and see("Record") and see("Scan")))
+    shot("home-new")
+    tap("Settings")
+    tap(scroll_to("~How it is running"))
+    wait("#health")
+    check("speed is measured on the phone", bool(scroll_to("~^Search$")))
+    shot("health")
+    tap(scroll_to("Show a report"))
+    text = wait("#report", 10).text
+    check("the report holds no content", "Search:" in text and not re.search(r"plants|Becker|landlord|Brightwell", text), f"{len(text)} characters")
+
+
+def formats():
+    """Files the hub reads for the phone. invoice.pdf and lease.docx are covered by the document journey."""
+    for f, text, what in (("budget.xlsx", "~Rent.*950", "a spreadsheet"), ("launch.pptx", "~Ship the beta in March", "a presentation"),
+                          ("opening.html", "~open on Saturdays", "a web page")):
+        push(f".local/samples/{f}")
+        pick(f)
+        _, s = seconds(lambda t=text: wait(t, 120))
+        check(f"{what} is read", not see("~tracker"), f"{s} s")
+
+
+def find_by():
+    tab("Home")
+    tap("Search everything")
+    type_text("Heatwise", "#search-box")
+    wait("#hit", 15)
+    hide_keyboard()
+    check("search lists people, firms and places", bool(wait("#entity-hit", 10)))
+    shot("search-person")
+    tap("#entity-hit")
+    check("one of them shows what mentions it", bool(wait("Mentioned in", 10)) and bool(see("~landlord")))
+    back()
+    wait("#search-box")
+    while not see("Pick days"):  # the row of times goes on to the right
+        y = wait("Any time").mid[1]
+        sh(f"input swipe 900 {y} 300 {y} 250")
+        time.sleep(0.5)
+    tap("Pick days")
+    wait("From")
+    tap([n for n in nodes() if n.desc == "Today" or n.text == "Today"][0])
+    check("a range of days that fits keeps the item", bool(wait("#hit", 10)))
+    tap(scroll_to("Until"))
+    tap([n for n in nodes() if n.desc == "Yesterday" or n.text == "Yesterday"][-1])
+    tap([n for n in nodes() if n.desc == "Yesterday" or n.text == "Yesterday"][0])
+    check("a range before it was saved finds nothing", bool(wait("No matches", 10)))
+    shot("search-days")
+
+
+def home_help():
+    tab("Tasks")
+    type_text("Ask Heatwise about the boiler tomorrow", "#quick-task")
+    sh("input keyevent 66")
+    wait("~^Task: Ask Heatwise")
+    type_text("Sort the photos", "#quick-task")
+    sh("input keyevent 66")
+    tap("~^Task: Sort the photos")
+    wait("#task")
+    hide_keyboard()
+    tap(scroll_to("High"))
+    tap("Save")
+    tab("Home")
+    check("Home shows the item that belongs to a task", bool(scroll_to("May help")) and bool(scroll_to("~For .(Ask Heatwise|Send the garden plan)")))
+    shot("may-help")
+    check("Home shows important tasks without a date", bool(scroll_to("Still open")) and bool(scroll_to("~^Task: Sort the photos")))
+    shot("still-open")
+
+
+def spend():
+    ask("I spent 12.50 EUR on lunch today", "~Record this expense")
+    check("a sentence about spending becomes an expense to approve", bool(see("~12[.,]50, today")))
+    shot("spent")
+    tap("Add")
+    time.sleep(2)
+    open_link("money")
+    check("an expense said to the assistant is recorded", bool(wait("~Lunch.*", 10)) and bool(see("~12[.,]50")))
+    shot("money")
+
+
+SCREENS = ("", "memory", "capture", "tasks", "assistant", "search", "note", "record", "scan", "money", "calendar", "reminders", "review", "graph",
+           "conversations", "settings", "settings/hub", "settings/models", "settings/data", "settings/briefing", "settings/health")
+
+
+def access():
+    """What a screen reader depends on: everything that can be pressed has a name and is big enough to hit."""
+    density = int(re.search(r"(\d+)\s*$", sh("wm density").strip())[1]) / 160
+    unnamed, small = [], []
+    for path in SCREENS:
+        open_link(path)
+        time.sleep(1.2)
+        hide_keyboard()
+        for n in pressable():
+            name = n["name"]
+            if not name:
+                unnamed.append(f"{path or 'home'} {n['box']}")
+            w, h = (n["box"][2] - n["box"][0]) / density, (n["box"][3] - n["box"][1]) / density
+            if min(w, h) < 43.5 and n["whole"]:
+                small.append(f"{path or 'home'} “{name[:30]}” {w:.0f}x{h:.0f}")
+        if path not in SCREENS[:5]:  # the first five are the tabs
+            back()
+    check("everything that can be pressed has a name", not unnamed, "; ".join(dict.fromkeys(unnamed)) or f"{len(SCREENS)} screens")
+    check("everything that can be pressed is at least 44 dp", not small, "; ".join(dict.fromkeys(small)) or f"{len(SCREENS)} screens")
+
+
+def crash():
+    """Only in a test build in which compare?a=crash throws."""
+    open_link("compare?a=crash")
+    check("a broken screen says so", bool(wait("#sorry", 15)))
+    shot("sorry")
+    tap("Go back")
+    tab("Home")
+    check("the rest of the app goes on", bool(wait("#home", 10)))
+    tap("Settings")
+    tap(scroll_to("~How it is running"))
+    n = scroll_to("~screen compare: Error")
+    check("the problem is noted without its content", bool(n) and not see("~diary|4711"))
+    shot("problem")
 
 
 def offline():
@@ -279,7 +534,7 @@ def privacy():
     n = wait("~records were restored", 60)
     check("the backup brings everything back", True, n.text)
     tab("Memory")
-    tap("~Invoice INV-2041")
+    tap(scroll_to("~Invoice INV-2041"))
     tap(wait("View the original", 15))
     time.sleep(2)
     shot("restored")
@@ -289,14 +544,15 @@ def privacy():
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
-    steps = {f.__name__: f for f in (setup, document, voice, memory, offline, briefing, privacy)}
+    steps = {f.__name__: f for f in (setup, document, voice, memory, versions, reminders, talk, one_item, look, formats, find_by, home_help, spend, access, offline, briefing, privacy)}
+    extra = {"crash": crash, "recordings": recordings}
     for name in sys.argv[1:] or steps:
         print(f"-- {name}", flush=True)
         try:
-            steps[name]()
+            (steps | extra)[name]()
         except AssertionError as e:
             check(name, False, str(e)[:1500])
-        if e := errors():
+        if name != "crash" and (e := errors()):
             check(f"{name}: no errors in the app log", False, e[0])
     print(f"{sum(results)} of {len(results)} checks passed")
     sys.exit(0 if all(results) else 1)

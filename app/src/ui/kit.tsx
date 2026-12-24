@@ -2,7 +2,7 @@ import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { ChevronLeft, type LucideIcon } from 'lucide-react-native';
 import { useState, type ReactNode } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type StyleProp, type TextInputProps, type TextProps, type TextStyle, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type TextProps, type TextStyle, type ViewStyle } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { font, radius, space, useTheme, type Theme } from '@/lib/theme';
@@ -71,10 +71,10 @@ export function Button({ title, onPress, kind = 'primary', icon: Icon, busy, dis
   );
 }
 
-export function Row({ title, detail, left, right, onPress, lines = 1, first, tone = 'ink', label, testID }: { title: string; detail?: ReactNode; left?: ReactNode; right?: ReactNode; onPress?: () => void; lines?: number; first?: boolean; tone?: Tone; label?: string; testID?: string }) {
+export function Row({ title, detail, left, right, onPress, lines = 1, first, tone = 'ink', label, checked, testID }: { title: string; detail?: ReactNode; left?: ReactNode; right?: ReactNode; onPress?: () => void; lines?: number; first?: boolean; tone?: Tone; label?: string; /** Makes the whole row a switch. */ checked?: boolean; testID?: string }) {
   const t = useTheme();
   return (
-    <Pressable testID={testID} accessible={!!onPress} accessibilityRole={onPress ? 'button' : undefined} accessibilityLabel={label} disabled={!onPress} onPress={onPress} style={({ pressed }) => [s.row, { borderColor: t.line, borderTopWidth: first ? 0 : StyleSheet.hairlineWidth, opacity: pressed ? 0.6 : 1 }]}>
+    <Pressable testID={testID} accessible={!!onPress} accessibilityRole={checked !== undefined ? 'switch' : onPress ? 'button' : undefined} accessibilityState={checked === undefined ? undefined : { checked }} accessibilityLabel={label} disabled={!onPress} onPress={onPress} style={({ pressed }) => [s.row, { borderColor: t.line, borderTopWidth: first ? 0 : StyleSheet.hairlineWidth, opacity: pressed ? 0.6 : 1 }]}>
       {left}
       <View style={{ flex: 1, gap: 2 }}>
         <T as="strong" tone={tone} numberOfLines={lines}>{title}</T>
@@ -90,7 +90,7 @@ export function Section({ title, action, onAction, children, gap = true }: { tit
     <View style={{ marginTop: gap ? space.xl + 4 : space.s }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 32 }}>
         <T as="title" accessibilityRole="header" style={{ flex: 1 }}>{title}</T>
-        {action && <Pressable accessibilityRole="button" onPress={onAction} hitSlop={12}><T as="label" tone="accent">{action}</T></Pressable>}
+        {action && <Pressable accessibilityRole="button" onPress={onAction} style={[s.touch, { alignItems: 'flex-end', marginVertical: -6 }]}><T as="label" tone="accent">{action}</T></Pressable>}
       </View>
       {children}
     </View>
@@ -115,22 +115,23 @@ export function Chips<V extends string | number>({ options, value, onChange, wra
   const items = options.map((o) => {
     const on = o.value === value;
     return (
-      <Pressable key={o.value} accessibilityRole="radio" accessibilityState={{ checked: on }} accessibilityLabel={o.label} onPress={() => { tap(); onChange(o.value); }} style={[s.chip, { backgroundColor: on ? t.accent : t.sunk }]}>
-        <Text maxFontSizeMultiplier={1.4} style={[TYPE.label, { color: on ? t.onAccent : t.ink }]}>{o.label}</Text>
+      <Pressable key={o.value} accessibilityRole="radio" accessibilityState={{ checked: on }} accessibilityLabel={o.label} onPress={() => { tap(); onChange(o.value); }} style={s.touch}>
+        <View style={[s.chip, { backgroundColor: on ? t.accent : t.sunk }]}><Text maxFontSizeMultiplier={1.4} style={[TYPE.label, { color: on ? t.onAccent : t.ink }]}>{o.label}</Text></View>
       </Pressable>
     );
   });
   return (
-    <View style={{ marginTop: label ? space.l : 0, gap: 8 }} accessibilityRole="radiogroup">
+    <View style={{ marginTop: label ? space.l : 0, gap: label ? 5 : 0 }} accessibilityRole="radiogroup">
       {label && <T as="label" tone="soft">{label}</T>}
-      {wrap ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{items}</View> : <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8 }}>{items}</ScrollView>}
+      {wrap ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 8, rowGap: 2 }}>{items}</View> : <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8 }}>{items}</ScrollView>}
     </View>
   );
 }
 
 export function Toggle({ title, detail, value, onChange, first }: { title: string; detail?: string; value: boolean; onChange: (v: boolean) => void; first?: boolean }) {
   const t = useTheme();
-  return <Row first={first} title={title} lines={2} onPress={() => onChange(!value)} detail={detail ? <T as="small" tone="soft">{detail}</T> : undefined} right={<Switch accessibilityLabel={title} value={value} onValueChange={onChange} trackColor={{ true: t.accent, false: t.line }} thumbColor={t.dark ? t.ink : '#FFFFFF'} />} />;
+  return <Row first={first} title={title} lines={2} onPress={() => onChange(!value)} detail={detail ? <T as="small" tone="soft">{detail}</T> : undefined} checked={value} label={detail ? `${title}. ${detail}` : title}
+    right={<View style={{ width: 46, height: 28, borderRadius: 14, padding: 3, backgroundColor: value ? t.accent : t.faint, alignItems: value ? 'flex-end' : 'flex-start' }}><View style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: value ? t.onAccent : t.paper }} /></View>} />;
 }
 
 export function Notice({ tone = 'accent', children, action, onAction, icon: Icon }: { tone?: 'accent' | 'due' | 'bad'; children: ReactNode; action?: string; onAction?: () => void; icon?: LucideIcon }) {
@@ -140,7 +141,7 @@ export function Notice({ tone = 'accent', children, action, onAction, icon: Icon
       {Icon && <Icon size={19} strokeWidth={1.9} color={t[tone]} style={{ marginTop: 1 }} />}
       <View style={{ flex: 1, gap: 6 }}>
         {typeof children === 'string' ? <T as="small">{children}</T> : children}
-        {action && <Pressable accessibilityRole="button" onPress={onAction} hitSlop={10}><T as="label" tone={tone}>{action}</T></Pressable>}
+        {action && <Pressable accessibilityRole="button" onPress={onAction} style={[s.touch, { alignSelf: 'flex-start', marginVertical: -13 }]}><T as="label" tone={tone}>{action}</T></Pressable>}
       </View>
     </View>
   );
@@ -176,7 +177,7 @@ export function Tag({ text, tone = 'soft' }: { text: string; tone?: 'soft' | 'du
   return <View style={{ alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.s - 2, backgroundColor: { soft: t.sunk, due: t.dueWash, bad: t.badWash, accent: t.wash }[tone] }}><T as="label" tone={tone}>{text}</T></View>;
 }
 
-export const problem = (e: unknown, title = 'That did not work') => Alert.alert(title, e instanceof Error && e.message ? e.message : 'Please try again.');
+export const problem = (e: unknown, title = 'That did not work') => Alert.alert(title, e instanceof Error && e.message ? e.message : 'Please try again.', [{ text: 'OK' }], { cancelable: true });
 export const confirm = (title: string, message: string, action: string, danger = true): Promise<boolean> => new Promise((r) => Alert.alert(title, message, [{ text: 'Cancel', style: 'cancel', onPress: () => r(false) }, { text: action, style: danger ? 'destructive' : 'default', onPress: () => r(true) }], { cancelable: true, onDismiss: () => r(false) }));
 export const hair = (t: Theme) => ({ borderTopWidth: StyleSheet.hairlineWidth, borderColor: t.line });
 export const typeface = TYPE;
@@ -187,5 +188,7 @@ const s = StyleSheet.create({
   button: { minHeight: 50, borderRadius: radius.m, paddingHorizontal: space.l, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.m, minHeight: 60, paddingVertical: 10 },
   input: { borderWidth: 1, borderRadius: radius.m, paddingHorizontal: 14, paddingVertical: 12, minHeight: 50 },
+  /** The smallest area a finger can hit. It also is what a screen reader outlines, which `hitSlop` is not. */
+  touch: { minHeight: 44, minWidth: 44, justifyContent: 'center' },
   chip: { minHeight: 38, borderRadius: radius.full, paddingHorizontal: 14, justifyContent: 'center' },
 });

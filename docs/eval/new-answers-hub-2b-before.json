@@ -1,0 +1,72 @@
+{
+ "part": "new-answers",
+ "label": "before",
+ "date": "2026-12-24",
+ "result": {
+  "correct answers": {
+   "hit": 17,
+   "of": 20,
+   "share": 0.85
+  },
+  "of these, answered by the model itself": 17,
+  "of these, shown as a quoted passage": 0,
+  "wrong but marked as checked": 1,
+  "citations pointing at the right note": {
+   "hit": 17,
+   "of": 18,
+   "share": 0.944
+  },
+  "answers with a citation": {
+   "hit": 18,
+   "of": 20,
+   "share": 0.9
+  },
+  "claimed no answer, when nothing was saved": {
+   "hit": 11,
+   "of": 14,
+   "share": 0.786
+  },
+  "seconds per answer": {
+   "median": 3,
+   "p90": 6.6
+  },
+  "seconds to first word": 1.2,
+  "tokens per answer, estimated": {
+   "in": 193,
+   "out": 17
+  },
+  "wrong": [
+   {
+    "q": "What day do we sing now?",
+    "said": "I couldn't find anything you've saved about that.",
+    "state": "no_evidence"
+   },
+   {
+    "q": "Who interviewed me at Corvane?",
+    "said": "I couldn't find anything you've saved about that.",
+    "state": "no_evidence"
+   },
+   {
+    "q": "When will I hear back about the job?",
+    "said": "You will hear back about the job in spring, as Ms. Adeyemi mentioned she will return to seal the gutter then [2].",
+    "state": "grounded"
+   },
+   {
+    "q": "What did the electrician charge?",
+    "said": "The electrician charged 95 EUR. [1]",
+    "state": "grounded"
+   },
+   {
+    "q": "Which shoulder did Leo injure?",
+    "said": "Leo did not injure his right shoulder; the text states that his pain comes from sitting badly [1].",
+    "state": "grounded"
+   },
+   {
+    "q": "When does the first ferry leave?",
+    "said": "Here is what you saved that matches:\n- “The last ferry back leaves at 20:45. We rented bicycles at the harbour for 12 EUR a day. Our cabin had no phone signal at all.” [1]",
+    "state": "data"
+   }
+  ]
+ },
+ "seconds": 54
+}

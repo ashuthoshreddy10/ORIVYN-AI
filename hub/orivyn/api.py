@@ -383,7 +383,7 @@ class ChatRequest(BaseModel):
 
 @app.post("/v1/ai/chat")
 async def ai_chat(body: ChatRequest, me: Me, db: DB):
-    limiter.check(f"chat:{me.user_id}", 40, 60)
+    limiter.check(f"chat:{me.user_id}", 90, 60)  # one question can take two calls: the answer, and the check on it
     await _guard_external(db, me, settings().llm_url)
     messages = [m.model_dump() for m in body.messages]
     if body.schema_:

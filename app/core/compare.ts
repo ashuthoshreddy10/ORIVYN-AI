@@ -28,3 +28,30 @@ export async function compareItems(repo: Repo, a: string, b: string): Promise<Co
   const only = (s: string[], other: Set<string>) => [...new Set(s)].filter((x) => words(x).length > 2 && !other.has(normalize(x))).slice(0, 40);
   return { facts, shared, onlyA: only(sa, kb), onlyB: only(sb, ka), common: [...ka].filter((k) => kb.has(k)).length };
 }
+
+export interface Version { id: string; title: string; saved: number; newer: boolean; same: boolean; changed: number }
+const lines = (text: string) => [...new Set(sentences(text).filter((s) => words(s).length > 3).map(normalize))];
+/**
+ * Other saved items with mostly the same wording: a contract saved again after it was changed, or the same letter twice. A few phrases of
+ * this item find candidates through the search index; then the full sentences are compared. Nothing is replaced or merged.
+ */
+export async function versionsOf(repo: Repo, id: string): Promise<Version[]> {
+  const me = await repo.get('item', id);
+  if (!me || (me.kind !== 'document' && me.kind !== 'photo')) return [];
+  const mine = lines(await itemText(repo, id));
+  if (mine.length < 3) return [];
+  const step = Math.max(1, Math.floor(mine.length / 12)), phrases = mine.filter((_, i) => i % step === 0).slice(0, 12)
+    .map((s) => (s.match(/[\p{L}\p{N}]+/gu) ?? []).slice(0, 6)).filter((w) => w.length >= 4).map((w) => `"${w.join(' ')}"`);
+  if (!phrases.length) return [];
+  const near = await repo.db.all<{ item_id: string }>(`SELECT r.item_id, count(*) n FROM search JOIN search_ref r ON r.n = search.rowid JOIN item i ON i.id = r.item_id AND i.kind IN ('document', 'photo') AND i.deleted = 0
+    WHERE search MATCH ? AND r.kind = 'chunk' AND r.item_id <> ? GROUP BY r.item_id ORDER BY n DESC LIMIT 8`, [phrases.join(' OR '), id]);
+  const out: Version[] = [], at = (i: { occurred_at: number | null; created_at: number }) => i.occurred_at ?? i.created_at;
+  for (const { item_id } of near) {
+    const other = await repo.get('item', item_id), theirs = new Set(lines(await itemText(repo, item_id)));
+    if (!other || theirs.size < 3) continue;
+    const common = mine.filter((s) => theirs.has(s)).length, all = mine.length + theirs.size - common;
+    if (common / all < 0.5) continue;
+    out.push({ id: other.id, title: other.title, saved: at(other), newer: at(other) > at(me), same: common === all, changed: Math.max(mine.length, theirs.size) - common }); // a reworded sentence counts once
+  }
+  return out.sort((a, b) => b.saved - a.saved);
+}

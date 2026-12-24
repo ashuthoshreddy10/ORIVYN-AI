@@ -1,0 +1,102 @@
+{
+ "part": "held-answers",
+ "label": "phone-0.8b-v2",
+ "date": "2026-12-24",
+ "result": {
+  "correct answers": {
+   "hit": 16,
+   "of": 16,
+   "share": 1
+  },
+  "of these, answered by the model itself": 6,
+  "of these, shown as a quoted passage": 10,
+  "wrong but marked as checked": 0,
+  "citations pointing at the right note": {
+   "hit": 16,
+   "of": 36,
+   "share": 0.444
+  },
+  "answers with a citation": {
+   "hit": 16,
+   "of": 16,
+   "share": 1
+  },
+  "claimed no answer, when nothing was saved": {
+   "hit": 8,
+   "of": 8,
+   "share": 1
+  },
+  "seconds per answer": {
+   "median": 4.2,
+   "p90": 8.7
+  },
+  "seconds to first word": 1.5,
+  "tokens per answer, estimated": {
+   "in": 318,
+   "out": 31
+  },
+  "wrong": [
+   {
+    "q": "How hot is the glaze firing?",
+    "said": "Here is what you saved that matches:\n- “The bisque firing goes to 1000 degrees and the glaze firing to 1220. Our teacher Ines empties the kiln on Tuesdays. Bring an apron and an old towel.” [1]\n- “The boiler lost pressure again. Topped it up to 1.5 bar. The technician from Heatwise said the expansion vessel will need replacing within a year.” [2]\n- “The tuner, Mr. Halloran, came for an hour and charged 95 EUR. The humidity in the room should stay between 45 and 60 percent. He advised tuning it twice a year.” [3]",
+    "state": "data"
+   },
+   {
+    "q": "What should I take along to pottery?",
+    "said": "I found no clear answer. The closest things you saved:\n- “The bisque firing goes to 1000 degrees and the glaze firing to 1220. Our teacher Ines empties the kiln on Tuesdays. Bring an apron and an old towel.” [1]\n- “Mum mentioned she would like a proper pruning saw. Jonas wants the second volume of the space atlas.” [2]",
+    "state": "data"
+   },
+   {
+    "q": "How heavy is the cat?",
+    "said": "I found no clear answer. The closest things you saved:\n- “Pixel weighs 4.6 kg now, a bit too much. Dr. Amsel wants her on 55 g of dry food a day and a weigh-in after eight weeks. The vaccination is good until May 2028.” [1]\n- “The tuner, Mr. Halloran, came for an hour and charged 95 EUR. The humidity in the room should stay between 45 and 60 percent. He advised tuning it twice a year.” [2]\n- “Sleep episode: a fixed wake-up time matters more than bedtime. Caffeine has a half-life of about five hours.” [3]",
+    "state": "data"
+   },
+   {
+    "q": "What is my ticket number at Northwind?",
+    "said": "I found no clear answer. The closest things you saved:\n- “Called Northwind Telecom about the outages. Ticket NT-30977. They will swap the modem for free and take 15 EUR off the next bill.” [1]\n- “My locker at the office is number 47. Reception is on the ground floor and closes at 18:30. Lost badges cost 20 EUR.” [2]\n- “Joined Northside Gym for 29 EUR a month. The contract runs for twelve months and renews on 1 September. The pool is open until 22:00 on weekdays.” [3]",
+    "state": "data"
+   },
+   {
+    "q": "What compensation do I get for the internet problems?",
+    "said": "I found no clear answer. The closest things you saved:\n- “Called Northwind Telecom about the outages. Ticket NT-30977. They will swap the modem for free and take 15 EUR off the next bill.” [1]\n- “The adviser offered a fixed rate of 3.4 percent for ten years with a down payment of 20 percent. The offer is valid for four weeks.” [2]",
+    "state": "data"
+   },
+   {
+    "q": "Why did we take another way down the mountain?",
+    "said": "I found no clear answer. The closest things you saved:\n- “Started at the reservoir car park at seven, reached the hut after three hours. The upper path was closed because of a rockfall, so we came back through the forest.” [1]\n- “We picked The Salt Orchard for January. Tomasz hosts, everyone brings something to eat. Last time most people disliked the ending.” [2]\n- “We stayed at Casa Verde near the river. Best meal was grilled sardines at the small place next to the tram stop. The museum is closed on Mondays.” [3]",
+    "state": "data"
+   },
+   {
+    "q": "Where did the ridge walk start?",
+    "said": "Based on the provided information, the ridge walk started at the reservoir car park at seven.",
+    "state": "unverified"
+   },
+   {
+    "q": "Who is hosting the book club?",
+    "said": "Based on the saved information, the book club is hosted by Tomasz.",
+    "state": "unverified"
+   },
+   {
+    "q": "What would the panels on the roof cost?",
+    "said": "I found no clear answer. The closest things you saved:\n- “Sunfield offered 14 panels with 6.1 kWp for 11,900 EUR including installation. A battery would add 4,200 EUR. They need six weeks from order to installation.” [1]\n- “The car is insured with Harbour Mutual, policy HM-55821. The excess is 300 EUR. Windscreen damage is covered without excess.” [2]\n- “My locker at the office is number 47. Reception is on the ground floor and closes at 18:30. Lost badges cost 20 EUR.” [3]",
+    "state": "data"
+   },
+   {
+    "q": "What is my locker number?",
+    "said": "Based on the saved information, your locker number is 47.",
+    "state": "unverified"
+   },
+   {
+    "q": "When does the front desk at work shut?",
+    "said": "I found no clear answer. The closest things you saved:\n- “My locker at the office is number 47. Reception is on the ground floor and closes at 18:30. Lost badges cost 20 EUR.” [1]\n- “Priya takes over the billing migration. The release moves from 10 December to 17 December because the audit is late. Retro is on Fridays at 15:00.” [2]\n- “Unit 118 at BoxHaven holds the winter tyres and the old desk. The door code changes every quarter; ask at reception.” [3]",
+    "state": "data"
+   },
+   {
+    "q": "What humidity does the instrument need?",
+    "said": "Here is what you saved that matches:\n- “The tuner, Mr. Halloran, came for an hour and charged 95 EUR. The humidity in the room should stay between 45 and 60 percent. He advised tuning it twice a year.” [1]\n- “Dr. Okafor filled a cavity in the lower left molar. She recommended a night guard because of grinding. The next check-up should be in November.” [2]\n- “The bisque firing goes to 1000 degrees and the glaze firing to 1220. Our teacher Ines empties the kiln on Tuesdays. Bring an apron and an old towel.” [3]",
+    "state": "data"
+   }
+  ]
+ },
+ "seconds": 56
+}

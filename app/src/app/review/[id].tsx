@@ -1,14 +1,14 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
-import { CURRENCIES } from '@core/money';
-import type { Period, Suggestion } from '@core/schema';
+import { CURRENCIES, EXPENSE_TOPICS } from '@core/money';
+import { TASK_TOPICS, type Period, type Suggestion } from '@core/schema';
 import { acceptSuggestion, defaultReminder } from '@core/tasks';
 import { getRepo, useApp } from '@/lib/app';
 import { useQuery } from '@/lib/hooks';
 import { askForNotifications } from '@/lib/notify';
 import { Button, Chips, Field, Screen, success, T } from '@/ui/kit';
-import { AmountField, DateField, TimeField } from '@/ui/parts';
+import { AmountField, cap, DateField, TimeField } from '@/ui/parts';
 
 export default function EditSuggestion() {
   const { id } = useLocalSearchParams<{ id: string }>(), s = useQuery((r) => r.get('suggestion', id), ['suggestion'], [id]);
@@ -29,12 +29,16 @@ function Form({ s }: { s: Suggestion }) {
     <Screen title={{ task: 'New task', expense: 'New expense', subscription: 'New subscription' }[s.type]} keyboard footer={<Button title="Add" disabled={!name?.trim() || (s.type !== 'task' && !p.amount_minor)} onPress={add} />}>
       <Field label={{ task: 'What needs doing', expense: 'Paid to', subscription: 'Name' }[s.type]} value={name} onChangeText={(v) => edit({ [s.type === 'task' ? 'title' : s.type === 'expense' ? 'merchant' : 'name']: v })} />
       {s.type === 'task' ? (
-        <><DateField label="Due" value={p.due_date as string | null} onChange={(due_date) => edit({ due_date })} />{!!p.due_date && <TimeField label="Time" value={p.due_time as string | null} onChange={(due_time) => edit({ due_time })} />}</>
+        <><DateField label="Due" value={p.due_date as string | null} onChange={(due_date) => edit({ due_date })} />{!!p.due_date && <TimeField label="Time" value={p.due_time as string | null} onChange={(due_time) => edit({ due_time })} />}
+          <Chips label="Topic" value={(p.category as string) ?? ''} onChange={(category) => edit({ category: category === p.category ? '' : category })} options={TASK_TOPICS.map((c) => ({ value: c, label: cap(c) }))} /></>
       ) : (
         <>
           <AmountField label="Amount" minor={p.amount_minor as number} currency={currency} onChange={(amount_minor) => edit({ amount_minor })} />
           <Chips label="Currency" wrap={false} value={currency} onChange={(c) => edit({ currency: c })} options={[currency, ...CURRENCIES.filter((c) => c !== currency)].map((c) => ({ value: c, label: c }))} />
-          {s.type === 'expense' ? <DateField past label="Paid on" value={p.spent_on as string | null} onChange={(spent_on) => edit({ spent_on })} /> : (
+          {s.type === 'expense' ? (
+            <><DateField past label="Paid on" value={p.spent_on as string | null} onChange={(spent_on) => edit({ spent_on })} />
+              <Chips label="Topic" value={(p.category as string) ?? ''} onChange={(category) => edit({ category: category === p.category ? '' : category })} options={EXPENSE_TOPICS.map((c) => ({ value: c, label: cap(c) }))} /></>
+          ) : (
             <><Chips label="Renews" value={p.period as Period} onChange={(period) => edit({ period })} options={[{ value: 'weekly', label: 'Weekly' }, { value: 'monthly', label: 'Monthly' }, { value: 'yearly', label: 'Yearly' }]} /><DateField label="Next renewal" value={p.next_renewal as string | null} onChange={(next_renewal) => edit({ next_renewal })} /></>
           )}
         </>

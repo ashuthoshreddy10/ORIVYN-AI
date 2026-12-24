@@ -1,0 +1,41 @@
+{
+ "part": "fresh",
+ "label": "hub-2b-v2",
+ "date": "2026-12-24",
+ "result": {
+  "correct answers": {
+   "hit": 16,
+   "of": 16,
+   "share": 1
+  },
+  "of these, answered by the model itself": 9,
+  "of these, shown as a quoted passage": 7,
+  "wrong but marked as checked": 0,
+  "citations pointing at the right note": {
+   "hit": 16,
+   "of": 16,
+   "share": 1
+  },
+  "answers with a citation": {
+   "hit": 16,
+   "of": 16,
+   "share": 1
+  },
+  "claimed no answer, when nothing was saved": {
+   "hit": 8,
+   "of": 8,
+   "share": 1
+  },
+  "seconds per answer": {
+   "median": 6.8,
+   "p90": 8.7
+  },
+  "seconds to first word": 1.2,
+  "tokens per answer, estimated": {
+   "in": 285,
+   "out": 27
+  },
+  "wrong": []
+ },
+ "seconds": 86
+}

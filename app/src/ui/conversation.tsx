@@ -5,21 +5,23 @@ import { Pressable, ScrollView, type ScrollViewInstance, Text, TextInput, View }
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { converse } from '@core/assistant';
+import { converse, startConversation } from '@core/assistant';
 import type { Citation, Message } from '@core/schema';
-import { chatModel, embedder, getRepo, routeFor, useApp } from '@/lib/app';
+import { chatModel, embedder, getRepo, routeFor, timed, trouble, useApp } from '@/lib/app';
 import { useQuery } from '@/lib/hooks';
 import { radius, space, useTheme } from '@/lib/theme';
 import { Button, IconButton, Mark, Screen, T, typeface, type Origin } from './kit';
-import { clock, SuggestionCard } from './parts';
+import { clock, ItemRow, SuggestionCard } from './parts';
 
 const IDEAS = ['What do I need to do this week?', 'What did I discuss in my last meeting?', 'How much did I spend this month?', 'Which subscriptions do I have?'];
+const ABOUT = ['What is this about?', 'What are the important dates?', 'How much money is mentioned?', 'What do I have to do?'];
 const TAB_BAR = 56;
 
-export function Conversation({ id: given, back = false }: { id: string | null; back?: boolean }) {
+export function Conversation({ id: given, back = false, about = null }: { id: string | null; back?: boolean; about?: string | null }) {
   const t = useTheme(), router = useRouter(), inset = useSafeAreaInsets(), scroll = useRef<ScrollViewInstance>(null);
   const [id, setId] = useState(given), [text, setText] = useState(''), [asked, setAsked] = useState<string | null>(null), [partial, setPartial] = useState(''), stop = useRef<AbortController | null>(null);
   const messages = useQuery((r) => (id ? r.list('message', 'conversation_id = ?', [id], 'ORDER BY created_at, id') : Promise.resolve([])), ['message', 'conversation'], [id]);
+  const subject = useQuery(async (r) => { const item = about ?? (id ? await r.kv(`about:${id}`) : null); return item ? { id: item, item: await r.get('item', item) } : null; }, ['item', 'conversation'], [id, about]);
   useApp((s) => `${s.online}${s.status?.llm.available}${s.models.length}${s.settings.mode}`);
   const { height } = useReanimatedKeyboardAnimation(), lift = back ? inset.bottom : TAB_BAR + inset.bottom;
   const pad = useAnimatedStyle(() => ({ paddingBottom: Math.max(0, -height.value - (back ? 0 : lift)) }));
@@ -32,9 +34,10 @@ export function Conversation({ id: given, back = false }: { id: string | null; b
     const ctl = new AbortController(), repo = getRepo();
     stop.current = ctl;
     // The conversation gets its id first, so the question is on screen even if the answer never comes.
-    const conversation = id ?? (await openConversation(question));
+    const conversation = id ?? (await startConversation(repo, question, about));
     if (!id) setId(conversation);
-    try { await converse(question, conversation, { repo, llm: chatModel(), embedder: embedder(), signal: ctl.signal, onToken: (x) => setPartial((p) => p + x) }); } catch {
+    try { await timed('Answer', () => converse(question, conversation, { repo, llm: chatModel(), embedder: embedder(), signal: ctl.signal, onToken: (x) => setPartial((p) => p + x) })); } catch (e) {
+      if (!ctl.signal.aborted) trouble('answer', e);
       if (!ctl.signal.aborted) await repo.put('message', null, { conversation_id: conversation, role: 'assistant', content: 'Something went wrong while answering. Your question is saved, so you can ask again.', state: 'error' });
     } finally { stop.current = null; setAsked(null); setPartial(''); }
   };
@@ -44,10 +47,11 @@ export function Conversation({ id: given, back = false }: { id: string | null; b
     <Screen testID="assistant" title="Assistant" large={!back} back={back} scroll={false} right={<>{id && !back && <IconButton icon={SquarePen} label="New conversation" onPress={() => { stop.current?.abort(); setId(null); }} />}<IconButton icon={History} label="Earlier conversations" onPress={() => router.push('/conversations')} /></>}>
       <Animated.View style={[{ flex: 1 }, pad]}>
         <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: space.l + 4, paddingBottom: space.l, flexGrow: 1 }}>
+          {subject && <View style={{ marginBottom: space.s }}><T as="label" tone="faint">Only about</T>{subject.item ? <ItemRow item={subject.item} first /> : <T tone="soft">An item that was deleted.</T>}</View>}
           {!messages?.length && !asked && (
             <View style={{ flex: 1, justifyContent: 'center', gap: space.m, paddingVertical: space.xl }}>
-              <T as="lead" tone="soft">Ask about anything you have saved. Answers show their sources, and if nothing is saved about it, ORIVYN says so.</T>
-              <View style={{ gap: space.s, marginTop: space.s }}>{IDEAS.map((q) => <Pressable key={q} accessibilityRole="button" onPress={() => void ask(q)} style={{ minHeight: 48, justifyContent: 'center', borderTopWidth: 1, borderColor: t.line }}><T as="strong" tone="accent">{q}</T></Pressable>)}</View>
+              <T as="lead" tone="soft">{subject ? 'Answers here use this item and nothing else.' : 'Ask about anything you have saved, or say what you need to do. Answers show their sources, and if nothing is saved about it, ORIVYN says so.'}</T>
+              <View style={{ gap: space.s, marginTop: space.s }}>{(subject || about ? ABOUT : IDEAS).map((q) => <Pressable key={q} accessibilityRole="button" onPress={() => void ask(q)} style={{ minHeight: 48, justifyContent: 'center', borderTopWidth: 1, borderColor: t.line }}><T as="strong" tone="accent">{q}</T></Pressable>)}</View>
             </View>
           )}
           {messages?.map((m) => <Bubble key={m.id} m={m} />)}
@@ -66,8 +70,6 @@ export function Conversation({ id: given, back = false }: { id: string | null; b
   );
 }
 
-const openConversation = (question: string) => getRepo().put('conversation', null, { title: question.slice(0, 80), updated_at: Date.now() });
-
 function Question({ text }: { text: string }) {
   const t = useTheme();
   return <View style={{ alignSelf: 'flex-end', maxWidth: '86%', marginTop: space.xl, paddingHorizontal: 14, paddingVertical: 10, borderRadius: radius.l, borderBottomRightRadius: 4, backgroundColor: t.wash }}><T selectable>{text}</T></View>;
@@ -78,13 +80,13 @@ const STATE: Partial<Record<NonNullable<Message['state']>, { origin: Origin; tex
   unverified: { origin: 'unverified', text: 'Could not be fully checked. Compare it with the sources' },
 };
 function Bubble({ m }: { m: Message }) {
-  const suggestion = m.citations?.find((c) => c.kind === 'suggestion');
+  const suggested = (m.citations ?? []).filter((c) => c.kind === 'suggestion');
   if (m.role === 'user') return <Question text={m.content} />;
   const state = m.state ? STATE[m.state] : undefined, sources = (m.citations ?? []).filter((c) => c.kind !== 'suggestion');
   return (
     <View testID="answer" style={{ marginTop: space.l, gap: space.s }}>
       <Rich text={m.content} citations={sources} />
-      {suggestion && <Pending id={suggestion.id} />}
+      {suggested.map((c) => <Pending key={c.id} id={c.id} />)}
       {state && <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}><Mark origin={state.origin} size={10} /><T as="label" tone={state.origin === 'unverified' ? 'due' : 'faint'} style={{ flex: 1 }}>{state.text}{m.engine ? `. ${m.engine}` : ''}</T></View>}
       {sources.length > 0 && m.state !== 'data' && <Sources sources={sources} />}
     </View>
@@ -93,10 +95,10 @@ function Bubble({ m }: { m: Message }) {
 function Pending({ id }: { id: string }) {
   const s = useQuery((r) => r.get('suggestion', id), ['suggestion'], [id]);
   if (s === undefined) return null;
-  return s?.state === 'pending' ? <SuggestionCard s={s} showSource={false} /> : <T as="small" tone="soft">{s?.state === 'accepted' ? 'Added to your tasks.' : 'Not added.'}</T>;
+  return s?.state === 'pending' ? <SuggestionCard s={s} showSource={false} /> : <T as="small" tone="soft">{s?.state === 'accepted' ? `Added to your ${s.type === 'task' ? 'tasks' : 'expenses'}.` : 'Not added.'}</T>;
 }
 
-const target = (c: Citation) => (c.kind === 'chunk' || c.kind === 'item' ? `/item/${c.item_id}?chunk=${c.id}` : c.kind === 'task' ? `/task/${c.id}` : c.kind === 'expense' ? `/expense/${c.id}` : `/subscription/${c.id}`);
+const target = (c: Citation) => (c.kind === 'chunk' || c.kind === 'item' ? `/item/${c.item_id}?chunk=${c.id}` : c.kind === 'task' ? `/task/${c.id}` : c.kind === 'expense' ? `/expense/${c.id}` : c.kind === 'conversation' ? `/chat/${c.id}` : `/subscription/${c.id}`);
 /** Text with tappable [n] markers and simple lists. */
 function Rich({ text, citations }: { text: string; citations: Citation[] }) {
   const t = useTheme(), router = useRouter();

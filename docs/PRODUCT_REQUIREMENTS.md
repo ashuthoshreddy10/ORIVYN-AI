@@ -14,16 +14,17 @@
 
 | Area | Included | Not included |
 |---|---|---|
-| Home | Today, next 7 days, to review, renewals, recent; each can be hidden; optional morning notification | Widgets |
+| Home | Quick capture, next reminder, today, next 7 days, to review, saved items that belong to tasks coming up, old or important tasks without a date, renewals, recent; each can be hidden; optional morning notification | Widgets |
 | Capture | Note, voice, photo, scan, file (PDF, DOCX, PPTX, XLSX, text, HTML), link, sharing from other apps | Watched folders, email import |
-| Documents | Text and tables, type, summary, dates, amounts, comparison of two documents | Editing documents, handwriting |
-| Voice | Record, pause, transcript, suggested tasks | Speaker recognition, live transcript |
-| Assistant | Answers from saved items with sources, creates a task after approval, history, shows which model answers | Web search, actions in other apps |
+| Documents | Text and tables, type, summary, dates, amounts, questions about one document, comparison of two, a notice when another item is a newer or earlier copy | Editing documents, handwriting |
+| Voice | Record, pause, transcript, playing from a tapped time, suggested tasks | Speaker recognition, live transcript |
+| Assistant | Answers from saved items with sources, quotes the closest passage instead when it is not sure, creates tasks and expenses after approval from what you tell it, history, remembers earlier questions, shows which model answers | Web search, actions in other apps |
 | Memory | Timeline, topics, people and places, connections, related items | Shared libraries |
-| Tasks | Due date, time, repeat, priority, reminders, history, calendar | Shared tasks, two-way calendar sync |
-| Money | Expenses, subscriptions, monthly trend, CSV export | **Bank access and payments, on purpose** |
-| Search | Words and meaning, filters by kind and time | Search inside images by what they show |
+| Tasks | Due date, time, repeat, priority, topics, one list of all reminders to move or turn off, history, calendar | Shared tasks, two-way calendar sync |
+| Money | Expenses with a suggested topic, subscriptions, monthly trend, CSV export | **Bank access and payments, on purpose** |
+| Search | Words and meaning, people and places by name, filters by kind, topic and time, including any two days | Search inside images by what they show |
 | Data | Encrypted sync, export, encrypted backup, deletion | |
+| Running | A broken screen does not close the app; speed and problems are listed on the phone, without content | Automatic reports to anyone |
 
 ## Where a statement comes from
 

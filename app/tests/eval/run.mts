@@ -1,5 +1,5 @@
 /**
- * Measures the app's own core against a running hub. Usage: npm run eval -- retrieval|answers|fresh|extraction|held-answers|held-extraction [label]
+ * Measures the app's own core against a running hub. Usage: npm run eval -- retrieval|answers|fresh|extraction|held-answers|new-answers|last-answers|held-extraction [label]
  * Writes ../docs/eval/<part>-<label>.json. Numbers are only as broad as the small hand-written set in data.ts.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -11,7 +11,7 @@ import { embedPending, enrich, itemText, review } from '../../core/pipeline';
 import type { Repo } from '../../core/repo';
 import { groupByItem, search } from '../../core/search';
 import { newRepo, note } from '../helpers';
-import { DOCS, FRESH, FRESH_NONE, HELD_DOCS, HELD_NONE, HELD_NOTES, HELD_QUESTIONS, NOTES, QUESTIONS, UNANSWERABLE } from './data';
+import { DOCS, FRESH, FRESH_NONE, HELD_DOCS, HELD_NONE, HELD_NOTES, HELD_QUESTIONS, LAST_NONE, LAST_NOTES, LAST_QUESTIONS, NEW_NONE, NEW_NOTES, NEW_QUESTIONS, NOTES, QUESTIONS, UNANSWERABLE } from './data';
 
 const [part = 'retrieval', label = 'hub'] = process.argv.slice(2), HUB = process.env.HUB_URL ?? 'http://127.0.0.1:8000', NOW = new Date('2026-12-08T09:00:00');
 const round = (n: number, d = 3) => Math.round(n * 10 ** d) / 10 ** d, mean = (a: number[]) => (a.length ? round(a.reduce((x, y) => x + y, 0) / a.length) : null);
@@ -98,7 +98,7 @@ async function extraction(docs = DOCS) {
 }
 
 const parts = { retrieval, answers: () => answers(), fresh: () => answers(FRESH, FRESH_NONE), extraction: () => extraction(),
-  'held-answers': () => answers(HELD_QUESTIONS, HELD_NONE, { ...NOTES, ...HELD_NOTES }), 'held-extraction': () => extraction(HELD_DOCS) }, began = Date.now();
+  'held-answers': () => answers(HELD_QUESTIONS, HELD_NONE, { ...NOTES, ...HELD_NOTES }), 'new-answers': () => answers(NEW_QUESTIONS, NEW_NONE, { ...NOTES, ...HELD_NOTES, ...NEW_NOTES }), 'last-answers': () => answers(LAST_QUESTIONS, LAST_NONE, { ...NOTES, ...HELD_NOTES, ...NEW_NOTES, ...LAST_NOTES }), 'held-extraction': () => extraction(HELD_DOCS) }, began = Date.now();
 try {
   const result = { part, label, date: new Date().toISOString().slice(0, 10), result: await parts[part as keyof typeof parts](), seconds: 0 };
   result.seconds = Math.round((Date.now() - began) / 1000);

@@ -5,21 +5,23 @@
  */
 import type { ChatMessage, EmbeddingProvider, LLMProvider } from './ai';
 import { addDays, findDates, findRange, fromIso, isoDate, sayDate, type Range } from './dates';
-import { cleanTaskTitle, numbersSupported, words } from './extract';
-import { formatMoney, monthlyMinor, nextRenewal, totals } from './money';
+import { cleanTaskTitle, numbersSupported, rulesExtract, words } from './extract';
+import { expenseTopic, findMoney, formatMoney, monthlyMinor, nextRenewal, toMinor, totals } from './money';
 import type { Repo } from './repo';
-import type { AnswerState, Citation, Conversation, Item, ItemKind, Message, Task, TaskPayload } from './schema';
-import { queryTerms, search, type Hit } from './search';
+import type { AnswerState, Citation, Conversation, Expense, Item, ItemKind, Message, SuggestionBody, Task, TaskPayload } from './schema';
+import { missingTerms, queryTerms, search, type Hit } from './search';
 import { isOverdue } from './tasks';
 
-export interface Answer { content: string; citations: Citation[]; state: AnswerState; engine: string | null; suggestionId?: string }
-export interface AskDeps { repo: Repo; llm: LLMProvider | null; embedder: EmbeddingProvider | null; now?: Date; signal?: AbortSignal; onToken?: (t: string) => void }
+export interface Answer { content: string; citations: Citation[]; state: AnswerState; engine: string | null; suggestionIds?: string[] }
+export interface AskDeps { repo: Repo; llm: LLMProvider | null; embedder: EmbeddingProvider | null; now?: Date; signal?: AbortSignal; onToken?: (t: string) => void;
+  /** Answer from this one saved item only. */ about?: string | null; /** The conversation this belongs to. */ conversation?: string }
 
 type Intent =
   | { type: 'tasks'; view: 'overdue' | 'open' | 'done' | 'range'; range: Range | null }
   | { type: 'subscriptions' }
   | { type: 'spending'; range: Range }
   | { type: 'create'; payload: TaskPayload }
+  | { type: 'recall'; range: Range | null }
   | { type: 'search'; range: Range | null; itemKinds?: ItemKind[]; latest: boolean };
 
 const TASK_WORDS = /\b(tasks?|to-?dos?|reminders?|deadlines?|due|overdue)\b/i;
@@ -30,6 +32,7 @@ export function detectIntent(q: string, today: string): Intent {
     const body = create[1]!, d = findDates(body, today)[0];
     return { type: 'create', payload: { title: cleanTaskTitle(body), due_date: d?.date ?? null, due_time: d?.time ?? null } };
   }
+  if (/\b(?:did|have) i (?:ever |already )?ask(?:ed)? (?:you|about|today|yesterday|last|this)\b|\bi(?:'ve| have)? (?:already )?asked you\b|\bmy (?:earlier|previous|past|last|recent) questions?\b/i.test(s)) return { type: 'recall', range };
   const aboutDoc = /\b(document|pdf|contract|invoice|letter|note|recording|meeting|file|photo|email|report|that|application|lease|receipt)\b/i.test(s);
   if (!aboutDoc && (/\b(what|which|show|list|any|how many|do i have)\b.*\b(tasks?|to-?dos?|reminders?|deadlines?)\b/i.test(s) || /\bwhat(?:'s| is)?\b.*\b(overdue|due)\b/i.test(s)
     || /\bwhat (?:do|did|must|should) i (?:still )?(?:need|have)?\s*(?:to )?(?:do|complete|finish|get done)\b(?!\s+(?:about|differently|with|if|when|for|in|after|before)\b)/i.test(s) || /^(?:my )?(?:open |overdue )?tasks?\??$/i.test(s))) {
@@ -48,10 +51,47 @@ export function detectIntent(q: string, today: string): Intent {
   return { type: 'search', range: TASK_WORDS.test(s) ? null : range, itemKinds: kinds.length ? [...new Set(kinds)] : undefined, latest: /\b(last|latest|most recent|previous)\b/i.test(s) && !/\blast (week|month|year)\b/i.test(s) };
 }
 
+/**
+ * Things said rather than asked: "I need to send the drawings to Priya by Friday", "I spent 12 EUR on lunch". Read by the same rules as
+ * notes, and proposed, never added. A sentence that asks for something saved ("I need to find the lease") stays a question.
+ */
+export function detectStatement(q: string, today: string, before: Pick<Expense, 'merchant' | 'category'>[] = []): SuggestionBody[] {
+  const s = q.trim();
+  if (/\?\s*$/.test(s) || /^(?:what|when|where|who|whom|whose|which|why|how|is|are|was|were|do|does|did|can|could|would|should|will|has|have|had|show|find|list|tell|give|summar\w+|explain|compare|search|open)\b/i.test(s)) return [];
+  const paid = /^i(?:'ve| have)?\s+(?:just\s+)?(?:spent|paid)\b/i.test(s) ? findMoney(s)[0] : undefined;
+  if (paid) {
+    const day = findDates(s, today)[0], to = /\b(?:on|for|at|to)\s+(?:the |an? |my )?(.+)$/i.exec(s.slice(paid.start + paid.text.length).replace(day?.text ?? '\0', ''))?.[1];
+    const merchant = to ? cleanTaskTitle(to).replace(/\s+(?:on|at|for|to)$/i, '') : '';
+    return merchant ? [{ type: 'expense', payload: { merchant, amount_minor: toMinor(paid.amount, paid.currency), currency: paid.currency, spent_on: day && day.date <= today ? day.date : today, category: expenseTopic(merchant, '', before) } }] : [];
+  }
+  return rulesExtract(s, today).suggestions.filter((x) => x.type === 'task' && !/^(?:an?|the|no|some|any|my|your|been|this|that|to (?:know|find)|know|find|see|look (?:at|up|for)|check (?:if|what|when|whether|which)|understand|remember|ask|help|more|it)\b/i.test(x.payload.title))
+    .slice(0, 5).map((x) => ({ type: 'task', payload: x.payload }) as SuggestionBody);
+}
+
 const taskCite = (t: Task, n: number): Citation => ({ n, kind: 'task', id: t.id, item_id: t.item_id, label: t.title, page: null, t0: null, quote: '' });
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-async function answerFromRecords(intent: Exclude<Intent, { type: 'search' | 'create' }>, repo: Repo, now: Date): Promise<Answer> {
+const RECALL = /^(?:ask|asked|question|questions|earlier|previous|past|last|recent|already|ever|today|yesterday|week|month|year|ago|before|january|february|march|april|may|june|july|august|september|october|november|december)$/;
+/** Conversation memory: what the person asked before, and what the answer was then. Quoted as it was, so an old answer is not taken for a new one. */
+async function recall(question: string, range: Range | null, d: AskDeps, today: string): Promise<Answer> {
+  const terms = queryTerms(question).filter((t) => !RECALL.test(t)), here = d.conversation ?? '';
+  const found = terms.length ? (await search(d.repo, terms.join(' '), { kinds: ['message'], range })).filter((h) => h.coverage >= 0.5).map((h) => h.id)
+    : (await d.repo.list('message', "role = 'user'", [], 'ORDER BY created_at DESC LIMIT 200')).filter((m) => { const day = isoDate(new Date(m.created_at)); return !range || (day >= range.from && day <= range.to); }).map((m) => m.id);
+  const lines: string[] = [], citations: Citation[] = [], seen = new Set<string>();
+  for (const id of found) {
+    if (lines.length === 5) break;
+    const m = await d.repo.get('message', id);
+    if (!m || m.conversation_id === here || seen.has(m.content.toLowerCase())) continue;
+    seen.add(m.content.toLowerCase());
+    const [a] = await d.repo.list('message', "conversation_id = ? AND role = 'assistant' AND created_at > ?", [m.conversation_id, m.created_at], 'ORDER BY created_at LIMIT 1');
+    const said = a && a.state !== 'error' && a.state !== 'action' ? a.content.replace(/\s*\[\d+\]/g, '').replace(/\s+/g, ' ').trim() : '', n = lines.length + 1;
+    lines.push(`- “${m.content.replace(/\s+/g, ' ').slice(0, 140)}”, ${sayDate(isoDate(new Date(m.created_at)), today)}.${said ? ` The answer then: ${said.slice(0, 160)}${said.length > 160 ? '…' : ''}` : ''} [${n}]`);
+    citations.push({ n, kind: 'conversation', id: m.conversation_id, item_id: null, label: m.content.slice(0, 80), page: null, t0: null, quote: said.slice(0, 280) });
+  }
+  return { content: lines.length ? `You asked before:\n${lines.join('\n')}` : `I found no earlier question${terms.length ? ' about that' : ''}${range ? ` from ${range.label}` : ''}.`, citations, state: 'data', engine: null };
+}
+
+async function answerFromRecords(intent: Exclude<Intent, { type: 'search' | 'create' | 'recall' }>, repo: Repo, now: Date): Promise<Answer> {
   const today = isoDate(now), done = (content: string, citations: Citation[] = []): Answer => ({ content, citations, state: 'data', engine: null });
   if (intent.type === 'tasks') {
     const { view, range } = intent;
@@ -97,16 +137,22 @@ async function answerFromRecords(intent: Exclude<Intent, { type: 'search' | 'cre
 
 export interface Evidence { citation: Citation; text: string; date: string }
 /** Pick the passages worth reading. Returns nothing when nothing saved is close enough to the question. */
-export async function gather(repo: Repo, question: string, intent: Extract<Intent, { type: 'search' }>, embedder: EmbeddingProvider | null, budget: number): Promise<{ evidence: Evidence[]; weak: boolean }> {
+export async function gather(repo: Repo, question: string, intent: Extract<Intent, { type: 'search' }>, embedder: EmbeddingProvider | null, budget: number, about: string | null = null): Promise<{ evidence: Evidence[]; weak: boolean }> {
   const terms = queryTerms(question);
-  const filters = { kinds: ['chunk', 'item', 'task', 'expense', 'subscription'] as const, range: intent.range, itemKinds: intent.itemKinds };
+  const filters = about ? { kinds: ['chunk'] as const, itemId: about, nearest: 3 } : { kinds: ['chunk', 'item', 'task', 'expense', 'subscription'] as const, range: intent.range, itemKinds: intent.itemKinds, nearest: 3 };
   let hits = await search(repo, question, { ...filters, kinds: [...filters.kinds] }, embedder);
-  if (!hits.some(strong) && (intent.itemKinds || intent.range)) hits = await search(repo, question, { kinds: [...filters.kinds] }, embedder); // the filter guess may have been wrong
+  if (!about && !hits.some(strong) && (intent.itemKinds || intent.range)) hits = await search(repo, question, { kinds: [...filters.kinds], nearest: 3 }, embedder); // the filter guess may have been wrong
   function strong(h: Hit) { return h.coverage >= (terms.length <= 2 ? 1 : 0.5) || (h.similarity ?? 0) >= 0.7 || ((h.similarity ?? 0) >= MIN_WITH_TERMS && h.coverage > 0); }
-  let picked = hits.filter(strong), weak = false;
-  // Close in meaning, but not in words: worth showing to a model, which may still decline. See `weak` in ask().
-  if (!picked.length) { picked = hits.filter((h) => h.similarity !== null && h.kind !== 'task').slice(0, 3); weak = picked.length > 0; }
-  if (intent.latest) {
+  // The best one is always worth showing to a model, which may still decline, and so is a runner-up that is nearly as good. Others would only
+  // distract a small model. `weak`: none of them is close enough to show to a person unread.
+  const close = hits.filter(strong);
+  let picked = hits.filter((h, i) => strong(h) || (i < 3 && h.similarity !== null && h.score > hits[0]!.score - 0.05)), weak = picked.length > 0 && !close.length;
+  if (about && (WHOLE.test(question) || !terms.length || !picked.length)) {
+    // "What is this about?" has no words to look for: the item is read from the start.
+    const own = await repo.list('chunk', 'item_id = ?', [about], 'ORDER BY ord LIMIT 6');
+    picked = own.map((c): Hit => ({ kind: 'chunk', id: c.id, item_id: about, score: 1, coverage: 1, similarity: null }));
+    weak = terms.length > 0 && !WHOLE.test(question);
+  } else if (intent.latest && !about) {
     const kinds = intent.itemKinds ?? ['voice', 'note', 'document', 'photo', 'link'];
     const [last] = await repo.list('item', `kind IN (${kinds.map(() => '?').join(',')}) AND status = 'ready'${/\bmeeting\b/i.test(question) ? " AND (category = 'meeting' OR kind = 'voice' OR title LIKE '%meeting%')" : ''}`, kinds, 'ORDER BY coalesce(occurred_at, created_at) DESC LIMIT 1');
     if (last) {
@@ -131,7 +177,7 @@ export async function gather(repo: Repo, question: string, intent: Extract<Inten
   }
   return { evidence: out, weak };
 }
-const MIN_WITH_TERMS = 0.62;
+const MIN_WITH_TERMS = 0.62, WHOLE = /\b(?:summar\w+|overview|(?:main|key|important) (?:points?|things?|parts?)|in short|what (?:is|does) (?:this|it) (?:about|say))\b/i;
 
 async function describe(repo: Repo, h: Hit, item: Item | null): Promise<Evidence | null> {
   const base = { n: 0, id: h.id, item_id: h.item_id, page: null, t0: null }, saved = item ? isoDate(new Date(item.occurred_at ?? item.created_at)) : '';
@@ -199,20 +245,36 @@ export function verify(raw: string, evidence: Evidence[]): { content: string; us
   return { content, used, state: good ? 'grounded' : 'unverified', invented: !good && !numbersSupported(claim, all) };
 }
 
+const CHECK = 'Decide whether the passage answers the question. It counts only if the passage says it about the same person, thing or event as the question. Different words for the same thing are fine.';
+/**
+ * A second look at an answer. Small models like to answer "What did the plumber charge?" with what the piano tuner charged. Comparing words
+ * cannot see that, so the model is asked again, about the cited passages alone, whether they answer the question. Null: it could not say.
+ */
+async function answers(question: string, used: Evidence[], llm: LLMProvider): Promise<boolean | null> {
+  const passage = used.map((e) => `${e.citation.label}${e.date ? ` (saved ${e.date})` : ''}\n${e.text}`).join('\n\n');
+  try {
+    const r = await llm.json([{ role: 'system', content: CHECK }, { role: 'user', content: `Passage:\n${passage}\n\nQuestion: ${question}` }], { type: 'object', properties: { answers: { type: 'boolean' } }, required: ['answers'], additionalProperties: false }, 20) as { answers?: unknown } | null;
+    return typeof r?.answers === 'boolean' ? r.answers : null;
+  } catch { return null; }
+}
+
 export async function ask(question: string, history: Message[], d: AskDeps): Promise<Answer> {
   const now = d.now ?? new Date(), today = isoDate(now), intent = detectIntent(question, today);
-  if (intent.type === 'create') {
-    const id = await d.repo.put('suggestion', null, { type: 'task', payload: intent.payload, quote: question.slice(0, 240), origin: 'user', confidence: 1, state: 'pending', item_id: null } as never);
-    const p = intent.payload;
-    return { content: `Add this task${p.due_date ? `, due ${sayDate(p.due_date, today)}${p.due_time ? ` at ${p.due_time}` : ''}` : ''}?`, citations: [], state: 'action', engine: null, suggestionId: id };
+  const said: SuggestionBody[] = intent.type === 'create' ? [{ type: 'task', payload: intent.payload }] : intent.type === 'search' ? detectStatement(question, today, await d.repo.list('expense', "category <> ''", [], 'ORDER BY created_at DESC LIMIT 500')) : [];
+  if (said.length) {
+    const ids: string[] = [], [first] = said;
+    for (const s of said) ids.push(await d.repo.put('suggestion', null, { ...s, quote: question.slice(0, 240), origin: 'user', confidence: 1, state: 'pending', item_id: null } as never));
+    const due = first!.type === 'task' && first!.payload.due_date ? `, due ${sayDate(first!.payload.due_date, today)}${first!.payload.due_time ? ` at ${first!.payload.due_time}` : ''}` : '';
+    return { content: said.length > 1 ? `Add these ${said.length} tasks?` : first!.type === 'task' ? `Add this task${due}?` : 'Record this expense?', citations: [], state: 'action', engine: null, suggestionIds: ids };
   }
-  if (intent.type !== 'search') return answerFromRecords(intent, d.repo, now);
+  if (intent.type === 'recall') return recall(question, intent.range, d, today);
+  if (intent.type !== 'search' && !d.about) return answerFromRecords(intent as Parameters<typeof answerFromRecords>[0], d.repo, now);
 
   // A short follow-up ("and when is it due?") only makes sense together with the question before it.
   const previous = history.filter((m) => m.role === 'user').at(-1)?.content;
   const followUp = previous && (queryTerms(question).length <= 2 || /^(and|but|what about|how about|when|who|where|why)\b.*\b(it|that|they|them|this|he|she)\b/i.test(question));
   const query = followUp ? `${previous} ${question}` : question;
-  const { evidence, weak } = await gather(d.repo, query, followUp ? { ...detectIntentSearch(query, today) } : intent, d.embedder, d.llm?.budget ?? 4000);
+  const { evidence, weak } = await gather(d.repo, query, followUp || intent.type !== 'search' ? detectIntentSearch(query, today) : intent, d.embedder, d.llm?.budget ?? 4000, d.about);
   if (!evidence.length || (weak && !d.llm)) return { content: NOTHING, citations: [], state: 'no_evidence', engine: null };
   if (!d.llm) return passages(evidence);
 
@@ -228,13 +290,23 @@ export async function ask(question: string, history: Message[], d: AskDeps): Pro
   } catch (e) {
     if (d.signal?.aborted && raw.trim()) { const v = verify(raw, evidence); return { content: v.content, citations: v.used.map((u) => u.citation), state: 'unverified', engine: d.llm.label }; }
     if (d.signal?.aborted) throw e;
-    return passages(evidence);
+    return passages(evidence, weak ? UNSURE : undefined);
   }
   const v = verify(raw, evidence);
   // The small model on a phone often overlooks an answer that is there, so its "nothing found" is not taken at face value.
   if (d.llm.place === 'device' && (v.state === 'no_evidence' || (weak && v.state !== 'grounded'))) return passages(evidence, UNSURE);
-  if (weak && v.state !== 'grounded') return { content: NOTHING, citations: [], state: 'no_evidence', engine: d.llm.label };
-  if (v.invented) return passages(v.used.length ? v.used : evidence); // a wrong number is worse than a plain quote
+  if (v.state === 'no_evidence') {
+    const best = evidence.slice(0, 1); // the model may have overlooked it among the others
+    return (await answers(query, best, d.llm)) ? passages(best, UNSURE) : { content: NOTHING, citations: [], state: 'no_evidence', engine: d.llm.label };
+  }
+  if (v.invented) return passages(v.used.length ? v.used : evidence, UNSURE); // a wrong number is worse than a plain quote
+  // When the source has every word of the question, it is about the same thing. The latest item and a whole item are chosen by other means than words.
+  const cited = v.used.length ? v.used : evidence, chosen = WHOLE.test(query) || (intent.type === 'search' && intent.latest);
+  const doubtful = !chosen && (weak || missingTerms(query, cited.map((e) => `${e.citation.label} ${e.text}`).join(' ')).length > 0);
+  const sure = doubtful ? await answers(query, cited, d.llm) : true;
+  if (sure === false) return passages(cited, UNSURE);
+  if (doubtful && v.state !== 'grounded') return sure ? passages(cited, UNSURE) : { content: NOTHING, citations: [], state: 'no_evidence', engine: d.llm.label };
+  if (sure === null) v.state = 'unverified';
   return { content: v.content, citations: (v.used.length ? v.used : v.state === 'unverified' ? evidence : []).map((e) => e.citation), state: v.state, engine: d.llm.label };
 }
 const detectIntentSearch = (q: string, today: string) => { const i = detectIntent(q, today); return i.type === 'search' ? i : { type: 'search' as const, range: null, latest: false }; };
@@ -245,14 +317,23 @@ const passages = (evidence: Evidence[], lead = 'Here is what you saved that matc
   citations: evidence.slice(0, 4).map((e) => e.citation), state: 'data', engine: null,
 });
 
+/** Opens a conversation, about one saved item if given. That link stays on this phone. */
+export async function startConversation(repo: Repo, question: string, about: string | null = null, now = Date.now()): Promise<string> {
+  return repo.tx(async (t) => {
+    const id = await t.put('conversation', null, { title: question.slice(0, 80), updated_at: now, created_at: now });
+    if (about) await t.setKv(`about:${id}`, about);
+    return id;
+  });
+}
 export async function converse(question: string, conversationId: string | null, d: AskDeps): Promise<{ conversation: string; answer: Answer }> {
   const now = (d.now ?? new Date()).getTime();
   const conversation = await d.repo.put('conversation', conversationId, conversationId ? { updated_at: now } : { title: question.slice(0, 80), updated_at: now, created_at: now } as Partial<Conversation>);
   const history = await d.repo.list('message', 'conversation_id = ?', [conversation], 'ORDER BY created_at, id');
   const asked = Math.max(now, (history.at(-1)?.created_at ?? 0) + 1); // order must hold even if the clock stands still or jumps back
   await d.repo.put('message', null, { conversation_id: conversation, role: 'user', content: question, created_at: asked });
-  const answer = await ask(question, history, d);
-  await d.repo.put('message', null, { conversation_id: conversation, role: 'assistant', content: answer.content, citations: answer.suggestionId ? [{ n: 0, kind: 'suggestion', id: answer.suggestionId, item_id: null, label: '', page: null, t0: null, quote: '' }] : answer.citations,
+  const about = d.about ?? (await d.repo.kv(`about:${conversation}`));
+  const answer = await ask(question, history, { ...d, about, conversation });
+  await d.repo.put('message', null, { conversation_id: conversation, role: 'assistant', content: answer.content, citations: answer.suggestionIds ? answer.suggestionIds.map((id) => ({ n: 0, kind: 'suggestion' as const, id, item_id: null, label: '', page: null, t0: null, quote: '' })) : answer.citations,
     engine: answer.engine, state: answer.state, created_at: Math.max(Date.now(), asked + 1) });
   return { conversation, answer };
 }

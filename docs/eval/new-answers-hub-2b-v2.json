@@ -1,0 +1,47 @@
+{
+ "part": "new-answers",
+ "label": "hub-2b-v2",
+ "date": "2026-12-24",
+ "result": {
+  "correct answers": {
+   "hit": 20,
+   "of": 20,
+   "share": 1
+  },
+  "of these, answered by the model itself": 15,
+  "of these, shown as a quoted passage": 5,
+  "wrong but marked as checked": 0,
+  "citations pointing at the right note": {
+   "hit": 20,
+   "of": 20,
+   "share": 1
+  },
+  "answers with a citation": {
+   "hit": 20,
+   "of": 20,
+   "share": 1
+  },
+  "claimed no answer, when nothing was saved": {
+   "hit": 13,
+   "of": 14,
+   "share": 0.929
+  },
+  "seconds per answer": {
+   "median": 5.2,
+   "p90": 7.4
+  },
+  "seconds to first word": 1.6,
+  "tokens per answer, estimated": {
+   "in": 260,
+   "out": 23
+  },
+  "wrong": [
+   {
+    "q": "When does the first ferry leave?",
+    "said": "The first ferry leaves at 20:45. [1]",
+    "state": "grounded"
+   }
+  ]
+ },
+ "seconds": 101
+}

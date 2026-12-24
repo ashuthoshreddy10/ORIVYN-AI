@@ -82,6 +82,8 @@ export interface Fact extends Row {
 export type EntityType = 'person' | 'org' | 'place' | 'topic';
 export interface Entity extends Row { name: string; type: EntityType }
 export interface Mention extends Row { item_id: string; entity_id: string; origin: Origin }
+/** Topics for tasks. All of them are also topics of saved items, so one filter fits both. */
+export const TASK_TOPICS = ['home', 'work', 'personal', 'health', 'finance', 'education', 'travel'];
 export type Recurrence = 'daily' | 'weekdays' | 'weekly' | 'monthly' | 'yearly';
 export interface Task extends Row {
   item_id: string | null; title: string; notes: string; priority: number; category: string; due_date: string | null; due_time: string | null;

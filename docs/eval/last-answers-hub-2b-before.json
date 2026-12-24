@@ -1,0 +1,77 @@
+{
+ "part": "last-answers",
+ "label": "before",
+ "date": "2026-12-24",
+ "result": {
+  "correct answers": {
+   "hit": 13,
+   "of": 16,
+   "share": 0.813
+  },
+  "of these, answered by the model itself": 13,
+  "of these, shown as a quoted passage": 0,
+  "wrong but marked as checked": 0,
+  "citations pointing at the right note": {
+   "hit": 13,
+   "of": 13,
+   "share": 1
+  },
+  "answers with a citation": {
+   "hit": 13,
+   "of": 16,
+   "share": 0.813
+  },
+  "claimed no answer, when nothing was saved": {
+   "hit": 8,
+   "of": 12,
+   "share": 0.667
+  },
+  "seconds per answer": {
+   "median": 3,
+   "p90": 4
+  },
+  "seconds to first word": 1.1,
+  "tokens per answer, estimated": {
+   "in": 201,
+   "out": 19
+  },
+  "wrong": [
+   {
+    "q": "When can I pick up the suit?",
+    "said": "I couldn't find anything you've saved about that.",
+    "state": "no_evidence"
+   },
+   {
+    "q": "Who beat me at chess?",
+    "said": "I couldn't find anything you've saved about that.",
+    "state": "no_evidence"
+   },
+   {
+    "q": "Which jabs did I need for Africa?",
+    "said": "I couldn't find anything you've saved about that.",
+    "state": "no_evidence"
+   },
+   {
+    "q": "What did the locksmith charge?",
+    "said": "The user saved information about a piano tuner named Mr. Halloran who charged 95 EUR for an hour of tuning [1].",
+    "state": "grounded"
+   },
+   {
+    "q": "When is Birgit moving?",
+    "said": "Birgit is moving to a smaller flat in Harwick in March. [2]",
+    "state": "grounded"
+   },
+   {
+    "q": "Who is repairing the oak dresser?",
+    "said": "The text does not state who is repairing the oak dresser. It only mentions that the dresser is ours if we collect it [1].",
+    "state": "grounded"
+   },
+   {
+    "q": "What is the dose of the malaria tablets?",
+    "said": "The provided sources do not contain information regarding the specific dose of the malaria tablets. [1]",
+    "state": "unverified"
+   }
+  ]
+ },
+ "seconds": 40
+}

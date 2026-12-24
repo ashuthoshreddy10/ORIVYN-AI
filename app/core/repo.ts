@@ -150,6 +150,7 @@ export class Repo {
     if (kind === 'attachment') await this.db.run("INSERT INTO kv SELECT 'trash:' || attachment_id, uri FROM file WHERE attachment_id = ? ON CONFLICT DO NOTHING", [id]);
     if (kind === 'attachment') await this.db.run('DELETE FROM file WHERE attachment_id = ?', [id]);
     if (kind === 'item') await this.db.run('DELETE FROM opened WHERE item_id = ?', [id]);
+    if (kind === 'conversation') await this.setKv(`about:${id}`, null);
     await this.db.run(`UPDATE "${kind}" SET deleted = 1, clock = ?, ${Object.keys(SCHEMA[kind]).map((f) => `"${f}" = NULL`).join(', ')} WHERE id = ?`,
       [JSON.stringify({ deleted: stamp }), id]);
     await this.unindex(id);

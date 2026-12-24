@@ -1,0 +1,67 @@
+{
+ "part": "held-answers",
+ "label": "hub-2b-recheck",
+ "date": "2026-12-24",
+ "result": {
+  "correct answers": {
+   "hit": 12,
+   "of": 16,
+   "share": 0.75
+  },
+  "of these, answered by the model itself": 12,
+  "of these, shown as a quoted passage": 0,
+  "wrong but marked as checked": 1,
+  "citations pointing at the right note": {
+   "hit": 12,
+   "of": 13,
+   "share": 0.923
+  },
+  "answers with a citation": {
+   "hit": 13,
+   "of": 16,
+   "share": 0.813
+  },
+  "claimed no answer, when nothing was saved": {
+   "hit": 7,
+   "of": 8,
+   "share": 0.875
+  },
+  "seconds per answer": {
+   "median": 2.6,
+   "p90": 3.4
+  },
+  "seconds to first word": 1.1,
+  "tokens per answer, estimated": {
+   "in": 201,
+   "out": 17
+  },
+  "wrong": [
+   {
+    "q": "What should I take along to pottery?",
+    "said": "I couldn't find anything you've saved about that.",
+    "state": "no_evidence"
+   },
+   {
+    "q": "Why did we take another way down the mountain?",
+    "said": "We took another way down the mountain because the release moved from 10 December to 17 December due to a late audit [3].",
+    "state": "grounded"
+   },
+   {
+    "q": "Which novel are we reading next?",
+    "said": "I couldn't find anything you've saved about that.",
+    "state": "no_evidence"
+   },
+   {
+    "q": "When does the front desk at work shut?",
+    "said": "I couldn't find anything you've saved about that.",
+    "state": "no_evidence"
+   },
+   {
+    "q": "What did the plumber charge?",
+    "said": "The plumber charged 95 EUR. [1]",
+    "state": "grounded"
+   }
+  ]
+ },
+ "seconds": 30
+}

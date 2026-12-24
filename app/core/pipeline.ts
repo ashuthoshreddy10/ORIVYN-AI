@@ -53,7 +53,7 @@ export async function storeParsed(repo: Repo, item: Item, parsed: Parsed, engine
       if (before?.text === c.text && before.page === c.page) continue;
       await t.put('chunk', id, { ...c, ord, item_id: item.id, embedding: null, embed_model: null });
     }
-    await t.put('item', item.id, { status: 'ready', error: chunks.length ? null : 'No readable text was found.', lang: parsed.lang, extraction: null, reviewed: false, engine });
+    await t.put('item', item.id, { status: 'ready', error: chunks.length ? null : item.kind === 'voice' ? 'No speech was heard in this recording.' : 'No readable text was found.', lang: parsed.lang, extraction: null, reviewed: false, engine });
   });
   await review(repo, item.id);
 }

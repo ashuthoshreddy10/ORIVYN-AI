@@ -202,7 +202,7 @@ async def read(job: Job) -> dict:
             if att_pages.get(att.id):
                 write_fields(user, att, {"pages": att_pages[att.id]}, hub_stamp(max(att.clock.values(), default="")))
         fields = {"status": "ready", "extraction": None, "engine": "pending" if understand else None, "lang": lang,
-                  "reviewed": False, "error": None if chunks else "No readable text was found."}
+                  "reviewed": False, "error": None if chunks else "No speech was heard in this recording." if item.kind == "voice" else "No readable text was found."}
         write_fields(user, item, fields, stamp)
         if understand:
             await db.execute(insert(Job).values(id=uuid.uuid4(), user_id=user.id, item_id=item.id, kind="understand").on_conflict_do_nothing())

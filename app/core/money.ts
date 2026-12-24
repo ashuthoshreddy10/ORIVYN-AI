@@ -79,3 +79,24 @@ export function expensesCsv(rows: Expense[]): string {
   return ['Date,Merchant,Category,Amount,Currency,Note', ...rows.map((r) =>
     [r.spent_on ?? '', cell(r.merchant ?? ''), cell(r.category ?? ''), (r.amount_minor / 10 ** decimals(r.currency)).toFixed(decimals(r.currency)), r.currency, cell(r.note ?? '')].join(','))].join('\r\n');
 }
+
+export const EXPENSE_TOPICS = ['groceries', 'eating out', 'home', 'transport', 'health', 'work', 'leisure', 'other'];
+/** Whole words only: "bar" must not match "Barclays". The more specific topics come first. */
+const TOPIC_WORDS: [string, RegExp][] = [
+  ['health', /\b(?:pharmacy|chemist|drugstore|dentist|dental|doctor|clinic|hospital|optician|medical|physio\w*|apotheke)\b/i],
+  ['transport', /\b(?:taxi|cab|uber|ola|lyft|train|railways?|metro|bus|airlines?|airways|flight|fuel|petrol|diesel|gas station|parking|toll|car wash|garage|bicycles?|bikes?)\b/i],
+  ['eating out', /\b(?:caf[eé]|coffee|espresso|cappuccino|latte|restaurant|bistro|pizzeria|pizza|burgers?|sushi|diner|eatery|pub|brewery|takeaway|bakery|trattoria)\b/i],
+  ['groceries', /\b(?:grocer(?:y|ies|s)?|supermarket|hypermarket|market|minimart|convenience store|milk|bread|vegetables|fruits?|eggs|butter|bananas?|tomato(?:es)?)\b/i],
+  ['leisure', /\b(?:cinema|theatre|theater|museum|concert|tickets?|bookshop|books?|games?|gym|fitness|swimming|hotel|hostel)\b/i],
+  ['home', /\b(?:hardware|furniture|plumb(?:er|ing)|electric(?:ity|ian)?|water bill|rent|cleaning|garden(?:ing)?|paint|tools?|internet|broadband|appliances?|boiler|heating)\b/i],
+  ['work', /\b(?:stationery|office supplies|coworking|printing|printer|software|hosting|domain|studio|consulting|consultancy|freelance)\b/i],
+];
+/**
+ * A topic to start from; the person sees and can change it. What they chose for the same shop before wins, then the shop's name, then
+ * what was bought. Nothing is filled in when nothing fits.
+ */
+export function expenseTopic(merchant: string, text: string, before: Pick<Expense, 'merchant' | 'category'>[] = []): string {
+  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  const known = before.find((e) => e.category && e.merchant && same(e.merchant, merchant));
+  return known?.category ?? TOPIC_WORDS.find(([, r]) => r.test(merchant))?.[0] ?? TOPIC_WORDS.map(([t, r]) => [t, (text.match(new RegExp(r.source, 'gi')) ?? []).length] as const).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
+}

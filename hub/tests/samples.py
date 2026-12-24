@@ -22,6 +22,12 @@ def pdf(paragraphs) -> bytes:
     return _save(lambda b: SimpleDocTemplate(b, pagesize=A4).build([Paragraph(p, S["BodyText"]) for p in paragraphs]))
 
 
+def terms_pdf(fee: str) -> bytes:
+    """The same agreement with one figure changed, to test that a newer copy is noticed."""
+    return pdf(["Membership agreement of the Alder Street workshop.", f"The monthly fee is {fee} and covers the use of all hand tools.", "Members may bring one guest on weekday evenings.",
+                "Machines may only be used after the safety introduction.", "Either side can end this agreement at the end of any month.", "Lost keys are replaced at the cost of the member."])
+
+
 def invoice_pdf() -> bytes:
     return _save(lambda b: SimpleDocTemplate(b, pagesize=A4).build([
         Paragraph("Invoice INV-2041", S["Title"]), Paragraph("From: Brightwell Studio Ltd", S["BodyText"]),
@@ -128,7 +134,13 @@ def main(folder: str) -> None:
     out.mkdir(parents=True, exist_ok=True)
     (out / "invoice.pdf").write_bytes(invoice_pdf())
     (out / "mixed.pdf").write_bytes(mixed_pdf())
+    (out / "terms-1.pdf").write_bytes(terms_pdf("40 EUR"))
+    (out / "terms-2.pdf").write_bytes(terms_pdf("45 EUR"))
     (out / "lease.docx").write_bytes(docx())
+    (out / "budget.xlsx").write_bytes(xlsx())
+    (out / "launch.pptx").write_bytes(pptx())
+    (out / "opening.html").write_text("<!doctype html><html><head><title>Library opening hours</title><script>var hidden = 'tracker'</script></head>"
+                                      "<body><h1>Library</h1><p>The reading room is open on Saturdays from ten to four.</p></body></html>", encoding="utf-8")
     (out / "receipt.png").write_bytes(image(["CORNER CAFE", "12 December 2026", "Flat white   GBP 4.50", "Carrot cake   GBP 3.20", "TOTAL GBP 7.70"]))
     recording = out.resolve().parent / "meeting.wav"
     if not speak(MEETING, recording):

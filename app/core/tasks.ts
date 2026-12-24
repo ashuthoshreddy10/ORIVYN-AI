@@ -49,13 +49,17 @@ export async function reopenTask(repo: Repo, id: string): Promise<void> {
   });
 }
 
-export interface Reminder { key: string; at: number; title: string; body: string; route: string }
+export interface Reminder {
+  key: string; at: number; /** Worded for the moment it arrives. */ title: string; body: string; route: string;
+  /** The same, worded for someone looking ahead at `now`. */ ahead: { title: string; detail: string };
+}
 /** The complete set of notifications that should be scheduled now. The app diffs this against the system's list. */
 export function planReminders(tasks: Task[], subs: Subscription[], now: Date, limit = 60): Reminder[] {
   const today = isoDate(now), out: Reminder[] = [];
   for (const t of tasks) {
     if (t.remind_at && !t.done_at && t.remind_at > now.getTime()) {
-      out.push({ key: `task:${t.id}`, at: t.remind_at, title: t.title, body: t.due_date ? `Due ${sayDate(t.due_date, isoDate(new Date(t.remind_at)))}${t.due_time ? ` at ${t.due_time}` : ''}` : 'Reminder', route: `/task/${t.id}` });
+      out.push({ key: `task:${t.id}`, at: t.remind_at, title: t.title, body: t.due_date ? `Due ${sayDate(t.due_date, isoDate(new Date(t.remind_at)))}${t.due_time ? ` at ${t.due_time}` : ''}` : 'Reminder', route: `/task/${t.id}`,
+        ahead: { title: t.title, detail: t.due_date ? `Due ${sayDate(t.due_date, today)}${t.due_time ? ` at ${t.due_time}` : ''}` : '' } });
     }
   }
   for (const s of subs) {
@@ -64,7 +68,8 @@ export function planReminders(tasks: Task[], subs: Subscription[], now: Date, li
     let at = fromIso(addDays(renews, -s.remind_days!), '09:00').getTime();
     let date = renews;
     if (at <= now.getTime()) { date = nextRenewal({ ...s, next_renewal: s.next_renewal }, addDays(renews, 1))!; at = fromIso(addDays(date, -s.remind_days!), '09:00').getTime(); }
-    if (at > now.getTime()) out.push({ key: `sub:${s.id}:${date}`, at, title: `${s.name} renews ${sayDate(date, isoDate(new Date(at)))}`, body: formatMoney(s.amount_minor, s.currency), route: '/money' });
+    if (at > now.getTime()) out.push({ key: `sub:${s.id}:${date}`, at, title: `${s.name} renews ${sayDate(date, isoDate(new Date(at)))}`, body: formatMoney(s.amount_minor, s.currency), route: '/money',
+      ahead: { title: s.name, detail: `Renews ${sayDate(date, today)}, ${formatMoney(s.amount_minor, s.currency)}` } });
   }
   return out.sort((a, b) => a.at - b.at).slice(0, limit); // iOS keeps at most 64 pending notifications
 }

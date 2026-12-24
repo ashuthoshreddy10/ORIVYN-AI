@@ -29,8 +29,13 @@ export default function Record() {
     const p = await requestRecordingPermissionsAsync();
     if (!p.granted) return setPhase('denied');
     await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true, allowsBackgroundRecording: true, shouldPlayInBackground: true });
-    await recorder.prepareToRecordAsync();
-    recorder.record();
+    try {
+      await recorder.prepareToRecordAsync();
+      recorder.record();
+    } catch (e) {
+      console.warn('recorder', e);
+      throw new Error('The microphone did not answer. Another app may be using it. Please try again.');
+    }
     setPhase('recording');
   };
   const leave = useLeaveGuard(active || phase === 'saving', () => { if (phase !== 'saving') askDiscard(); });
@@ -39,7 +44,9 @@ export default function Record() {
     setPhase('saving');
     try {
       await recorder.stop();
-      await setAudioModeAsync({ allowsRecording: false, allowsBackgroundRecording: false, shouldPlayInBackground: false });
+      // Background recording stays allowed until the screen closes: on Android the recorder lets go of its service only while
+      // it is, and with a service left behind the next recording does not start.
+      await setAudioModeAsync({ allowsRecording: false, allowsBackgroundRecording: true, shouldPlayInBackground: false });
       if (!keep || !recorder.uri) return leave(() => router.back());
       const now = new Date(), title = `Recording, ${now.toLocaleDateString([], { day: 'numeric', month: 'long' })} ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
       const id = await saveFiles('voice', [{ uri: recorder.uri, name: `${title.replace(/[^\w ,-]/g, '.')}.m4a`, mime: 'audio/mp4', durationMs: ms }], title);
@@ -71,7 +78,7 @@ export default function Record() {
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xl }}>
           {phase === 'denied' ? <Button title="Open system settings" onPress={() => Linking.openSettings()} /> : !active ? (
-            <Round label="Start recording" color={t.bad} onPress={() => void begin().catch(problem)} disabled={phase === 'saving'}><Mic size={32} color={t.dark ? '#1A0D0B' : '#FFFFFF'} /></Round>
+            <Round label="Start recording" color={t.bad} onPress={() => void begin().catch((e) => problem(e, 'The recording could not start'))} disabled={phase === 'saving'}><Mic size={32} color={t.dark ? '#1A0D0B' : '#FFFFFF'} /></Round>
           ) : (
             <>
               <IconButton icon={Trash2} label="Discard" tone="soft" onPress={askDiscard} />

@@ -130,7 +130,7 @@ async def test_speech_is_transcribed(ana, no_ai):
 @pytest.mark.models
 async def test_silence_is_not_turned_into_words(ana, no_ai):
     item, chunks = await run(ana, samples.silent_wav(), "silence.wav", "voice")
-    assert chunks == [] and item["status"] == "ready" and "No readable text" in item["error"]
+    assert chunks == [] and item["status"] == "ready" and "No speech was heard" in item["error"]
 
 
 @pytest.mark.models

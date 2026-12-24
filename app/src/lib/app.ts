@@ -5,6 +5,7 @@ import { AppState } from 'react-native';
 import { useSyncExternalStore } from 'react';
 import { route, type Capabilities, type EmbeddingProvider, type LLMProvider, type Mode, type Route, type Work } from '@core/ai';
 import { fileType, phoneReads } from '@core/documents';
+import { recordProblem, recordTime } from '@core/diagnostics';
 import { Hub, HubEmbedder, HubError, HubLLM, type AiStatus, type Session } from '@core/hub';
 import { embedPending, enrich, reviewPending, storeParsed } from '@core/pipeline';
 import { Repo } from '@core/repo';
@@ -17,9 +18,9 @@ import { clearCache, deviceFiles, loadSession, localFile, openDb, saveSession } 
 
 export interface Settings {
   name: string; mode: Mode; theme: 'system' | 'light' | 'dark'; onboarded: boolean; lock: boolean; currency: string; hour: number; morning: boolean;
-  sections: Record<'review' | 'today' | 'upcoming' | 'renewals' | 'recent', boolean>;
+  sections: Record<'capture' | 'review' | 'today' | 'helpful' | 'waiting' | 'upcoming' | 'renewals' | 'recent', boolean>;
 }
-const DEFAULTS: Settings = { name: '', mode: 'auto', theme: 'system', onboarded: false, lock: false, currency: 'USD', hour: 8, morning: false, sections: { review: true, today: true, upcoming: true, renewals: true, recent: true } };
+const DEFAULTS: Settings = { name: '', mode: 'auto', theme: 'system', onboarded: false, lock: false, currency: 'USD', hour: 8, morning: false, sections: { capture: true, helpful: true, waiting: true, review: true, today: true, upcoming: true, renewals: true, recent: true } };
 
 export interface State {
   phase: 'starting' | 'ready' | 'broken'; error: string | null; settings: Settings; session: Pick<Session, 'url' | 'email' | 'device_id'> | null;
@@ -38,6 +39,14 @@ let engine: SyncEngine | null = null;
 let starting: Promise<void> | null = null;
 export const getRepo = (): Repo => repo;
 export const getHub = (): Hub | null => hub;
+/** Notes a failure in the list under Settings, How it is running. Stays on this phone and holds no content (core/diagnostics.ts). */
+export function trouble(where: string, e: unknown): void { if (state.phase === 'ready') void recordProblem(repo, where, e).catch(() => undefined); }
+/** Runs something and remembers how long it took, if it worked. */
+export async function timed<T>(what: string, fn: () => Promise<T>): Promise<T> {
+  const t0 = performance.now(), r = await fn();
+  void recordTime(repo, what, performance.now() - t0).catch(() => undefined);
+  return r;
+}
 
 const fetcher = streamingFetch as unknown as ConstructorParameters<typeof Hub>[1];
 const attach = (s: Session) => {
@@ -52,6 +61,7 @@ const attach = (s: Session) => {
 /** Safe to call from the UI and from a background task; the work happens once. */
 export function start(): Promise<void> {
   starting ??= (async () => {
+    const t0 = performance.now();
     try {
       repo = await Repo.open(await openDb());
       const saved = JSON.parse((await repo.kv('settings')) ?? '{}') as Partial<Settings>;
@@ -60,6 +70,7 @@ export function start(): Promise<void> {
       if (session && repo.connected) attach(session);
       repo.subscribe(() => kick(900));
       set({ phase: 'ready' });
+      void recordTime(repo, 'Open the database', performance.now() - t0).catch(() => undefined);
     } catch (e) {
       starting = null;
       set({ phase: 'broken', error: e instanceof Error ? e.message : 'The database could not be opened.' });
@@ -156,7 +167,7 @@ async function round(): Promise<void> {
         if (!state.online) checked = 0;
         const before = await repo.pending();
         if (before) set({ working: 'Syncing' });
-        await engine.run();
+        if (before) await timed('Sync', () => engine!.run()); else await engine.run();
         const now = Date.now();
         await repo.setKv('last_sync', String(now));
         set({ online: true, lastSync: now, syncError: null });
@@ -182,7 +193,7 @@ async function round(): Promise<void> {
     // The hub is still reading something: look again shortly, but only while someone is watching.
     if (hub && state.online && AppState.currentState === 'active' && (await repo.count('item', "status IN ('queued', 'processing') OR engine = 'pending'"))) next = Math.min(next ?? Infinity, 2500);
   } catch (e) {
-    if (!(e instanceof HubError) && !/stopped|interrupted/.test(String(e))) next = Math.max(next ?? 0, 30_000);
+    if (!(e instanceof HubError) && !/stopped|interrupted/.test(String(e))) { trouble('background work', e); next = Math.max(next ?? 0, 30_000); }
   } finally {
     await tidy();
     set({ working: null, pending: await repo.pending() });
@@ -200,6 +211,7 @@ async function readLocally(): Promise<void> {
     const type = fileType(att.name, att.mime), r = routeFor(type === 'audio' ? 'speech' : type === 'image' ? 'image' : 'document', phoneReads(type));
     if (r.to !== 'device') continue;
     set({ working: type === 'audio' ? 'Transcribing' : 'Reading' });
+    const t0 = performance.now();
     try {
       const files = await repo.list('attachment', 'item_id = ?', [item.id], 'ORDER BY ord'), all = [];
       for (const [i, a] of files.entries()) {
@@ -212,7 +224,9 @@ async function readLocally(): Promise<void> {
         all.push(p);
       }
       await storeParsed(repo, item, { segments: all.flatMap((p) => p.segments), pages: null, lang: all[0]?.lang ?? null }, null);
+      void recordTime(repo, type === 'audio' ? 'Transcribe on this phone' : 'Read a file on this phone', performance.now() - t0).catch(() => undefined);
     } catch (e) {
+      trouble(`reading ${type}`, e);
       await repo.put('item', item.id, { status: 'failed', error: e instanceof Error && e.message.length < 160 ? e.message : 'This file could not be read on the phone.' });
     }
   }

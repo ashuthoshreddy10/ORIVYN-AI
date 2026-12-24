@@ -1,6 +1,6 @@
 # Third-party notices
 
-ORIVYN's own code is licensed under Apache-2.0. It uses the work below, unmodified, under the licences named. The full texts ship inside each package.
+ORIVYN's own code is licensed under Apache-2.0. It uses the work below under the licences named, unmodified except for a small correction to expo-audio (MIT) in `app/patches/apply.mjs`. The full texts ship inside each package.
 
 ## Main components
 
