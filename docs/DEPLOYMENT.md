@@ -95,6 +95,42 @@ Database changes run before the new version starts. Back up first.
 
 Android only installs an update over an app signed with the same key. Make a backup in the app before switching keys.
 
-## iOS
+## iPhone app
 
-The app code is shared, but the native module for text recognition, PDF pages and audio conversion exists for Android only. An iOS build needs that module and has not been attempted.
+Needs iOS 16.4 or newer. Only a Mac can build an iPhone app, so the **iPhone** workflow builds it on GitHub's. Nothing is released and no Apple account is involved: the result is an unsigned file, and signing happens when you install it.
+
+### Get the app file
+
+1. On GitHub, open **Actions**, then **iPhone**, then the newest run with a green tick. You must be signed in to GitHub.
+2. Download **orivyn-iphone-ipa** under **Artifacts** and unzip it. Inside is `orivyn-unsigned.ipa`.
+
+With a Mac and Xcode 26.4 or newer, `bash scripts/ios.sh ipa` builds the same file in `dist/`.
+
+### Install it from Windows with a free Apple ID
+
+Apple only lets signed apps run. A tool such as [AltStore](https://faq.altstore.io/altstore-world/how-to-install-altstore-windows) (open source) or [Sideloadly](https://sideloadly.io/faq) signs the app with your Apple ID. They are not part of ORIVYN. They ask for your Apple ID and password, so consider a separate Apple ID made for this.
+
+With AltStore:
+
+1. Install iTunes and iCloud from Apple's website. The Microsoft Store versions do not work with it.
+2. Install AltServer and start it as administrator.
+3. Connect the iPhone by cable and tap **Trust** on it.
+4. Hold **Shift**, click the AltServer icon next to the clock, choose **Sideload .ipa** and pick `orivyn-unsigned.ipa`.
+5. On the iPhone, trust your Apple ID under **Settings > General > VPN & Device Management**.
+6. Turn on **Settings > Privacy & Security > Developer Mode**. The iPhone restarts.
+
+### What a free Apple ID limits
+
+| | Free Apple ID | Paid Apple Developer account |
+|---|---|---|
+| The app opens for | 7 days, then sign it again | 1 year |
+| Sideloaded apps at once | 3 | No such limit |
+
+Sign again **over** the installed app and with the same Apple ID. Your data then stays. Deleting the app deletes its data, so make a backup in ORIVYN first (**Settings > Your data**) and keep it outside the app.
+
+### What differs from Android
+
+- Send files to ORIVYN from the share sheet. Sending links and text needs a share extension, which breaks when a sideloading tool signs the app. With your own developer team, build with `ORIVYN_IOS_SHARE=1`.
+- Photos in Apple's HEIC format are turned into JPEG when you add them.
+- iOS decides when the app may work in the background, and does so less often than Android. Sync always runs when you open the app.
+- Plain `http` works only for addresses in your own network, as on Android.

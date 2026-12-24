@@ -50,6 +50,12 @@ export const extensionOf = (name: string, fallback = 'bin'): string => /\.([a-z0
 export function dropCopy(uri: string): void {
   try { const f = new File(uri); if (f.uri.startsWith(Paths.cache.uri) && f.exists) f.delete(); } catch { /* the system clears the cache in time */ }
 }
+/** iOS copies a file that is opened with ORIVYN into an "Inbox" folder. Only such a copy may be read and then deleted. */
+export function openedFile(url: string): File | null {
+  if (!/^file:.*\/(Documents|tmp)\/[^/]*Inbox\/[^/]+$/.test(url)) return null;
+  const f = new File(url);
+  return f.exists ? f : null;
+}
 /** For a wipe: nothing the app ever put in its cache may stay behind. */
 export function clearCache(): void { for (const x of new Directory(Paths.cache).list()) { try { x.delete(); } catch { /* in use by the system */ } } }
 export function clearWork(): void { const d = new Directory(Paths.cache, 'work'); if (d.exists) d.delete(); }

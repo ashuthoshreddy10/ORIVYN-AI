@@ -8,7 +8,7 @@ import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import { LockKeyhole } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
-import { AppState, LogBox, View } from 'react-native';
+import { AppState, Linking, LogBox, Platform, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -16,7 +16,7 @@ import { getRepo, start, useApp, watchLifecycle } from '@/lib/app';
 import { registerBackground } from '@/lib/background';
 import { saveIncoming, saveLink, saveNote } from '@/lib/capture';
 import { handleResponse, setupNotifications } from '@/lib/notify';
-import { clearWork } from '@/lib/storage';
+import { clearWork, openedFile } from '@/lib/storage';
 import { space, useTheme } from '@/lib/theme';
 import { Button, problem, T } from '@/ui/kit';
 
@@ -87,6 +87,8 @@ function Main() {
     })();
   }, [hasShareIntent, shareIntent, onboarded, locked, resetShareIntent, router]);
 
+  useOpenedFiles(onboarded && !locked, (id) => router.push(`/item/${id}`));
+
   return (
     <View style={{ flex: 1 }}>
       {/* Taken out of the layout, not just covered: accessibility services could read covered content while locked. */}
@@ -104,6 +106,31 @@ function Main() {
       {locked && <Locked onUnlock={locked} />}
     </View>
   );
+}
+
+/** iOS: files sent here with "Open in ORIVYN" or from the share sheet. They wait while the app is locked. */
+function useOpenedFiles(ready: boolean, show: (item: string) => void): void {
+  const [waiting, setWaiting] = useState<string[]>([]), busy = useRef(false);
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    const take = (url?: string | null) => { if (url?.startsWith('file:')) setWaiting((x) => (x.includes(url) ? x : [...x, url])); };
+    void Linking.getInitialURL().then(take);
+    const sub = Linking.addEventListener('url', (e) => take(e.url));
+    return () => sub.remove();
+  }, []);
+  useEffect(() => {
+    const [url] = waiting;
+    if (!url || !ready || busy.current) return;
+    busy.current = true;
+    void (async () => {
+      const file = openedFile(url);
+      try { if (file) show(await saveIncoming({ uri: file.uri, name: file.name, mime: file.type || 'application/octet-stream' })); } catch (e) { problem(e, 'This could not be saved'); } finally {
+        if (file?.exists) file.delete();
+        busy.current = false;
+        setWaiting((x) => x.slice(1));
+      }
+    })();
+  }, [waiting, ready, show]);
 }
 
 /** Covers the app after a minute away. Returns the unlock function while locked. */

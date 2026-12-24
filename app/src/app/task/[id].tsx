@@ -2,7 +2,7 @@ import * as Calendar from 'expo-calendar';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { CalendarPlus, Trash2 } from 'lucide-react-native';
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Linking, Platform, View } from 'react-native';
 import { addDays, fromIso, isoDate } from '@core/dates';
 import type { Recurrence, Task } from '@core/schema';
 import { completeTask, defaultReminder, reopenTask } from '@core/tasks';
@@ -43,7 +43,11 @@ function TaskForm({ task }: { task: Task }) {
   const toCalendar = async () => {
     if (!f.due_date) return;
     const start = fromIso(f.due_date, f.due_time ?? '00:00');
-    try { await Calendar.getDefaultCalendarSync().addEventWithForm({ title: f.title, startDate: start, endDate: f.due_time ? new Date(start.getTime() + 1_800_000) : start, allDay: !f.due_time, notes: f.notes }); } catch (e) { problem(e, 'The calendar app did not open'); }
+    try {
+      // Android opens the calendar app; iOS shows its own form inside this app and asks once, for adding only.
+      if (Platform.OS === 'ios' && !(await Calendar.requestCalendarPermissions(true)).granted) return void Linking.openSettings();
+      await Calendar.getDefaultCalendarSync().addEventWithForm({ title: f.title, startDate: start, endDate: f.due_time ? new Date(start.getTime() + 1_800_000) : start, allDay: !f.due_time, notes: f.notes });
+    } catch (e) { problem(e, 'The calendar did not open'); }
   };
   return (
     <Screen testID="task" title="Task" keyboard right={<>

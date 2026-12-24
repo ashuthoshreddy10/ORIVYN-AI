@@ -2,7 +2,7 @@
 
 **Your life. Intelligently connected.**
 
-ORIVYN keeps the notes, papers, recordings and links you save, finds the dates and promises inside them, and brings them back in time. It runs on your Android phone. A small server of your own, the *hub*, is optional.
+ORIVYN keeps the notes, papers, recordings and links you save, finds the dates and promises inside them, and brings them back in time. It runs on your Android phone. An iPhone version is being prepared. A small server of your own, the *hub*, is optional.
 
 - **Works alone.** Saving, reading printed text, searching, tasks, reminders and money tracking need no server and no account.
 - **Shows its sources.** Every answer links to the passage it came from. If you saved nothing about a question, it says so.
@@ -14,6 +14,8 @@ ORIVYN keeps the notes, papers, recordings and links you save, finds the dates a
 `PROJECT_STATUS.md` says exactly what has been tested and what has not.
 
 ## Install the app
+
+For an iPhone, see [Deployment](docs/DEPLOYMENT.md#iphone-app). For Android:
 
 You need [Node 22](https://nodejs.org), Android Studio (for the SDK and Java) and, on Windows, Git Bash and [uv](https://docs.astral.sh/uv/).
 

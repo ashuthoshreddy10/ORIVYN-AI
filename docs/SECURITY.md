@@ -23,7 +23,8 @@ The export is a plain zip on purpose, so other programs can read it. The app say
 - **Logs** contain ids, timings and error types. They never contain content, questions or email addresses.
 - **Deletion is real.** Deleting an item empties its records, search index and files on the phone and the hub. Deleting the account removes all rows and files at once.
 - **No stray copies.** Pickers, the camera and the recorder leave a copy in the app's cache. It is deleted once the file is saved, and a wipe empties the whole cache.
-- **Android backup is off**, because the database key would not survive it. Use the app's own backup.
+- **Phone backups leave ORIVYN's data out** (Android backup and iCloud), because the database key would not survive them. Use the app's own backup.
+- **On iPhone**, a sideloading tool signs the app with your Apple ID. That tool sees your Apple password and could change the app. Use one you trust, or your own Mac.
 - **ML Kit's usage reporting is removed** from the build by the manifest.
 
 ## Known limits

@@ -1,5 +1,5 @@
-/** Android settings Expo has no option for. */
-const { withAndroidManifest, withAppBuildGradle, withDangerousMod, withGradleProperties } = require('expo/config-plugins');
+/** Settings Expo has no option for. Listed first in app.config.ts, so its changes are applied after those of the other plugins. */
+const { withAndroidManifest, withAppBuildGradle, withDangerousMod, withEntitlementsPlist, withGradleProperties } = require('expo/config-plugins');
 const { mkdirSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 
@@ -12,6 +12,8 @@ const NETWORK = `<?xml version="1.0" encoding="utf-8"?>
 `;
 
 module.exports = (config) => {
+  // expo-notifications asks for push. ORIVYN only uses notifications made on the phone, and a free Apple ID cannot sign an app with push.
+  config = withEntitlementsPlist(config, (c) => { delete c.modResults['aps-environment']; return c; });
   config = withDangerousMod(config, ['android', (c) => {
     const dir = join(c.modRequest.platformProjectRoot, 'app/src/main/res/xml');
     mkdirSync(dir, { recursive: true });

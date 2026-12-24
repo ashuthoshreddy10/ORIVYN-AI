@@ -19,6 +19,6 @@ In this order, because each builds on what real use shows:
 
 1. **Use on real phones.** Memory and speed of the small models, battery use, reminders under each manufacturer's power saving, screen reader walk-through.
 2. **Real material.** Extend the evaluation with real receipts, letters and voices, with permission of their owners.
-3. **iOS.** Write the native module in Swift. The rest of the app is shared.
+3. **iPhone.** The code and the build on GitHub are prepared. Next: a green build, then a real iPhone and the six journeys there.
 4. **More languages.** A multilingual search model, and date and task rules beyond English.
 5. **Independent security review** before anyone runs a hub for people outside their household.

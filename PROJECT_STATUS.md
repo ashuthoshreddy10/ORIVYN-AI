@@ -51,7 +51,7 @@ Driven by `scripts/device/journeys.py` like a person would, on an Android 16 emu
 
 ## Partly done
 
-- **iOS.** The app code is shared. The native part (text recognition, PDF pages, audio conversion) exists for Android only, and no iOS build was attempted.
+- **iPhone.** The native part (text recognition, PDF pages, scanning, photo and audio conversion) is written, and the app is set up for iOS. **None of it has been compiled or run yet.** The **iPhone** workflow on GitHub does that: it tests the conversions, starts the app in a simulator and builds the file for an iPhone.
 - **Languages.** Search by meaning, date rules and task rules are for English.
 - **Reminders without permission for exact alarms** can come up to an hour late. The app says so.
 
@@ -60,7 +60,7 @@ Driven by `scripts/device/journeys.py` like a person would, on an Android 16 emu
 | Needs | For |
 |---|---|
 | A real Android phone | Speed, battery, memory, reminders under each maker's power saving |
-| A Mac with Xcode and an Apple developer account | iOS |
+| An iPhone and an Apple ID to sign the app | Trying the iPhone app. See [Deployment](docs/DEPLOYMENT.md#iphone-app) |
 | Your own signing key and a store account | Publishing |
 | Real receipts, letters and voices, with their owners' consent | An evaluation that means more |
 | An independent reviewer | A security review. None has been done |

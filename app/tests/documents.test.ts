@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { compareItems } from '../core/compare';
-import { decodeEntities, fileType, htmlToText, parseDocx, parsePptx, parseTextFile } from '../core/documents';
+import { decodeEntities, fileType, htmlToText, isHeic, parseDocx, parsePptx, parseTextFile } from '../core/documents';
 import { newRepo, note } from './helpers';
 
 describe('reading files on the phone', () => {
@@ -32,4 +32,9 @@ it('compares two versions of a document by facts, people and sentences', async (
   expect(c.facts.map((f) => [f.label, f.a?.norm, f.b?.norm, f.same])).toEqual([['Total', '95000 EUR', '99000 EUR', false], ['Pay by', '2027-03-01', '2027-03-01', true]]);
   expect(c.onlyA).toEqual(['The total is 950 EUR.', 'Pets are allowed in the garden.']);
   expect(c.common).toBe(2);
+});
+
+it('knows iPhone photos by name or type', () => {
+  for (const [name, mime] of [['IMG_0042.HEIC', ''], ['a.heif', 'application/octet-stream'], ['photo', 'image/heic'], ['photo', 'image/heif-sequence']] as const) expect(isHeic(name, mime), name + mime).toBe(true);
+  for (const [name, mime] of [['a.jpg', 'image/jpeg'], ['heic.pdf', 'application/pdf'], ['a.heic.txt', 'text/plain']] as const) expect(isHeic(name, mime), name).toBe(false);
 });
