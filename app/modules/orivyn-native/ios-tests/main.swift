@@ -5,6 +5,11 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
+if CommandLine.arguments[1] == "read" { // prints the text in a picture, for the simulator check
+  for line in try recognizeLines(at: URL(fileURLWithPath: CommandLine.arguments[2])) { print(line.text) }
+  exit(0)
+}
+
 var failures = 0
 func check(_ ok: Bool, _ what: String) { print(ok ? "ok    \(what)" : "FAIL  \(what)"); if !ok { failures += 1 } }
 let folder = FileManager.default.temporaryDirectory.appendingPathComponent("orivyn-\(UUID().uuidString)")
