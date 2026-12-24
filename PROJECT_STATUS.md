@@ -51,7 +51,7 @@ Driven by `scripts/device/journeys.py` like a person would, on an Android 16 emu
 
 ## Partly done
 
-- **iPhone.** The native part (text recognition, PDF pages, scanning, photo and audio conversion) is written, and the app is set up for iOS. **None of it has been compiled or run yet.** The **iPhone** workflow on GitHub does that: it tests the conversions, starts the app in a simulator and builds the file for an iPhone.
+- **iPhone.** The native part (text recognition, PDF pages, scanning, photo and audio conversion) is written, and the app is set up for iOS. On 24 December 2026 it was built on GitHub's Macs: the conversions passed their tests, and in a simulator the app started, showed its first screen, encrypted its database and kept its data out of iCloud backups. **It has never run on a real iPhone.** Beyond the first screen nothing was tried on iOS: not the six journeys, a hub connection, the scanner, recording or reminders.
 - **Languages.** Search by meaning, date rules and task rules are for English.
 - **Reminders without permission for exact alarms** can come up to an hour late. The app says so.
 

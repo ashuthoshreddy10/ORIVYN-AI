@@ -45,7 +45,8 @@ func openPdf(_ url: URL) throws -> PDFDocument {
 /// Draws one page (0-based) on white, with filled-in form fields, and stores it as a JPEG.
 func renderPage(of url: URL, index: Int, width: Int, to out: URL) throws {
   try autoreleasepool {
-    guard let page = try openPdf(url).page(at: index) else { throw ReadingError.unreadable }
+    let pdf = try openPdf(url)
+    guard let page = pdf.page(at: index) else { throw ReadingError.unreadable }
     let bounds = page.bounds(for: .cropBox), sideways = page.rotation % 180 != 0
     let size = sideways ? CGSize(width: bounds.height, height: bounds.width) : bounds.size
     guard size.width > 0, size.height > 0 else { throw ReadingError.unreadable }
@@ -57,7 +58,7 @@ func renderPage(of url: URL, index: Int, width: Int, to out: URL) throws {
     context.fill(CGRect(x: 0, y: 0, width: w, height: h))
     context.interpolationQuality = .high
     context.scaleBy(x: CGFloat(w) / size.width, y: CGFloat(h) / size.height)
-    page.draw(with: .cropBox, to: context)
+    withExtendedLifetime(pdf) { page.draw(with: .cropBox, to: context) } // a page does not keep its document open
     guard let image = context.makeImage() else { throw ReadingError.unreadable }
     try writeJpeg(image, orientation: .up, to: out)
   }

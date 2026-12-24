@@ -18,6 +18,7 @@ if [ "$KIND" = test ]; then
   afconvert -f m4af -d aac -b 48000 "$ROOT/hub/tests/fixtures/jfk.wav" "$BUILD/jfk.m4a"
   logged native
   logged "$BUILD/native-test" "$ROOT/hub/tests/fixtures/jfk.wav" "$BUILD/jfk.m4a"
+  if grep -q "is unsupported" "$BUILD/step.log"; then fail "$(grep "is unsupported" "$BUILD/step.log")"; fi
   tell notice "$BUILD/step.log"
   exit 0
 fi
