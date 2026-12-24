@@ -1,0 +1,129 @@
+/** From a capture to searchable, reviewable knowledge. */
+import type { EmbeddingProvider, LLMProvider, Parsed, Segment } from './ai';
+import contract from './contract.json';
+import { isoDate } from './dates';
+import { groundExtraction, mergeDrafts, rulesExtract, saveDraft } from './extract';
+import { derivedId } from './ids';
+import type { Repo } from './repo';
+import type { Chunk, Item } from './schema';
+
+const SIZE = 900;
+const plain = (text: string, page: number | null = null): Segment => ({ text, page, section: null, source: 'text', confidence: null, t0: null, t1: null });
+
+/** Same rules as `chunk` in hub/orivyn/worker.py. */
+/** Small speech models may leave out all punctuation. Pauses then mark the sentences, which finding tasks depends on. */
+export function punctuate(segments: Segment[]): Segment[] {
+  const speech = segments.filter((s) => s.source === 'transcript');
+  if (speech.length < 2 || speech.some((s) => /[.!?…。]["')]?$/.test(s.text.trim()))) return segments;
+  return segments.map((s, i) => (s.source === 'transcript' && /[\p{L}\p{N}]$/u.test(s.text.trim()) && /^\s*[\p{Lu}\p{N}]/u.test(segments[i + 1]?.text ?? 'X') ? { ...s, text: `${s.text.trim()}.` } : s));
+}
+
+export function chunkSegments(segments: Segment[]): Segment[] {
+  const out: (Segment & { c: (number | null)[] })[] = [];
+  for (const s of segments) {
+    const pieces: string[] = [];
+    let rest = s.text.trim();
+    while (rest.length > SIZE * 1.4) {
+      const head = rest.slice(0, SIZE);
+      let at = Math.max(head.lastIndexOf('. '), head.lastIndexOf('\n'), head.lastIndexOf('? '), head.lastIndexOf('! ')) + 1;
+      if (at <= SIZE / 2) at = head.lastIndexOf(' ') > SIZE / 2 ? head.lastIndexOf(' ') : SIZE;
+      pieces.push(rest.slice(0, at).trim());
+      rest = rest.slice(at).trim();
+    }
+    if (rest) pieces.push(rest);
+    for (const p of pieces) {
+      const last = out[out.length - 1];
+      if (last && last.text.length + p.length < SIZE && last.page === s.page && last.section === s.section && last.source === s.source) {
+        last.text += (s.source === 'transcript' ? ' ' : '\n') + p;
+        last.t1 = s.t1;
+        last.c.push(s.confidence);
+      } else out.push({ ...s, text: p, c: [s.confidence] });
+    }
+  }
+  return out.map(({ c, ...s }) => { const known = c.filter((x): x is number => x !== null); return { ...s, confidence: known.length ? Math.min(...known) : null }; });
+}
+
+export async function storeParsed(repo: Repo, item: Item, parsed: Parsed, engine: string | null): Promise<void> {
+  const chunks = chunkSegments(punctuate(parsed.segments));
+  await repo.tx(async (t) => {
+    const old = await t.list('chunk', 'item_id = ?', [item.id]);
+    for (const c of old) if (c.ord >= chunks.length) await t.remove('chunk', c.id);
+    for (const [ord, c] of chunks.entries()) {
+      const id = derivedId('chunk', item.id, ord), before = old.find((o) => o.id === id);
+      if (before?.text === c.text && before.page === c.page) continue;
+      await t.put('chunk', id, { ...c, ord, item_id: item.id, embedding: null, embed_model: null });
+    }
+    await t.put('item', item.id, { status: 'ready', error: chunks.length ? null : 'No readable text was found.', lang: parsed.lang, extraction: null, reviewed: false, engine });
+  });
+  await review(repo, item.id);
+}
+
+/** Notes and links: text is already here, so they are searchable the moment they are saved. */
+export async function indexText(repo: Repo, itemId: string): Promise<void> {
+  const item = await repo.get('item', itemId);
+  if (item) await storeParsed(repo, item, { segments: item.body.split(/\n{2,}/).filter((p) => p.trim()).map((p) => plain(p)), pages: null, lang: null }, null);
+}
+
+export const itemText = async (repo: Repo, itemId: string): Promise<string> =>
+  (await repo.list('chunk', 'item_id = ?', [itemId], 'ORDER BY ord')).map((c: Chunk) => c.text).join('\n');
+
+/** Ground whatever has been extracted so far and store the result for the user to review. */
+export async function review(repo: Repo, itemId: string): Promise<void> {
+  const item = await repo.get('item', itemId);
+  if (!item) return;
+  const text = await itemText(repo, itemId), day = isoDate(new Date(item.occurred_at ?? item.created_at));
+  const rules = rulesExtract(text, day), draft = item.extraction ? mergeDrafts(rules, groundExtraction(item.extraction, text, day)) : rules;
+  const [row] = await repo.db.all<{ clock: string }>('SELECT clock FROM item WHERE id = ?', [itemId]);
+  const clocks = JSON.parse(row!.clock) as Record<string, string>;
+  await saveDraft(repo, item, draft, clocks.reviewed ?? clocks.created_at!);
+  const defaultTitle = !item.title || (item.kind !== 'note' && item.kind !== 'link' && clocks.title === clocks.created_at);
+  await repo.put('item', itemId, {
+    reviewed: true,
+    ...(defaultTitle && draft.title ? { title: draft.title } : {}),
+    ...(draft.summary && draft.summary !== item.summary ? { summary: draft.summary } : {}),
+    ...(draft.category && !item.category ? { category: draft.category } : {}),
+  });
+}
+
+/** Rows a hub finished while we were away. */
+export async function reviewPending(repo: Repo): Promise<number> {
+  const items = await repo.list('item', "status = 'ready' AND reviewed = 0", [], 'LIMIT 50');
+  for (const i of items) await review(repo, i.id);
+  return items.length;
+}
+
+export function extractionPrompt(text: string, capturedAt: number) {
+  const d = new Date(capturedAt), max = contract.max_chars;
+  const body = text.length <= max ? text : `${text.slice(0, (max * 3) / 4)}\n[…]\n${text.slice(-max / 4)}`;
+  return [{ role: 'system' as const, content: contract.system },
+    { role: 'user' as const, content: `Capture date: ${isoDate(d)} (${d.toLocaleDateString('en-US', { weekday: 'long' })})\n\n<text>\n${body}\n</text>` }];
+}
+
+/** Second pass with a language model for items only the rules have read. Newest first; stops at the first failure. */
+export async function enrich(repo: Repo, llm: LLMProvider, max = 5): Promise<number> {
+  const items = await repo.list('item', "status = 'ready' AND engine IS NULL AND extraction IS NULL", [], `ORDER BY created_at DESC LIMIT ${max}`);
+  let n = 0;
+  for (const i of items) {
+    const text = await itemText(repo, i.id);
+    if (text.length < 25) { await repo.put('item', i.id, { engine: 'rules' }); continue; }
+    const out = await llm.json(extractionPrompt(text.slice(0, llm.budget), i.occurred_at ?? i.created_at), contract.schema, 1200);
+    if (text !== (await itemText(repo, i.id))) continue; // edited meanwhile; the next pass picks it up
+    await repo.put('item', i.id, { extraction: out, engine: llm.place, reviewed: false });
+    await review(repo, i.id);
+    n++;
+  }
+  return n;
+}
+
+/** A title gives a passage its subject, which measurably helps finding it (docs/AI_EVALUATION.md). File names do not. Same rule in hub/orivyn/worker.py. */
+export const embedText = (title: string, text: string): string => (title && !/\.\w{2,5}$/.test(title) && !text.startsWith(title) ? `${title}\n${text}` : text);
+
+export async function embedPending(repo: Repo, e: EmbeddingProvider, max = 64): Promise<number> {
+  const rows = await repo.list('chunk', 'embedding IS NULL', [], `ORDER BY created_at DESC LIMIT ${max}`);
+  const titles = new Map((rows.length ? await repo.list('item', `id IN (${[...new Set(rows.map((c) => c.item_id))].map(() => '?').join(',')})`, [...new Set(rows.map((c) => c.item_id))]) : []).map((i) => [i.id, i.title]));
+  for (let i = 0; i < rows.length; i += 16) {
+    const batch = rows.slice(i, i + 16), vectors = await e.embed(batch.map((c) => embedText(titles.get(c.item_id) ?? '', c.text)), false);
+    await repo.tx(async (t) => { for (const [j, c] of batch.entries()) if ((await t.get('chunk', c.id))?.text === c.text) await t.put('chunk', c.id, { embedding: vectors[j]!, embed_model: e.model }); });
+  }
+  return rows.length;
+}

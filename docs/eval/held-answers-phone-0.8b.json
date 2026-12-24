@@ -1,0 +1,72 @@
+{
+ "part": "held-answers",
+ "label": "phone-0.8b",
+ "date": "2026-12-23",
+ "result": {
+  "correct answers": {
+   "hit": 12,
+   "of": 16,
+   "share": 0.75
+  },
+  "of these, answered by the model itself": 6,
+  "of these, shown as a quoted passage": 6,
+  "wrong but marked as checked": 0,
+  "citations pointing at the right note": {
+   "hit": 12,
+   "of": 24,
+   "share": 0.5
+  },
+  "answers with a citation": {
+   "hit": 16,
+   "of": 16,
+   "share": 1
+  },
+  "claimed no answer, when nothing was saved": {
+   "hit": 7,
+   "of": 8,
+   "share": 0.875
+  },
+  "seconds per answer": {
+   "median": 1.9,
+   "p90": 6.3
+  },
+  "seconds to first word": 0.7,
+  "tokens per answer, estimated": {
+   "in": 201,
+   "out": 20
+  },
+  "wrong": [
+   {
+    "q": "What should I take along to pottery?",
+    "said": "I found no clear answer. The closest things you saved:\n- “Priya takes over the billing migration. The release moves from 10 December to 17 December because the audit is late. Retro is on Fridays at 15:00.” [1]\n- “My passport expires on 14 August 2027. Renewal takes about six weeks and needs a biometric photo and the old passport.” [2]\n- “Called Northwind Telecom about the outages. Ticket NT-30977. They will swap the modem for free and take 15 EUR off the next bill.” [3]",
+    "state": "data"
+   },
+   {
+    "q": "Why did we take another way down the mountain?",
+    "said": "I found no clear answer. The closest things you saved:\n- “The adviser offered a fixed rate of 3.4 percent for ten years with a down payment of 20 percent. The offer is valid for four weeks.” [1]\n- “Called Northwind Telecom about the outages. Ticket NT-30977. They will swap the modem for free and take 15 EUR off the next bill.” [2]\n- “Priya takes over the billing migration. The release moves from 10 December to 17 December because the audit is late. Retro is on Fridays at 15:00.” [3]",
+    "state": "data"
+   },
+   {
+    "q": "Which novel are we reading next?",
+    "said": "I found no clear answer. The closest things you saved:\n- “Mia is doing well in maths but should read aloud more at home. The class trip to the science centre costs 18 EUR and leaves at 8:15.” [1]\n- “Dr. Okafor filled a cavity in the lower left molar. She recommended a night guard because of grinding. The next check-up should be in November.” [2]\n- “Called Northwind Telecom about the outages. Ticket NT-30977. They will swap the modem for free and take 15 EUR off the next bill.” [3]",
+    "state": "data"
+   },
+   {
+    "q": "What would the panels on the roof cost?",
+    "said": "I found no clear answer. The closest things you saved:\n- “Sunfield offered 14 panels with 6.1 kWp for 11,900 EUR including installation. A battery would add 4,200 EUR. They need six weeks from order to installation.” [1]\n- “My locker at the office is number 47. Reception is on the ground floor and closes at 18:30. Lost badges cost 20 EUR.” [2]\n- “Mia is doing well in maths but should read aloud more at home. The class trip to the science centre costs 18 EUR and leaves at 8:15.” [3]",
+    "state": "data"
+   },
+   {
+    "q": "When does the front desk at work shut?",
+    "said": "I found no clear answer. The closest things you saved:\n- “The workshop replaced the chain and the rear cassette for 86 EUR. Front brake pads have about 500 km left. Tyre pressure: 5 bar.” [1]",
+    "state": "data"
+   },
+   {
+    "q": "How old is Pixel?",
+    "said": "Here is what you saved that matches:\n- “Pixel weighs 4.6 kg now, a bit too much. Dr. Amsel wants her on 55 g of dry food a day and a weigh-in after eight weeks. The vaccination is good until May 2028.” [1]",
+    "state": "data"
+   }
+  ]
+ },
+ "seconds": 30
+}

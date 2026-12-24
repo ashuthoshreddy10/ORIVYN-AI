@@ -1,0 +1,34 @@
+import { addDays, isoDate, sayDate } from './dates';
+import { formatMoney, nextRenewal } from './money';
+import type { Repo } from './repo';
+import type { Item, Subscription, Suggestion, Task } from './schema';
+import { isOverdue, urgentFirst } from './tasks';
+
+export interface Briefing {
+  greeting: string; line: string;
+  today: Task[]; overdue: Task[]; upcoming: Task[]; renewals: { sub: Subscription; date: string }[]; review: Suggestion[]; recent: Item[]; opened: Item[]; failed: Item[];
+}
+
+/** Counted from the user's records by code, so it cannot mention something that is not there. */
+export async function briefing(repo: Repo, now: Date, name = ''): Promise<Briefing> {
+  const today = isoDate(now), h = now.getHours();
+  const open = await repo.list('task', 'done_at IS NULL AND due_date IS NOT NULL AND due_date <= ?', [addDays(today, 7)], 'ORDER BY due_date, due_time IS NULL, due_time, priority DESC');
+  const overdue = open.filter((t) => t.due_date! < today), dueToday = open.filter((t) => t.due_date === today), upcoming = open.filter((t) => t.due_date! > today);
+  const renewals = (await repo.list('subscription', 'active = 1')).map((sub) => ({ sub, date: nextRenewal(sub, today) })).filter((r): r is { sub: Subscription; date: string } => !!r.date && r.date <= addDays(today, 7)).sort((a, b) => a.date.localeCompare(b.date));
+  const review = urgentFirst(await repo.list('suggestion', "state = 'pending' AND item_id IS NOT NULL", [], 'ORDER BY created_at DESC'));
+  const recent = await repo.list('item', '1=1', [], 'ORDER BY created_at DESC LIMIT 5');
+  const seen = new Set(recent.map((i) => i.id)), opened = (await repo.list('item', "kind IN ('document','photo') AND id IN (SELECT item_id FROM opened)", [], 'ORDER BY (SELECT at FROM opened WHERE item_id = item.id) DESC LIMIT 8')).filter((i) => !seen.has(i.id)).slice(0, 4);
+  const failed = await repo.list('item', "status = 'failed'", [], 'ORDER BY created_at DESC LIMIT 3');
+
+  const parts: string[] = [], n = (c: number, w: string) => `${c === 1 ? 'one' : c} ${w}${c === 1 ? '' : 's'}`;
+  if (dueToday.length) parts.push(`${n(dueToday.length, 'task')} due today`);
+  if (overdue.length) parts.push(`${n(overdue.length, 'task')} overdue`);
+  if (review.length) parts.push(`${n(review.length, 'suggestion')} to review`);
+  let line = parts.length ? `You have ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0]}.` : recent.length ? 'Nothing is due today.' : 'Save something and ORIVYN will start remembering.';
+  const next = upcoming[0];
+  if (!dueToday.length && next) line += ` Next up: ${next.title}, ${sayDate(next.due_date!, today)}.`;
+  if (renewals[0]) line += ` ${renewals[0].sub.name} renews ${sayDate(renewals[0].date, today)} for ${formatMoney(renewals[0].sub.amount_minor, renewals[0].sub.currency)}.`;
+  const hello = h < 5 ? 'Good evening' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+  return { greeting: name ? `${hello}, ${name}` : hello, line, today: dueToday, overdue, upcoming, renewals, review, recent, opened, failed };
+}
+export { isOverdue };

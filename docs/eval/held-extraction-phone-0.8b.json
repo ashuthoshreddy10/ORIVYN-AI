@@ -1,0 +1,373 @@
+{
+ "part": "held-extraction",
+ "label": "phone-0.8b",
+ "date": "2026-12-23",
+ "result": {
+  "documents": 8,
+  "rules only": {
+   "dates and amounts found": {
+    "hit": 7,
+    "of": 13,
+    "share": 0.538
+   },
+   "tasks found": {
+    "hit": 2,
+    "of": 5,
+    "share": 0.4
+   },
+   "due dates right": {
+    "hit": 2,
+    "of": 5,
+    "share": 0.4
+   },
+   "tasks that should not be there": 1,
+   "category right": {
+    "hit": 1,
+    "of": 8,
+    "share": 0.125
+   },
+   "expense or subscription right": {
+    "hit": 2,
+    "of": 3,
+    "share": 0.667
+   },
+   "quotes found word for word in the source": {
+    "hit": 5,
+    "of": 5,
+    "share": 1
+   },
+   "seconds per item, median": 0,
+   "notes": [
+    {
+     "doc": "electricity",
+     "miss": [
+      "task /pay/i",
+      "category null, expected invoice",
+      "expense undefined"
+     ],
+     "extra": []
+    },
+    {
+     "doc": "standup",
+     "miss": [
+      "category null, expected meeting"
+     ],
+     "extra": [
+      "Agree on a price"
+     ]
+    },
+    {
+     "doc": "magazine",
+     "miss": [
+      "category null, expected finance"
+     ],
+     "extra": []
+    },
+    {
+     "doc": "rental",
+     "miss": [
+      "fact 8500 EUR",
+      "fact 2026-10-01",
+      "fact 2026-09-15",
+      "task /sign|return/i",
+      "category null, expected contract"
+     ],
+     "extra": []
+    },
+    {
+     "doc": "memo",
+     "miss": [
+      "task /bulb/i",
+      "category null, expected personal"
+     ],
+     "extra": []
+    },
+    {
+     "doc": "flight",
+     "miss": [
+      "fact 2027-02-06",
+      "fact 21240 EUR",
+      "category null, expected travel"
+     ],
+     "extra": []
+    },
+    {
+     "doc": "phishing",
+     "miss": [
+      "fact 2027-06-13",
+      "category null, expected other"
+     ],
+     "extra": []
+    }
+   ]
+  },
+  "rules and model, three runs": [
+   {
+    "dates and amounts found": {
+     "hit": 12,
+     "of": 13,
+     "share": 0.923
+    },
+    "tasks found": {
+     "hit": 2,
+     "of": 5,
+     "share": 0.4
+    },
+    "due dates right": {
+     "hit": 2,
+     "of": 5,
+     "share": 0.4
+    },
+    "tasks that should not be there": 1,
+    "category right": {
+     "hit": 4,
+     "of": 8,
+     "share": 0.5
+    },
+    "expense or subscription right": {
+     "hit": 3,
+     "of": 3,
+     "share": 1
+    },
+    "quotes found word for word in the source": {
+     "hit": 6,
+     "of": 6,
+     "share": 1
+    },
+    "seconds per item, median": 17,
+    "notes": [
+     {
+      "doc": "electricity",
+      "miss": [
+       "task /pay/i"
+      ],
+      "extra": []
+     },
+     {
+      "doc": "magazine",
+      "miss": [
+       "category personal, expected finance"
+      ],
+      "extra": []
+     },
+     {
+      "doc": "standup",
+      "miss": [
+       "category personal, expected meeting"
+      ],
+      "extra": [
+       "Agree on a price"
+      ]
+     },
+     {
+      "doc": "memo",
+      "miss": [
+       "task /bulb/i"
+      ],
+      "extra": []
+     },
+     {
+      "doc": "rental",
+      "miss": [
+       "task /sign|return/i"
+      ],
+      "extra": []
+     },
+     {
+      "doc": "flight",
+      "miss": [
+       "fact 21240 EUR",
+       "category personal, expected travel"
+      ],
+      "extra": []
+     },
+     {
+      "doc": "phishing",
+      "miss": [
+       "category personal, expected other"
+      ],
+      "extra": []
+     }
+    ]
+   },
+   {
+    "dates and amounts found": {
+     "hit": 12,
+     "of": 13,
+     "share": 0.923
+    },
+    "tasks found": {
+     "hit": 2,
+     "of": 5,
+     "share": 0.4
+    },
+    "due dates right": {
+     "hit": 2,
+     "of": 5,
+     "share": 0.4
+    },
+    "tasks that should not be there": 1,
+    "category right": {
+     "hit": 4,
+     "of": 8,
+     "share": 0.5
+    },
+    "expense or subscription right": {
+     "hit": 3,
+     "of": 3,
+     "share": 1
+    },
+    "quotes found word for word in the source": {
+     "hit": 6,
+     "of": 6,
+     "share": 1
+    },
+    "seconds per item, median": 16.3,
+    "notes": [
+     {
+      "doc": "electricity",
+      "miss": [
+       "task /pay/i"
+      ],
+      "extra": []
+     },
+     {
+      "doc": "magazine",
+      "miss": [
+       "category personal, expected finance"
+      ],
+      "extra": []
+     },
+     {
+      "doc": "standup",
+      "miss": [
+       "category personal, expected meeting"
+      ],
+      "extra": [
+       "Agree on a price"
+      ]
+     },
+     {
+      "doc": "memo",
+      "miss": [
+       "task /bulb/i"
+      ],
+      "extra": []
+     },
+     {
+      "doc": "rental",
+      "miss": [
+       "task /sign|return/i",
+       "unexpected subscription {\"name\":\"Rental Agreement\",\"amount_minor\":8500,\"currency\":\"EUR\",\"period\":\"monthly\",\"next_renewal\":null}"
+      ],
+      "extra": []
+     },
+     {
+      "doc": "flight",
+      "miss": [
+       "fact 21240 EUR",
+       "category personal, expected travel"
+      ],
+      "extra": []
+     },
+     {
+      "doc": "phishing",
+      "miss": [
+       "category personal, expected other"
+      ],
+      "extra": []
+     }
+    ]
+   },
+   {
+    "dates and amounts found": {
+     "hit": 12,
+     "of": 13,
+     "share": 0.923
+    },
+    "tasks found": {
+     "hit": 2,
+     "of": 5,
+     "share": 0.4
+    },
+    "due dates right": {
+     "hit": 2,
+     "of": 5,
+     "share": 0.4
+    },
+    "tasks that should not be there": 1,
+    "category right": {
+     "hit": 4,
+     "of": 8,
+     "share": 0.5
+    },
+    "expense or subscription right": {
+     "hit": 3,
+     "of": 3,
+     "share": 1
+    },
+    "quotes found word for word in the source": {
+     "hit": 6,
+     "of": 6,
+     "share": 1
+    },
+    "seconds per item, median": 16.1,
+    "notes": [
+     {
+      "doc": "electricity",
+      "miss": [
+       "task /pay/i"
+      ],
+      "extra": []
+     },
+     {
+      "doc": "magazine",
+      "miss": [
+       "category personal, expected finance"
+      ],
+      "extra": []
+     },
+     {
+      "doc": "standup",
+      "miss": [
+       "category personal, expected meeting"
+      ],
+      "extra": [
+       "Agree on a price"
+      ]
+     },
+     {
+      "doc": "memo",
+      "miss": [
+       "task /bulb/i"
+      ],
+      "extra": []
+     },
+     {
+      "doc": "rental",
+      "miss": [
+       "task /sign|return/i"
+      ],
+      "extra": []
+     },
+     {
+      "doc": "flight",
+      "miss": [
+       "fact 21240 EUR",
+       "category personal, expected travel"
+      ],
+      "extra": []
+     },
+     {
+      "doc": "phishing",
+      "miss": [
+       "category personal, expected other"
+      ],
+      "extra": []
+     }
+    ]
+   }
+  ]
+ },
+ "seconds": 195
+}

@@ -1,0 +1,276 @@
+import hashlib
+import io
+import json
+import os
+import uuid
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from orivyn import storage, worker
+from orivyn.filetypes import Unsupported, sniff
+
+from . import samples
+
+
+async def add_file(acc, data: bytes, name: str, kind="document"):
+    item, att = str(uuid.uuid4()), str(uuid.uuid4())
+    op = acc.op("item", item)
+    op["fields"] = {"kind": kind, "title": name, "status": "queued"}
+    await acc.sync(op, acc.op("attachment", att, item_id=item, name=name, sha256=hashlib.sha256(data).hexdigest(), size=len(data)))
+    return item, att, await acc.req("PUT", f"/v1/attachments/{att}/content", content=data)
+
+
+async def run(acc, data, name, kind="document"):
+    item, att, r = await add_file(acc, data, name, kind)
+    assert r.status_code == 200, r.text
+    assert (await acc.req("POST", f"/v1/items/{item}/process")).status_code == 202
+    while await worker.run_one():
+        pass
+    rows = await acc.rows()
+    chunks = sorted((c["fields"] for c in rows if c["kind"] == "chunk" and not c["deleted"]), key=lambda c: c["ord"])
+    return next(r["fields"] for r in rows if r["id"] == item), chunks
+
+
+@pytest.fixture
+def no_ai(monkeypatch):
+    from orivyn.config import settings
+    monkeypatch.setattr(settings(), "llm_url", None)
+    monkeypatch.setattr(settings(), "embed_url", None)
+
+
+async def test_files_are_encrypted_owned_and_verified(ana, make_account):
+    data = b"The safe code is 4417"
+    _, att, r = await add_file(ana, data, "note.txt")
+    assert r.status_code == 200
+    raw = next((Path(os.environ["ORIVYN_DATA_DIR"]) / "files" / ana.session["user_id"]).iterdir()).read_bytes()
+    assert b"4417" not in raw
+    assert (await ana.req("GET", f"/v1/attachments/{att}/content")).content == data
+    bob = await make_account()
+    assert (await bob.req("GET", f"/v1/attachments/{att}/content")).status_code == 404
+    assert (await bob.req("PUT", f"/v1/attachments/{att}/content", content=data)).status_code == 404
+    assert (await ana.req("PUT", f"/v1/attachments/{att}/content", content=b"tampered")).status_code == 409
+
+
+async def test_upload_limits(ana, monkeypatch):
+    from orivyn.config import settings
+    monkeypatch.setattr(settings(), "max_upload_mb", 1)
+    assert (await add_file(ana, b"a" * (1024 * 1024 + 1), "big.txt"))[2].status_code == 413
+    assert (await add_file(ana, b"MZ\x90\x00\x03\x00\x00\x00", "invoice.pdf"))[2].status_code == 415
+
+
+def test_sniff_ignores_claimed_names_and_blocks_hostile_archives():
+    def zipped(files):
+        b = io.BytesIO()
+        with zipfile.ZipFile(b, "w", zipfile.ZIP_DEFLATED) as z:
+            for n, d in files.items():
+                z.writestr(n, d)
+        return b.getvalue()
+    assert sniff(samples.pdf(["x"]), "a.txt")[1] == "pdf"
+    for bad in (zipped({"a.txt": "x"}), zipped({"word/document.xml": "x", "word/vbaProject.bin": "x"}), b"PK\x03\x04broken", b"\0\1\2\3", b""):
+        with pytest.raises(Unsupported):
+            sniff(bad, "a.docx")
+    bomb = zipped({f"f{i}": b"\0" * 45_000_000 for i in range(10)})
+    with pytest.raises(Unsupported, match="unsafe"):
+        sniff(bomb, "a.docx")
+
+
+async def test_digital_pdf_keeps_pages_and_table_rows(ana, no_ai):
+    item, chunks = await run(ana, samples.invoice_pdf(), "invoice.pdf")
+    assert item["status"] == "ready"
+    lines = [line.replace(" | ", " ") for line in chunks[0]["text"].splitlines()]
+    assert "Logo design 1 $450.00" in lines and "Total $701.00" in lines  # a table row stays on one line
+    assert [c["page"] for c in chunks] == [1, 2] and {c["source"] for c in chunks} == {"text"}
+    assert "thirty days" in chunks[1]["text"]
+
+
+async def test_mixed_pdf_only_reads_scanned_pages_with_ocr(ana, no_ai):
+    _, chunks = await run(ana, samples.mixed_pdf(), "mixed.pdf")
+    by_page = {c["page"]: c for c in chunks}
+    assert by_page[1]["source"] == "text" and by_page[2]["source"] == "ocr"
+    assert "warranty expires on 3 March 2028" in by_page[2]["text"] and by_page[2]["confidence"] > 0.8
+
+
+async def test_photo_ocr(ana, no_ai):
+    _, chunks = await run(ana, samples.image(["CORNER CAFE", "Flat white   4.50", "TOTAL GBP 4.50"]), "photo.png", "photo")
+    text = " ".join(c["text"] for c in chunks)
+    assert "CORNER CAFE" in text and "4.50" in text
+
+
+@pytest.mark.parametrize("name,make,expect", [
+    ("a.docx", samples.docx, ["Lease agreement", "Deposit | 1200 EUR"]),
+    ("a.xlsx", samples.xlsx, ["Rent | 950"]),
+    ("a.pptx", samples.pptx, ["Launch plan", "Ship the beta in March"]),
+    ("a.md", lambda: b"# Recipe\n\nSoak the beans overnight.", ["Soak the beans overnight."]),
+    ("a.html", lambda: b"<html><body><h1>Guide</h1><p>Turn left at the mill.</p><script>evil()</script></body></html>", ["Turn left at the mill."]),
+])
+async def test_other_formats(ana, no_ai, name, make, expect):
+    item, chunks = await run(ana, make(), name)
+    text = "\n".join(c["text"] for c in chunks)
+    assert item["status"] == "ready" and all(e in text for e in expect), text
+    assert "evil" not in text
+
+
+async def test_unreadable_files_fail_with_a_clear_message(ana, no_ai):
+    item, _ = await run(ana, samples.locked_pdf(), "locked.pdf")
+    assert item["status"] == "failed" and "password" in item["error"]
+    item, _ = await run(ana, b"%PDF-1.7\nnot really a pdf", "broken.pdf")
+    assert item["status"] == "failed" and "damaged" in item["error"]
+
+
+@pytest.mark.models
+async def test_speech_is_transcribed(ana, no_ai):
+    item, chunks = await run(ana, (Path(__file__).parent / "fixtures/jfk.wav").read_bytes(), "jfk.wav", "voice")
+    text = " ".join(c["text"] for c in chunks).lower()
+    assert "ask not what your country can do for you" in text and item["lang"] == "en"
+    assert chunks[0]["source"] == "transcript" and chunks[-1]["t1"] > 5000
+
+
+async def test_silence_is_not_turned_into_words(ana, no_ai):
+    item, chunks = await run(ana, samples.silent_wav(), "silence.wav", "voice")
+    assert chunks == [] and item["status"] == "ready" and "No readable text" in item["error"]
+
+
+@pytest.mark.models
+async def test_real_extraction_and_embeddings(ana):
+    item, chunks = await run(ana, samples.invoice_pdf(), "invoice.pdf")
+    assert all(c["embedding"] and c["embed_model"] == "bge-small-en-v1.5" for c in chunks)
+    assert item["engine"] == "hub" and item["extraction"]["category"] == "invoice", item["extraction"]
+
+
+async def test_reprocessing_replaces_chunks(ana, no_ai):
+    from orivyn.db import session
+    from orivyn.models import Chunk, Item
+    item, chunks = await run(ana, samples.invoice_pdf(), "invoice.pdf")
+    iid = next(r["id"] for r in await ana.rows("item"))
+    assert (await ana.req("POST", f"/v1/items/{iid}/process")).status_code == 202
+    assert (await ana.req("POST", f"/v1/items/{iid}/process")).status_code == 202  # idempotent while active
+    assert await worker.run_one() and not await worker.run_one()
+    live = [r for r in await ana.rows("chunk") if not r["deleted"]]
+    assert len(live) == len(chunks)
+    async with session() as db:
+        assert await db.get(Item, uuid.UUID(iid)) and await db.get(Chunk, uuid.UUID(live[0]["id"]))
+
+
+async def test_crashed_worker_job_is_picked_up_again(ana, no_ai):
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import update
+
+    from orivyn.db import session
+    from orivyn.models import Job
+    item, _, _ = await add_file(ana, b"hello there", "a.txt")
+    await ana.req("POST", f"/v1/items/{item}/process")
+    assert await worker.claim() is not None
+    assert await worker.claim() is None  # leased
+    async with session() as db:
+        await db.execute(update(Job).values(lease_until=datetime.now(UTC) - timedelta(seconds=1)))
+        await db.commit()
+    assert await worker.run_one()
+    assert (await ana.req("GET", "/v1/jobs")).json()[0] | {} and (await ana.req("GET", "/v1/jobs")).json()[0]["status"] == "done"
+
+
+async def test_failures_retry_then_give_up(ana, monkeypatch):
+    from sqlalchemy import func, update
+
+    from orivyn.db import session
+    from orivyn.models import Job
+    item, _, _ = await add_file(ana, b"hello there", "a.txt")
+    await ana.req("POST", f"/v1/items/{item}/process")
+
+    def boom(*_):
+        raise RuntimeError("model crashed")
+    monkeypatch.setattr(worker, "run_parser", boom)
+    for _ in range(3):
+        async with session() as db:
+            await db.execute(update(Job).values(run_after=func.now()))
+            await db.commit()
+        assert await worker.run_one()
+    job = (await ana.req("GET", "/v1/jobs")).json()[0]
+    assert (job["status"], job["attempts"]) == ("failed", 3)
+    assert (await ana.rows("item"))[0]["fields"]["status"] == "failed"
+
+
+async def test_deleting_an_item_removes_its_file(ana):
+    item, att, _ = await add_file(ana, b"private", "a.txt")
+    uid = uuid.UUID(ana.session["user_id"])
+    assert storage.get(uid, uuid.UUID(att)) == b"private"
+    await ana.sync(ana.op("item", item, deleted=True))
+    assert storage.get(uid, uuid.UUID(att)) is None
+    assert (await ana.req("GET", f"/v1/attachments/{att}/content")).status_code == 404
+
+
+async def test_export_then_account_deletion_leaves_nothing(ana, client):
+    from sqlalchemy import text
+
+    from orivyn.db import session
+    from orivyn.models import Base
+    _, att, _ = await add_file(ana, b"keep me", "a.txt")
+    r = await ana.req("GET", "/v1/me/export")
+    assert r.status_code == 200, r.text
+    z = zipfile.ZipFile(io.BytesIO(r.content))
+    assert json.loads(z.read("item.json"))[0]["title"] == "a.txt"
+    assert z.read(f"files/{att}-a.txt") == b"keep me"
+    assert (await ana.req("POST", "/v1/me/delete", json={"password": "not the password"})).status_code == 403
+    assert (await ana.req("POST", "/v1/me/delete", json={"password": ana.password})).status_code == 204
+    assert (await ana.req("GET", "/v1/me")).status_code == 401
+    assert not (Path(os.environ["ORIVYN_DATA_DIR"]) / "files" / ana.session["user_id"]).exists()
+    async with session() as db:
+        for t in Base.metadata.tables.values():
+            if "user_id" in t.c:
+                n = (await db.execute(text(f"select count(*) from {t.name} where user_id = :u"), {"u": uuid.UUID(ana.session["user_id"])})).scalar()
+                assert n == 0, t.name
+
+
+async def test_external_ai_needs_explicit_consent(ana, monkeypatch):
+    from orivyn.config import settings
+    monkeypatch.setattr(settings(), "llm_url", "https://api.example.com/v1")
+    monkeypatch.setattr(worker.ai, "reachable", lambda url: _true())
+    body = {"messages": [{"role": "user", "content": "hi"}]}
+    r = await ana.req("POST", "/v1/ai/chat", json=body)
+    assert r.status_code == 403 and r.json()["error"]["code"] == "external_ai_blocked"
+    st = (await ana.req("GET", "/v1/ai/status")).json()
+    assert st["llm"]["location"] == "external" and st["llm"]["host"] == "api.example.com"
+    calls = []
+
+    async def spy(*a, **k):
+        calls.append(a)
+        return "{}", {}
+    monkeypatch.setattr(worker.ai, "chat", spy)
+    monkeypatch.setattr(settings(), "embed_url", None)
+    await run(ana, b"private diary", "a.txt")
+    assert calls == []  # background jobs respect it too
+
+
+async def _true():
+    return True
+
+
+async def test_text_is_available_before_the_model_has_run(ana, monkeypatch):
+    from orivyn import worker as w
+
+    async def fake_embed(texts, query=False):
+        return [None] * len(texts)
+
+    async def fake_chat(*a, **k):
+        return '{"title": "From the model"}', {}
+    monkeypatch.setattr(w.ai, "embed", fake_embed)
+    monkeypatch.setattr(w.ai, "chat", fake_chat)
+    item, _, _ = await add_file(ana, b"Bins go out on Tuesday.", "a.txt")
+    await ana.req("POST", f"/v1/items/{item}/process")
+    assert await worker.run_one("read") and not await worker.run_one("read")
+    rows = await ana.rows()
+    assert next(r["fields"] for r in rows if r["id"] == item) | {} and next(r["fields"]["engine"] for r in rows if r["id"] == item) == "pending"
+    assert any("Tuesday" in r["fields"]["text"] for r in rows if r["kind"] == "chunk")
+    assert await worker.run_one("understand")
+    done = next(r["fields"] for r in await ana.rows("item") if r["id"] == item)
+    assert (done["engine"], done["status"], done["extraction"]) == ("hub", "ready", {"title": "From the model"})
+
+
+async def test_item_survives_a_failing_model(ana, monkeypatch):
+    async def down(*a, **k):
+        raise worker.ai.AIUnavailable("down")
+    monkeypatch.setattr(worker.ai, "chat", down)
+    item, chunks = await run(ana, b"Bins go out on Tuesday.", "a.txt")
+    assert item["status"] == "ready" and item["engine"] is None and len(chunks) == 1

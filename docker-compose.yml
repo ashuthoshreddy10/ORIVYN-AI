@@ -1,0 +1,70 @@
+# ORIVYN Hub. See docs/DEPLOYMENT.md.
+#   cp .env.example .env   and fill it in
+#   bash scripts/fetch-models.sh
+#   docker compose up -d --build
+name: orivyn
+
+x-hub: &hub
+  build: ./hub
+  image: orivyn-hub:0.1.0
+  restart: unless-stopped
+  env_file: .env
+  environment: &env
+    ORIVYN_ENV: prod
+    ORIVYN_DATABASE_URL: postgresql+asyncpg://orivyn:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/orivyn
+    ORIVYN_LLM_URL: ${ORIVYN_LLM_URL:-http://llm:8080/v1}
+    ORIVYN_EMBED_URL: ${ORIVYN_EMBED_URL:-http://embed:8080/v1}
+    ORIVYN_WHISPER_MODEL: /models/ggml-base-q5_1.bin
+  volumes:
+    - files:/data
+    - ${ORIVYN_MODELS:-./.local/models}:/models:ro
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+x-llama: &llama
+  image: ghcr.io/ggml-org/llama.cpp:server@sha256:f023d5250214d4f28efa3edba6d095d8fe60cd8717d18f195135bf51827c4170
+  restart: unless-stopped
+  volumes: ["${ORIVYN_MODELS:-./.local/models}:/models:ro"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment: { POSTGRES_USER: orivyn, POSTGRES_DB: orivyn, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}" }
+    volumes: [db:/var/lib/postgresql]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U orivyn"], interval: 5s, retries: 20 }
+
+  migrate:
+    <<: *hub
+    restart: "no"
+    command: ["alembic", "upgrade", "head"]
+    depends_on: { db: { condition: service_healthy } }
+
+  api:
+    <<: *hub
+    # Only this machine by default. Put a TLS proxy in front for access from elsewhere, or set ORIVYN_BIND for your own network.
+    ports: ["${ORIVYN_BIND:-127.0.0.1}:8000:8000"]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    healthcheck: { test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"], interval: 15s, start_period: 20s }
+
+  worker:
+    <<: *hub
+    command: ["python", "-m", "orivyn.worker"]
+    mem_limit: 4g # a hostile file can only take down this container, and its job is retried
+    depends_on: { migrate: { condition: service_completed_successfully } }
+
+  llm:
+    <<: *llama
+    command: ["-m", "/models/${ORIVYN_CHAT_FILE:-qwen3.5-2b-q4_k_m.gguf}", "-c", "16384", "-np", "3", "--kv-unified", "--host", "0.0.0.0", "--port", "8080", "--jinja", "--reasoning-budget", "0"]
+
+  embed:
+    <<: *llama
+    command: ["-m", "/models/bge-small-en-v1.5-q8_0.gguf", "--embeddings", "--pooling", "cls", "-c", "2048", "-b", "2048", "-ub", "2048", "-np", "4", "--host", "0.0.0.0", "--port", "8080"]
+
+volumes:
+  db:
+  files:

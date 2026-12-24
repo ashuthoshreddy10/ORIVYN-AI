@@ -1,0 +1,38 @@
+{
+ "part": "ocr",
+ "date": "2026-12-24",
+ "result": {
+  "pages": 4,
+  "note": "spaces are ignored",
+  "clean": {
+   "character error rate": 0.0,
+   "characters": 484,
+   "seconds per page": 2.78
+  },
+  "tilted 4 degrees": {
+   "character error rate": 0.0,
+   "characters": 484,
+   "seconds per page": 2.67
+  },
+  "noisy": {
+   "character error rate": 0.0,
+   "characters": 484,
+   "seconds per page": 2.63
+  },
+  "uneven light": {
+   "character error rate": 0.0,
+   "characters": 484,
+   "seconds per page": 2.71
+  },
+  "blurred": {
+   "character error rate": 0.0,
+   "characters": 484,
+   "seconds per page": 2.69
+  },
+  "small, 35 percent": {
+   "character error rate": 0.0,
+   "characters": 484,
+   "seconds per page": 2.74
+  }
+ }
+}

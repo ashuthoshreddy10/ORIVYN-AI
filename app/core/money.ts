@@ -1,0 +1,81 @@
+import { addDays, addMonths } from './dates';
+import type { Expense, Period, Subscription } from './schema';
+
+const SYMBOL: Record<string, string> = { '$': 'USD', '£': 'GBP', '€': 'EUR', '₹': 'INR', '¥': 'JPY', 'US$': 'USD', 'C$': 'CAD', 'A$': 'AUD', 'Rs': 'INR', 'Rs.': 'INR' };
+export const CURRENCIES = ['USD', 'EUR', 'GBP', 'INR', 'CAD', 'AUD', 'JPY', 'CHF', 'SEK', 'NOK', 'DKK', 'PLN', 'SGD', 'AED', 'BRL', 'MXN', 'ZAR', 'NZD'];
+const ZERO_DECIMAL = new Set(['JPY', 'KRW', 'VND', 'CLP']);
+export const decimals = (currency: string): number => (ZERO_DECIMAL.has(currency) ? 0 : 2);
+
+/** Handles 1,234.50 / 1.234,50 / 1 234,50 / 1,23,456.00. Returns null rather than guess at a malformed number. */
+export function parseAmount(raw: string): number | null {
+  let s = raw.replace(/[\s\u00a0']/g, '');
+  if (!/^\d[\d.,]*$/.test(s)) return null;
+  const last = Math.max(s.lastIndexOf('.'), s.lastIndexOf(','));
+  if (last >= 0) {
+    const tail = s.length - last - 1, sep = s[last]!, multiple = s.split(sep).length > 2;
+    const decimal = tail <= 2 && tail > 0 && !multiple;
+    s = decimal ? `${s.slice(0, last).replace(/[.,]/g, '')}.${s.slice(last + 1)}` : s.replace(/[.,]/g, '');
+  }
+  const n = Number(s);
+  return Number.isFinite(n) && n < 1e12 ? n : null;
+}
+
+export interface FoundMoney { amount: number; currency: string; text: string; start: number }
+const CODE = CURRENCIES.join('|');
+const NUMBER = '\\d{1,3}(?:[,.\\u00a0 ]\\d{2,3})*(?:[.,]\\d{1,2})?(?!\\d)|\\d+(?:[.,]\\d{1,2})?(?!\\d)';
+const MONEY = new RegExp(`(?:(US\\$|C\\$|A\\$|[$£€₹¥]|Rs\\.?|\\b(?:${CODE}))\\s?(${NUMBER}))|(?:(${NUMBER})\\s?(€|£|\\b(?:${CODE})\\b))`, 'g');
+
+export function findMoney(text: string): FoundMoney[] {
+  const out: FoundMoney[] = [];
+  for (const m of text.matchAll(MONEY)) {
+    const amount = parseAmount((m[2] ?? m[3])!), sign = (m[1] ?? m[4])!;
+    if (amount !== null) out.push({ amount, currency: SYMBOL[sign] ?? sign, text: m[0].trim(), start: m.index });
+  }
+  return out;
+}
+
+export const toMinor = (amount: number, currency: string): number => Math.round(amount * 10 ** decimals(currency));
+export function formatMoney(minor: number, currency: string, locale?: string): string {
+  const d = decimals(currency);
+  try {
+    return new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: d, maximumFractionDigits: d }).format(minor / 10 ** d);
+  } catch {
+    return `${currency} ${(minor / 10 ** d).toFixed(d)}`;
+  }
+}
+
+/** Amounts in different currencies are never added together. */
+export function totals(rows: { amount_minor: number; currency: string }[]): [string, number][] {
+  const sum = new Map<string, number>();
+  for (const r of rows) sum.set(r.currency, (sum.get(r.currency) ?? 0) + r.amount_minor);
+  return [...sum].sort((a, b) => b[1] - a[1]);
+}
+export function byCategory(rows: Expense[], currency: string): [string, number][] {
+  const sum = new Map<string, number>();
+  for (const r of rows) if (r.currency === currency) sum.set(r.category || 'Uncategorised', (sum.get(r.category || 'Uncategorised') ?? 0) + r.amount_minor);
+  return [...sum].sort((a, b) => b[1] - a[1]);
+}
+export function byMonth(rows: Expense[], currency: string, thisMonth: string, count = 6): { month: string; total: number }[] {
+  return Array.from({ length: count }, (_, i) => {
+    const month = addMonths(`${thisMonth}-01`, i - count + 1).slice(0, 7);
+    return { month, total: rows.filter((r) => r.currency === currency && r.spent_on?.startsWith(month)).reduce((s, r) => s + r.amount_minor, 0) };
+  });
+}
+export const step = (date: string, period: Period, day?: number): string =>
+  period === 'weekly' ? addDays(date, 7) : addMonths(date, period === 'monthly' ? 1 : 12, day);
+/** The next renewal on or after today. Renewal dates are entered once and roll forward by themselves. */
+export function nextRenewal(s: Pick<Subscription, 'next_renewal' | 'period'>, today: string): string | null {
+  if (!s.next_renewal) return null;
+  const day = Number(s.next_renewal.slice(8));
+  let d = s.next_renewal;
+  for (let i = 0; d < today && i < 3000; i++) d = step(d, s.period, day);
+  return d;
+}
+export const monthlyMinor = (s: Subscription): number => Math.round(s.period === 'weekly' ? (s.amount_minor * 52) / 12 : s.period === 'yearly' ? s.amount_minor / 12 : s.amount_minor);
+
+export function expensesCsv(rows: Expense[]): string {
+  // A leading = + - @ would run as a formula in spreadsheet apps.
+  const cell = (v: string) => `"${(/^[=+\-@\t\r]/.test(v) ? `'${v}` : v).replace(/"/g, '""')}"`;
+  return ['Date,Merchant,Category,Amount,Currency,Note', ...rows.map((r) =>
+    [r.spent_on ?? '', cell(r.merchant ?? ''), cell(r.category ?? ''), (r.amount_minor / 10 ** decimals(r.currency)).toFixed(decimals(r.currency)), r.currency, cell(r.note ?? '')].join(','))].join('\r\n');
+}

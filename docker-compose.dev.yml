@@ -1,0 +1,10 @@
+# Only the database, for running the hub and its tests from source.
+name: orivyn-dev
+services:
+  db:
+    image: postgres:18-alpine
+    environment: { POSTGRES_USER: orivyn, POSTGRES_DB: orivyn, POSTGRES_PASSWORD: orivyn-dev }
+    ports: ["127.0.0.1:55432:5432"]
+    volumes: [db:/var/lib/postgresql]
+volumes:
+  db:

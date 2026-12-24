@@ -1,0 +1,66 @@
+{
+ "part": "retrieval",
+ "label": "hub-2b",
+ "date": "2026-12-23",
+ "result": {
+  "notes": 24,
+  "questions": 24,
+  "words": {
+   "recall@1": 0.792,
+   "recall@3": 0.792,
+   "recall@10": 0.792,
+   "mrr@10": 0.792,
+   "recall@3 paraphrased": 0.375,
+   "ms median": 1,
+   "missed": [
+    {
+     "q": "Which tooth was treated?",
+     "rank": 0
+    },
+    {
+     "q": "Where did we sleep in Portugal?",
+     "rank": 0
+    },
+    {
+     "q": "What does my fitness club cost?",
+     "rank": 0
+    },
+    {
+     "q": "What could I buy for my mother?",
+     "rank": 0
+    },
+    {
+     "q": "What mortgage interest was I quoted?",
+     "rank": 0
+    }
+   ]
+  },
+  "words and meaning": {
+   "recall@1": 0.917,
+   "recall@3": 1,
+   "recall@10": 1,
+   "mrr@10": 0.958,
+   "recall@3 paraphrased": 1,
+   "ms median": 327,
+   "missed": [
+    {
+     "q": "Where did we sleep in Portugal?",
+     "rank": 2
+    },
+    {
+     "q": "What does my fitness club cost?",
+     "rank": 2
+    }
+   ]
+  },
+  "similarity to the right note": {
+   "min": 0.575,
+   "median": 0.677
+  },
+  "top similarity when nothing was saved": {
+   "median": 0.472,
+   "max": 0.617
+  }
+ },
+ "seconds": 17
+}

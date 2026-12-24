@@ -1,0 +1,51 @@
+# Security and privacy
+
+## What is protected, and how
+
+| Data | On the phone | On the hub | On the way |
+|---|---|---|---|
+| Records, text, search index, vectors | SQLCipher database; random 256-bit key, itself encrypted by the Android Keystore | PostgreSQL, separated by user | TLS, or plain HTTP inside a private network only |
+| Original files | App-private storage, protected by Android's own device encryption, **not encrypted again** | AES-256-GCM; one key for the hub, derived from `ORIVYN_SECRET`, with each file bound to its record | as above |
+| Sign-in | Tokens encrypted by the Keystore; the password is never stored | Argon2id hash; refresh tokens stored as hashes and replaced at each use | as above |
+| Backups | One file, XChaCha20-Poly1305, key derived from the passphrase with scrypt | See `docs/DEPLOYMENT.md` | |
+
+The export is a plain zip on purpose, so other programs can read it. The app says so.
+
+## Rules the code enforces
+
+- **No provider keys in the app.** Only the hub can hold one.
+- **No silent upload.** In *This phone only* mode no hub is contacted. An AI service outside the hub needs consent from each user in the app, and the hub refuses such requests without it.
+- **No covert recording.** Recording starts only with a tap, is visible the whole time, and shows Android's own microphone indicator.
+- **Model output cannot act.** It becomes a suggestion that a person approves. Text in documents is treated as content; a planted instruction can at most produce a suggestion.
+- **Uploads are checked** by content, size, page count and declared hash. Each is parsed in a separate process with a time limit.
+- **Every query is limited to the signed-in user.** Tests try to read, write and link across accounts.
+- **Rate limits** cover sign-in, sign-up and AI use.
+- **Logs** contain ids, timings and error types. They never contain content, questions or email addresses.
+- **Deletion is real.** Deleting an item empties its records, search index and files on the phone and the hub. Deleting the account removes all rows and files at once.
+- **No stray copies.** Pickers, the camera and the recorder leave a copy in the app's cache. It is deleted once the file is saved, and a wipe empties the whole cache.
+- **Android backup is off**, because the database key would not survive it. Use the app's own backup.
+- **ML Kit's usage reporting is removed** from the build by the manifest.
+
+## Known limits
+
+- A person who runs the hub can read its database. Hub and account owner are assumed to be the same person or household. There is no end-to-end encryption, because the hub has to read content to work on it.
+- Plain HTTP is possible for private addresses. Android cannot express "private addresses only" in its network policy, so the app checks this in `checkHubUrl`. On a network you do not trust, use HTTPS.
+- Original files on the phone are not encrypted a second time.
+- The app lock hides the app's screens, also from screen readers. It does not add encryption, and Android's list of recent apps can still show a small picture of the last screen.
+- Document scanning with edge detection needs Google Play services. Without it the plain camera is used.
+- Rate limits are kept in the memory of one API process. Running several would need shared limits.
+- No independent security review has been done.
+
+## Known advisories in dependencies
+
+Checked on 2026-12-24 with `npm audit --omit=dev` and `pip-audit`. None had a compatible fix that day; CI repeats the check.
+
+| Package | Advisory | Why it does not apply here |
+|---|---|---|
+| `css-select`, `css-what`, `domutils` (high, through `react-native-svg`) | Slow or failing on hostile stylesheets | Only used to read SVG files with styles. The app draws its own shapes and loads no SVG file |
+| `minimatch` (moderate, through `expo` build tools) | Slow on hostile patterns | Runs only while building |
+| `pillow` CVE-2026-137940 | Crash in `ImageMath` division | The hub does not use `ImageMath`; files are also parsed in a separate process |
+
+## Reporting a problem
+
+Contact the maintainer privately, with steps to reproduce. Do not include personal documents.

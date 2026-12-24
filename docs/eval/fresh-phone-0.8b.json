@@ -1,0 +1,61 @@
+{
+ "part": "fresh",
+ "label": "phone-0.8b",
+ "date": "2026-12-23",
+ "result": {
+  "correct answers": {
+   "hit": 15,
+   "of": 16,
+   "share": 0.938
+  },
+  "of these, shown as a quoted passage": 11,
+  "wrong but marked as checked": 0,
+  "citations pointing at the right note": {
+   "hit": 15,
+   "of": 23,
+   "share": 0.652
+  },
+  "answers with a citation": {
+   "hit": 16,
+   "of": 16,
+   "share": 1
+  },
+  "said nothing was found, when nothing was saved": {
+   "hit": 8,
+   "of": 8,
+   "share": 1
+  },
+  "seconds per answer": {
+   "median": 1.9,
+   "p90": 2.9
+  },
+  "seconds to first word": 0.7,
+  "tokens per answer, estimated": {
+   "in": 201,
+   "out": 23
+  },
+  "wrong": [
+   {
+    "q": "What do I pay the landlord as security?",
+    "said": "I found no clear answer. The closest things you saved:\n- “Rent for the Alder Street flat is 1,140 EUR, due on the first of each month. The deposit was 2,280 EUR. Either side can end the agreement with three months of written notice. Small…” [1]\n- “The living room is painted in Chalk 02 and the hallway in Slate 14, both from Dunmore Paints. One tin covers 12 square metres.” [2]",
+    "state": "data"
+   },
+   {
+    "q": "What did I pay for my computer?",
+    "said": "I found no clear answer. The closest things you saved:\n- “Rent for the Alder Street flat is 1,140 EUR, due on the first of each month. The deposit was 2,280 EUR. Either side can end the agreement with three months of written notice. Small…” [1]\n- “The living room is painted in Chalk 02 and the hallway in Slate 14, both from Dunmore Paints. One tin covers 12 square metres.” [2]\n- “Bought the laptop on 9 August 2026 for 1,349 EUR. The warranty covers three years, but not the battery, which is covered for one year.” [3]",
+    "state": "data"
+   },
+   {
+    "q": "What time does the school excursion start?",
+    "said": "I found no clear answer. The closest things you saved:\n- “Prof. Lindqvist wants the literature chapter shortened to twelve pages. The first full draft is due on 20 February 2027. She suggested the survey by Moreau as a starting point.” [1]\n- “Sleep episode: a fixed wake-up time matters more than bedtime. Caffeine has a half-life of about five hours.” [2]\n- “Finished the half marathon in 1:52:40. Went out too fast in the first five kilometres. Next time carry two gels.” [3]",
+    "state": "data"
+   },
+   {
+    "q": "What should I do differently in my next race?",
+    "said": "I found no clear answer. The closest things you saved:\n- “Finished the half marathon in 1:52:40. Went out too fast in the first five kilometres. Next time carry two gels.” [1]\n- “Dr. Okafor filled a cavity in the lower left molar. She recommended a night guard because of grinding. The next check-up should be in November.” [2]\n- “We stayed at Casa Verde near the river. Best meal was grilled sardines at the small place next to the tram stop. The museum is closed on Mondays.” [3]",
+    "state": "data"
+   }
+  ]
+ },
+ "seconds": 24
+}

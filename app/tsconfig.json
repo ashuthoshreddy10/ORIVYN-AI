@@ -1,0 +1,5 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": { "strict": true, "customConditions": [], "noUncheckedIndexedAccess": true, "noUnusedLocals": true, "resolveJsonModule": true, "skipLibCheck": true, "paths": { "@/*": ["./src/*"], "@core/*": ["./core/*"], "@native": ["./modules/orivyn-native"] } },
+  "include": ["src", "core", "modules/orivyn-native/index.ts", "index.ts", "app.config.ts"]
+}

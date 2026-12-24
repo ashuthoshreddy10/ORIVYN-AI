@@ -1,0 +1,74 @@
+name: CI
+on: { push: { branches: [main] }, pull_request: {} }
+permissions: { contents: read }
+concurrency: { group: "${{ github.workflow }}-${{ github.ref }}", cancel-in-progress: true }
+
+jobs:
+  hub:
+    runs-on: ubuntu-latest
+    strategy: { fail-fast: false, matrix: { suite: [test_auth.py, test_sync.py, test_files.py] } }
+    services:
+      db:
+        image: postgres:18-alpine
+        env: { POSTGRES_USER: orivyn, POSTGRES_DB: orivyn, POSTGRES_PASSWORD: orivyn-dev }
+        ports: ["55432:5432"]
+        options: --health-cmd "pg_isready -U orivyn" --health-interval 3s --health-retries 20
+    defaults: { run: { working-directory: hub } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with: { enable-cache: true, cache-dependency-glob: hub/uv.lock }
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run pytest -q tests/${{ matrix.suite }}
+
+  app:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: app } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: cmp core/contract.json ../hub/orivyn/contract.json
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - run: uv export --locked --no-dev --project hub -o /tmp/requirements.txt && uvx pip-audit --disable-pip --ignore-vuln CVE-2026-137940 -r /tmp/requirements.txt # see docs/SECURITY.md
+      - run: node ../scripts/audit.mjs
+        working-directory: app
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      # Fill in throwaway secrets, then start the hub as the deployment guide says. The model servers are left out.
+      - run: sed -e "s/^ORIVYN_SECRET=.*/ORIVYN_SECRET=$(openssl rand -hex 32)/" -e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 32)/" .env.example > .env
+      - run: docker compose config -q
+      - run: docker compose up -d --build --wait --wait-timeout 180 api
+      - run: curl -sf http://127.0.0.1:8000/healthz
+      - if: failure()
+        run: docker compose logs --tail 50
+
+  # Long and large, so only for main. The APK is signed with a throwaway debug key and kept as a build artifact; nothing is released.
+  android:
+    if: github.ref == 'refs/heads/main'
+    needs: app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci --no-audit --no-fund
+        working-directory: app
+      - run: bash scripts/android.sh release arm64-v8a
+      - uses: actions/upload-artifact@v5
+        with: { name: orivyn-apk, path: app/android/app/build/outputs/apk/release/*.apk }

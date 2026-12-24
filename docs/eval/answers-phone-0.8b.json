@@ -1,0 +1,66 @@
+{
+ "part": "answers",
+ "label": "phone-0.8b",
+ "date": "2026-12-23",
+ "result": {
+  "correct answers": {
+   "hit": 23,
+   "of": 24,
+   "share": 0.958
+  },
+  "of these, shown as a quoted passage": 13,
+  "wrong but marked as checked": 0,
+  "citations pointing at the right note": {
+   "hit": 24,
+   "of": 28,
+   "share": 0.857
+  },
+  "answers with a citation": {
+   "hit": 24,
+   "of": 24,
+   "share": 1
+  },
+  "said nothing was found, when nothing was saved": {
+   "hit": 8,
+   "of": 8,
+   "share": 1
+  },
+  "seconds per answer": {
+   "median": 1.8,
+   "p90": 2.2
+  },
+  "seconds to first word": 0.6,
+  "tokens per answer, estimated": {
+   "in": 185,
+   "out": 20
+  },
+  "wrong": [
+   {
+    "q": "Where did we sleep in Portugal?",
+    "said": "I found no clear answer. The closest things you saved:\n- “Sleep episode: a fixed wake-up time matters more than bedtime. Caffeine has a half-life of about five hours.” [1]\n- “We stayed at Casa Verde near the river. Best meal was grilled sardines at the small place next to the tram stop. The museum is closed on Mondays.” [2]",
+    "state": "data"
+   },
+   {
+    "q": "How many lentils go into the soup?",
+    "said": "Based on the saved recipe, one hundred grams of red lentils are required for the soup.",
+    "state": "unverified"
+   },
+   {
+    "q": "When is the first full draft due?",
+    "said": "Based on the provided sources, the first full draft is due on 20 February 2027.",
+    "state": "unverified"
+   },
+   {
+    "q": "What does my fitness club cost?",
+    "said": "I found no clear answer. The closest things you saved:\n- “Mia is doing well in maths but should read aloud more at home. The class trip to the science centre costs 18 EUR and leaves at 8:15.” [1]\n- “Joined Northside Gym for 29 EUR a month. The contract runs for twelve months and renews on 1 September. The pool is open until 22:00 on weekdays.” [2]",
+    "state": "data"
+   },
+   {
+    "q": "What mortgage interest was I quoted?",
+    "said": "I found no clear answer. The closest things you saved:\n- “The adviser offered a fixed rate of 3.4 percent for ten years with a down payment of 20 percent. The offer is valid for four weeks.” [1]\n- “The car is insured with Harbour Mutual, policy HM-55821. The excess is 300 EUR. Windscreen damage is covered without excess.” [2]",
+    "state": "data"
+   }
+  ]
+ },
+ "seconds": 29
+}

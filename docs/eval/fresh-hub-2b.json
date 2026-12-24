@@ -1,0 +1,51 @@
+{
+ "part": "fresh",
+ "label": "hub-2b",
+ "date": "2026-12-23",
+ "result": {
+  "correct answers": {
+   "hit": 15,
+   "of": 16,
+   "share": 0.938
+  },
+  "of these, shown as a quoted passage": 0,
+  "wrong but marked as checked": 0,
+  "citations pointing at the right note": {
+   "hit": 15,
+   "of": 16,
+   "share": 0.938
+  },
+  "answers with a citation": {
+   "hit": 15,
+   "of": 16,
+   "share": 0.938
+  },
+  "said nothing was found, when nothing was saved": {
+   "hit": 8,
+   "of": 8,
+   "share": 1
+  },
+  "seconds per answer": {
+   "median": 3.6,
+   "p90": 16.8
+  },
+  "seconds to first word": 1.2,
+  "tokens per answer, estimated": {
+   "in": 201,
+   "out": 26
+  },
+  "wrong": [
+   {
+    "q": "What time does the school excursion start?",
+    "said": "I couldn't find anything you've saved about that.",
+    "state": "no_evidence"
+   },
+   {
+    "q": "What should I do differently in my next race?",
+    "said": "You should carry two gels for the next race to prevent fatigue, as you noted you went out too fast in the first five kilometres during your recent half marathon [1]. Additionally, you should schedule a check-up with your dentist in November to address the cavity in your lower left molar [2].",
+    "state": "grounded"
+   }
+  ]
+ },
+ "seconds": 52
+}

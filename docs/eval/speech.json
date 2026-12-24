@@ -1,0 +1,68 @@
+{
+ "part": "speech",
+ "date": "2026-12-24",
+ "result": {
+  "public-domain speech, clean": {
+   "word error rate": 0.0,
+   "words": 22,
+   "audio seconds": 11.0,
+   "processing seconds": 2.6,
+   "errors": []
+  },
+  "public-domain speech, 10 dB noise": {
+   "word error rate": 0.0,
+   "words": 22,
+   "audio seconds": 11.0,
+   "processing seconds": 1.8,
+   "errors": []
+  },
+  "computer voice, clean": {
+   "word error rate": 0.0952,
+   "words": 84,
+   "audio seconds": 28.8,
+   "processing seconds": 11.1,
+   "errors": [
+    {
+     "heard": "Remind me to send a signed contract to Elena before Friday.",
+     "said": "Remind me to send the signed contract to Elena before Friday."
+    },
+    {
+     "heard": "The meeting moved from 1030 to a quarter past 11 on Thursday.",
+     "said": "The meeting moved from ten thirty to a quarter past eleven on Thursday."
+    },
+    {
+     "heard": "We need 12 bags of cement, 4 boards of oak, and a new drill bit.",
+     "said": "We need twelve bags of cement, four boards of oak, and a new drill bit."
+    },
+    {
+     "heard": "My sister's flight lens at 8 in the evening and she needs a lift from the airport.",
+     "said": "My sister's flight lands at eight in the evening and she needs a lift from the airport."
+    }
+   ]
+  },
+  "computer voice, 10 dB noise": {
+   "word error rate": 0.119,
+   "words": 84,
+   "audio seconds": 28.8,
+   "processing seconds": 11.3,
+   "errors": [
+    {
+     "heard": "Remind me to send a signed contract to Elena before Friday.",
+     "said": "Remind me to send the signed contract to Elena before Friday."
+    },
+    {
+     "heard": "The meeting moved from 1030 to a quarter past 11 on Thursday.",
+     "said": "The meeting moved from ten thirty to a quarter past eleven on Thursday."
+    },
+    {
+     "heard": "We need 12 bags of cement, 4 boards of oak, and a new drill bit.",
+     "said": "We need twelve bags of cement, four boards of oak, and a new drill bit."
+    },
+    {
+     "heard": "My sister's flight lens that Aiden the evening and she needs a lift from the airport.",
+     "said": "My sister's flight lands at eight in the evening and she needs a lift from the airport."
+    }
+   ]
+  }
+ }
+}

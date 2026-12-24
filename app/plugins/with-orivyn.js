@@ -1,0 +1,53 @@
+/** Android settings Expo has no option for. */
+const { withAndroidManifest, withAppBuildGradle, withDangerousMod, withGradleProperties } = require('expo/config-plugins');
+const { mkdirSync, writeFileSync } = require('node:fs');
+const { join } = require('node:path');
+
+// Plain http is refused in app code except for private addresses (core/hub.ts, checkHubUrl). The system rule has to
+// permit cleartext in general because Android cannot express "any private address".
+const NETWORK = `<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+  <base-config cleartextTrafficPermitted="true"><trust-anchors><certificates src="system" /><certificates src="user" /></trust-anchors></base-config>
+</network-security-config>
+`;
+
+module.exports = (config) => {
+  config = withDangerousMod(config, ['android', (c) => {
+    const dir = join(c.modRequest.platformProjectRoot, 'app/src/main/res/xml');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'network_security_config.xml'), NETWORK);
+    return c;
+  }]);
+  config = withAndroidManifest(config, (c) => {
+    const app = c.modResults.manifest.application[0].$;
+    app['android:networkSecurityConfig'] = '@xml/network_security_config';
+    app['android:allowBackup'] = 'false';
+    return c;
+  });
+  // Release builds use the owner's key when one is named in the environment, else the template's debug key.
+  config = withAppBuildGradle(config, (c) => {
+    if (c.modResults.contents.includes('ORIVYN_KEYSTORE')) return c;
+    const before = c.modResults.contents;
+    c.modResults.contents = before
+      .replace(/signingConfigs \{\n/, `signingConfigs {
+        if (System.getenv('ORIVYN_KEYSTORE')) {
+            owner {
+                storeFile file(System.getenv('ORIVYN_KEYSTORE'))
+                storePassword System.getenv('ORIVYN_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ORIVYN_KEY_ALIAS')
+                keyPassword System.getenv('ORIVYN_KEY_PASSWORD')
+            }
+        }
+`)
+      .replace(/(release \{[^}]*?)signingConfig signingConfigs\.debug/, "$1signingConfig System.getenv('ORIVYN_KEYSTORE') ? signingConfigs.owner : signingConfigs.debug");
+    if (!c.modResults.contents.includes('signingConfigs.owner')) throw new Error('The Android template changed: release signing could not be set up.');
+    return c;
+  });
+  return withGradleProperties(config, (c) => {
+    const set = (key, value) => { c.modResults = c.modResults.filter((x) => x.key !== key); c.modResults.push({ type: 'property', key, value }); };
+    set('reactNativeArchitectures', process.env.ORIVYN_ABIS ?? 'arm64-v8a,x86_64');
+    set('org.gradle.jvmargs', '-Xmx3g -XX:MaxMetaspaceSize=1g');
+    set('android.enableMinifyInReleaseBuilds', 'false');
+    return c;
+  });
+};

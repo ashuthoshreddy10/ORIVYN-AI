@@ -1,0 +1,24 @@
+# Implementation plan
+
+What was built, in order, and what each step had to show before the next began. Test results are in `PROJECT_STATUS.md`.
+
+| Phase | Result | Gate |
+|---|---|---|
+| 1. Audit | Eight projects read, four chosen | Docling, PP-OCR, Whisper and Qwen measured on the target machine |
+| 2. Core | Records, sync clocks, search, dates, money, rules, reminders | Unit tests |
+| 3. Hub | Accounts, sync, encrypted files, job queue | Tests against a real PostgreSQL, including attempts across accounts |
+| 4. Reading and AI | File parsing, speech, extraction, grounded answers | Journeys run by the app core against a live hub |
+| 5. App | Screens, capture, native module, models on the phone | Types, lint, build |
+| 6. Journeys on a device | Six journeys in an Android emulator | Script plus screenshots |
+| 7. Quality | AI evaluation, dependency audit, speed | Numbers recorded as measured |
+| 8. Delivery | APK, containers, CI, documents | A clean start by following the documents |
+
+## Next
+
+In this order, because each builds on what real use shows:
+
+1. **Use on real phones.** Memory and speed of the small models, battery use, reminders under each manufacturer's power saving, screen reader walk-through.
+2. **Real material.** Extend the evaluation with real receipts, letters and voices, with permission of their owners.
+3. **iOS.** Write the native module in Swift. The rest of the app is shared.
+4. **More languages.** A multilingual search model, and date and task rules beyond English.
+5. **Independent security review** before anyone runs a hub for people outside their household.

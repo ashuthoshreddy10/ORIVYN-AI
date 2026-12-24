@@ -1,0 +1,51 @@
+{
+ "part": "fresh",
+ "label": "hub-2b",
+ "date": "2026-12-23",
+ "result": {
+  "correct answers": {
+   "hit": 14,
+   "of": 16,
+   "share": 0.875
+  },
+  "of these, shown as a quoted passage": 0,
+  "wrong but marked as checked": 0,
+  "citations pointing at the right note": {
+   "hit": 14,
+   "of": 14,
+   "share": 1
+  },
+  "answers with a citation": {
+   "hit": 14,
+   "of": 16,
+   "share": 0.875
+  },
+  "said nothing was found, when nothing was saved": {
+   "hit": 8,
+   "of": 8,
+   "share": 1
+  },
+  "seconds per answer": {
+   "median": 3.3,
+   "p90": 3.7
+  },
+  "seconds to first word": 1,
+  "tokens per answer, estimated": {
+   "in": 184,
+   "out": 26
+  },
+  "wrong": [
+   {
+    "q": "What time does the school excursion start?",
+    "said": "I couldn't find anything you've saved about that.",
+    "state": "no_evidence"
+   },
+   {
+    "q": "What should I do differently in my next race?",
+    "said": "You have no open tasks.",
+    "state": "data"
+   }
+  ]
+ },
+ "seconds": 34
+}

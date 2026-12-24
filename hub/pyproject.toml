@@ -1,0 +1,45 @@
+[project]
+name = "orivyn-hub"
+version = "0.1.0"
+description = "ORIVYN Hub: self-hosted sync and private AI compute for ORIVYN"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+  "fastapi==0.168.4",
+  "uvicorn==0.*",
+  "python-multipart==0.*",
+  "pydantic==2.14.4",
+  "pydantic-settings==2.*",
+  "sqlalchemy[asyncio]==2.1.10",
+  "asyncpg==0.32.0",
+  "alembic==1.20.1",
+  "argon2-cffi==25.1.0",
+  "email-validator>=2.2",
+  "pyjwt==2.15.1",
+  "cryptography>=45",
+  "httpx>=0.28,<1",
+  "docling-slim[format-pdf,format-office,format-web,feat-ocr-rapidocr-onnx,convert-core]==2.159.2",
+  "rapidocr==3.10.1",
+  "pywhispercpp==1.5.1",
+  "av>=14",
+]
+
+[dependency-groups]
+dev = ["pytest>=9,<10", "pytest-asyncio", "pytest-xdist", "ruff", "pyright", "pip-audit", "reportlab", "python-docx", "python-pptx", "openpyxl"]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 140
+[tool.ruff.lint]
+select = ["E", "F", "B", "S", "ASYNC", "I", "UP"]
+ignore = ["E501", "E701", "B008", "S101", "B905"]
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "ASYNC"]
+"migrations/*" = ["I", "UP", "F401"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+markers = ["models: uses the real speech or language models"]
