@@ -46,7 +46,7 @@ Driven by `scripts/device/journeys.py` like a person would, on an Android 16 emu
 | PowerPoint, Excel and HTML files | Tested on the hub, not through the app |
 | Consent for an AI service outside the hub | Enforced and tested with a stand-in. No real provider was called |
 | Screen reader | Labels are present. Nobody has walked through the app with TalkBack |
-| CI | The commands were run here, mostly on Windows. The workflow has never run on GitHub |
+| CI | Three hub tests need the speech and language models and are skipped on GitHub (speech, silence, extraction). Run them with `scripts/test-hub.sh` on a computer that has the models |
 | Signing with your own key | Set up in the build, never used |
 
 ## Partly done

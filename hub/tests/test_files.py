@@ -127,6 +127,7 @@ async def test_speech_is_transcribed(ana, no_ai):
     assert chunks[0]["source"] == "transcript" and chunks[-1]["t1"] > 5000
 
 
+@pytest.mark.models
 async def test_silence_is_not_turned_into_words(ana, no_ai):
     item, chunks = await run(ana, samples.silent_wav(), "silence.wav", "voice")
     assert chunks == [] and item["status"] == "ready" and "No readable text" in item["error"]
