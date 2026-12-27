@@ -20,7 +20,7 @@ The export is a plain zip on purpose, so other programs can read it. The app say
 - **Uploads are checked** by content, size, page count and declared hash. Each is parsed in a separate process with a time limit.
 - **Every query is limited to the signed-in user.** Tests try to read, write and link across accounts.
 - **Rate limits** cover sign-in, sign-up and AI use.
-- **Logs** contain ids, timings and error types. They never contain content, questions or email addresses.
+- **Logs** contain ids, timings and error types. They never contain content, questions or email addresses. Builds before the evening of 24 December 2026 broke this rule when a model on the phone was used: its library wrote questions and passages, as token numbers, to Android's system log. Only a computer connected with USB debugging, or a bug report someone shares, can read that log, and Android overwrites it. On iPhone the library is used as its makers compiled it and prints the same to the app's standard output, which iOS does not store.
 - **The app's own list of problems and timings** (*Settings, How it is running*) stays on the phone, in the encrypted database. Quoted text, numbers, addresses and paths are removed first. Only the person can share it.
 - **Deletion is real.** Deleting an item empties its records, search index and files on the phone and the hub. Deleting the account removes all rows and files at once.
 - **No stray copies.** Pickers, the camera and the recorder leave a copy in the app's cache. It is deleted once the file is saved, and a wipe empties the whole cache.

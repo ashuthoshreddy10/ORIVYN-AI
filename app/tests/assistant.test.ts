@@ -146,6 +146,13 @@ describe('citations point at the source that says it', () => {
     expect(reattribute('The invoice total is 701 dollars [1]. Work is delivered within thirty days after the deposit [2].', sources)).toBe('The invoice total is 701 dollars [1]. Work is delivered within thirty days after the deposit [2].');
     expect(reattribute('Bananas grow on tall purple trees [1].', sources)).toBe('Bananas grow on tall purple trees [1].');
   });
+  it('answers short questions with "how much" by words alone, on a phone without any model', async () => {
+    const repo = await newRepo();
+    await note(repo, 'Brightwell Studio', 'Invoice INV-2041. Design work, three days. Total due: 701.00 USD by 15 January.');
+    const a = await ask('How much is the invoice?', [], { repo, llm: null, embedder: null, now });
+    expect(a.state).toBe('data'); expect(a.content).toContain('701.00'); expect(a.citations).toHaveLength(1);
+    expect((await ask('How much was the plumber?', [], { repo, llm: null, embedder: null, now })).content).toBe(NOTHING);
+  });
   it('shows the closest passages when the small phone model gives up, but trusts a hub model', async () => {
     const repo = await newRepo();
     await note(repo, 'Boiler', 'The boiler is serviced every October by Heatwise.');

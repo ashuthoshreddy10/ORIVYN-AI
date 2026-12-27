@@ -86,7 +86,7 @@ Database changes run before the new version starts. Back up first.
 
 ## Android app
 
-`bash scripts/android.sh release` builds an APK for 64-bit ARM phones and x86 emulators. Without your own key it is signed with the public debug key. That is fine for your own phone and not suitable for a store. To sign it yourself, set these before building:
+`bash scripts/android.sh release` builds an APK for 64-bit ARM phones and x86 emulators. For phones with a 32-bit Android, name that kind too: `bash scripts/android.sh release armeabi-v7a,arm64-v8a`. Without your own key it is signed with the public debug key. That is fine for your own phone and not suitable for a store. To sign it yourself, set these before building:
 
 | Variable | Meaning |
 |---|---|
@@ -94,6 +94,30 @@ Database changes run before the new version starts. Back up first.
 | `ORIVYN_KEYSTORE_PASSWORD`, `ORIVYN_KEY_ALIAS`, `ORIVYN_KEY_PASSWORD` | Its credentials |
 
 Android only installs an update over an app signed with the same key. Make a backup in the app before switching keys.
+
+### Install it on your phone
+
+Needs Android 7 or newer. For AI on the phone itself, 4 GB of memory or more. Keep about 1.5 GB of storage free if you want all models.
+
+Some phones run a 32-bit Android although their processor is a 64-bit one, for example Samsung's Galaxy A13 and A13 5G. They refuse an APK without `armeabi-v7a`, with a message such as "app isn't compatible with your phone". What differs on them:
+
+| | 64-bit | 32-bit |
+|---|---|---|
+| Notes, files, reading PDFs and photos, tasks, reminders, money, backup | Yes | Yes |
+| Transcription on the phone | Yes | Yes |
+| Search without a hub | Words and meaning | Words |
+| Questions without a hub | Written answers | The matching passages |
+| Everything a hub does | Yes | Yes |
+
+The reason is llama.rn, the package that runs the search and language models. It has no 32-bit version.
+
+1. Copy the APK to the phone by cable, or put it in your own cloud storage and download it there.
+2. Open it in the phone's file app. Android asks once whether that app may install apps: allow it for this file, and turn it off again afterwards.
+3. Play Protect may say it does not know the developer. That is expected, because the app is signed with the public debug key.
+4. Go through the first screens and allow reminders. A hub is not needed.
+5. For transcription, search by meaning and written answers without a hub: **Settings > Models on this phone**. Use Wi-Fi, all of it is about 690 MB.
+
+An APK with only `arm64-v8a` does not start on an x86 emulator: React Native looks for its libraries under the emulator's own processor. Use the one with both for emulators.
 
 ## iPhone app
 

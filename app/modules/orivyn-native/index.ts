@@ -15,5 +15,7 @@ interface Native {
   toJpeg?(uri: string): Promise<string>;
   memory(): { totalMb: number; availableMb: number };
   canScheduleExactAlarms(): boolean;
+  /** Android only: false on phones that run a 32-bit system, such as the Galaxy A13, even when their processor could do more. */
+  is64Bit?(): boolean;
 }
 export default requireNativeModule<Native>('OrivynNative');

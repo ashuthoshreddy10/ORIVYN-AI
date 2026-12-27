@@ -55,6 +55,27 @@ const PATCHES = [
 `],
     ],
   },
+  {
+    /**
+     * llama.rn 0.13.0 writes every prompt to the phone's system log, as token numbers that anyone with the model file can turn
+     * back into text: the question, and the passages of saved documents. Only the count is logged now.
+     */
+    package: 'llama.rn', version: '0.13.0',
+    file: 'cpp/rn-completion.cpp',
+    changes: [
+      [`        // LOG tokens
+        std::stringstream ss;
+        ss << "\\n" << __func__ << ": prompt_tokens = ";
+        for (auto& token : text_tokens) {
+            ss << token << " ";
+        }
+        LOG_INFO("%s\\n", ss.str().c_str());
+`, `        // ORIVYN: how many, never which.
+        LOG_INFO("prompt tokens: %zu", num_prompt_tokens);
+`],
+      [`"failed to eval, n_eval: %d, n_past: %d, n_threads: %d, embd: %s",`, `"failed to eval, n_eval: %d, n_past: %d, n_threads: %d, embd: %.0s(not logged)", // ORIVYN`],
+    ],
+  },
 ];
 
 for (const p of PATCHES) {

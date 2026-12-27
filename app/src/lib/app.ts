@@ -12,7 +12,7 @@ import { Repo } from '@core/repo';
 import { SyncEngine } from '@core/sync';
 import native from '@native';
 import { deviceEmbedder, deviceLLM, deviceParser, deviceSpeech, releaseModels } from './device-ai';
-import { installedModels } from './models';
+import { installedModels, runsLlama } from './models';
 import { refreshNotifications } from './notify';
 import { clearCache, deviceFiles, loadSession, localFile, openDb, saveSession } from './storage';
 
@@ -91,7 +91,7 @@ export const refreshModels = () => { set({ models: installedModels() }); kick(0)
 export const capabilities = (): Capabilities => ({
   mode: state.settings.mode,
   hub: { connected: !!hub, online: state.online, llm: !!state.status?.llm.available, llmPlace: state.status?.llm.location ?? 'hub', allowExternal: !!state.status?.allow_external_ai },
-  device: { llm: state.models.includes('chat') && enoughMemory(1000), speech: state.models.some((m) => m.startsWith('speech')), ocr: true, tight: state.models.includes('chat') && !enoughMemory(1000) },
+  device: { llm: state.models.includes('chat') && enoughMemory(1000), speech: state.models.some((m) => m.startsWith('speech')), ocr: true, tight: state.models.includes('chat') && !enoughMemory(1000), noLlm: !runsLlama },
   freeMemoryMb: native.memory().availableMb,
 });
 const enoughMemory = (mb: number) => native.memory().availableMb >= mb;

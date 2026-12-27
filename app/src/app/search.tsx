@@ -8,6 +8,7 @@ import type { Expense, ItemKind, Subscription, Task } from '@core/schema';
 import { findEntities, groupByItem, queryTerms, search, type EntityHit, type ItemResult } from '@core/search';
 import { embedder, getRepo, timed, trouble, useApp } from '@/lib/app';
 import { useQuery } from '@/lib/hooks';
+import { runsLlama } from '@/lib/models';
 import { radius, space, useTheme } from '@/lib/theme';
 import { Chips, Empty, IconButton, Row, Screen, Section, T, typeface } from '@/ui/kit';
 import { cap, CATEGORY, DateField, ENTITY, KIND, KindIcon, TaskRow } from '@/ui/parts';
@@ -49,7 +50,7 @@ export default function Search() {
         {topics.length > 0 && <Chips wrap={false} value={topic} onChange={setTopic} options={[{ value: 'all', label: 'Any topic' }, ...topics.map((c) => ({ value: c, label: cap(c) }))]} />}
       </View>
       {time === 'pick' && <View><DateField past label="From" value={from} onChange={setFrom} /><DateField past label="Until" value={to} onChange={setTo} /></View>}
-      {!res && <T tone="faint" style={{ marginTop: space.xl }}>{meaning ? 'Searches words and meaning, so “rental agreement” also finds a lease.' : 'Searches the words in everything you saved. To search by meaning, connect a hub or install the small search model in Settings.'}</T>}
+      {!res && <T tone="faint" style={{ marginTop: space.xl }}>{meaning ? 'Searches words and meaning, so “rental agreement” also finds a lease.' : `Searches the words in everything you saved. To search by meaning, connect a hub${runsLlama ? ' or install the small search model in Settings' : ''}.`}</T>}
       {none && <Empty title="No matches" text={time !== 'any' || kind !== 'all' || topic !== 'all' ? 'Try without the filters.' : 'Nothing you saved mentions this. Try another word.'} />}
       {!!res?.people.length && <Section title="People and places">{res.people.map((e, i) => <Row key={e.id} testID="entity-hit" first={!i} title={e.name} detail={`${ENTITY[e.type]}, in ${e.n} ${e.n === 1 ? 'item' : 'items'}`} onPress={() => router.push(`/entity/${e.id}`)} />)}</Section>}
       {!!res?.items.length && <Section title="Saved items">{res.items.map((r, i) => (

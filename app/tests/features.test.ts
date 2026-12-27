@@ -106,6 +106,12 @@ describe('routing', () => {
     expect(route('chat', ext).to).toBe('wait');
     expect(route('chat', { ...ext, hub: { ...ext.hub, allowExternal: true } }).to).toBe('external');
   });
+  it('does not suggest a model to a phone that cannot run one', () => {
+    const old = { ...base, hub: { ...base.hub, connected: false, online: false }, device: { llm: false, speech: true, ocr: true, noLlm: true } };
+    for (const c of [old, { ...old, mode: 'device' as const }]) { expect(route('chat', c)).toMatchObject({ to: 'wait' }); expect(route('chat', c).why).toMatch(/cannot run/); expect(route('chat', c).why).not.toMatch(/install/i); expect(route('speech', c).to).toBe('device'); }
+    expect(route('chat', { ...old, hub: base.hub }).to).toBe('hub');
+    expect(route('chat', { ...old, hub: { ...base.hub, online: false } }).why).toBe('Waiting for your hub.');
+  });
   it('falls back to the phone offline', () => expect(route('chat', { ...base, hub: { ...base.hub, online: false } }).to).toBe('device'));
 });
 

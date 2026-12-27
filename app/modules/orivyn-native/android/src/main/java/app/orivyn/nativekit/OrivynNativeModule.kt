@@ -105,6 +105,8 @@ class OrivynNativeModule : Module() {
       mapOf("totalMb" to (info.totalMem shr 20).toInt(), "availableMb" to (info.availMem shr 20).toInt())
     }
 
+    Function("is64Bit") { android.os.Process.is64Bit() }
+
     Function("canScheduleExactAlarms") {
       Build.VERSION.SDK_INT < 31 || (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).canScheduleExactAlarms()
     }

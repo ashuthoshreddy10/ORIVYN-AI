@@ -1,5 +1,6 @@
 /** Optional models that let the phone work without a hub. Pinned to a revision and verified before first use. */
 import { File } from 'expo-file-system';
+import native from '@native';
 import { modelsDir } from './storage';
 
 export type ModelRole = 'embed' | 'speech' | 'chat';
@@ -19,9 +20,12 @@ export const MODELS: ModelInfo[] = [
 
 const fileOf = (m: ModelInfo) => new File(modelsDir(), `${m.id}-${m.sha256.slice(0, 8)}.model`);
 const partOf = (m: ModelInfo) => new File(modelsDir(), `${m.id}.part`);
-export const installedModels = (): string[] => MODELS.filter((m) => fileOf(m).exists).map((m) => m.id);
+/** llama.cpp, which runs the search and language models, has no 32-bit version. Transcription does. */
+export const runsLlama = native.is64Bit?.() ?? true;
+export const usableModels = MODELS.filter((m) => runsLlama || m.role === 'speech');
+export const installedModels = (): string[] => usableModels.filter((m) => fileOf(m).exists).map((m) => m.id);
 export const modelPath = (role: ModelRole): { model: ModelInfo; uri: string } | null => {
-  const m = [...MODELS].reverse().find((x) => x.role === role && fileOf(x).exists); // the better of two, when both are there
+  const m = [...usableModels].reverse().find((x) => x.role === role && fileOf(x).exists); // the better of two, when both are there
   return m ? { model: m, uri: fileOf(m).uri } : null;
 };
 

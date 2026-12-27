@@ -9,7 +9,7 @@ import { cleanTaskTitle, numbersSupported, rulesExtract, words } from './extract
 import { expenseTopic, findMoney, formatMoney, monthlyMinor, nextRenewal, toMinor, totals } from './money';
 import type { Repo } from './repo';
 import type { AnswerState, Citation, Conversation, Expense, Item, ItemKind, Message, SuggestionBody, Task, TaskPayload } from './schema';
-import { missingTerms, queryTerms, search, type Hit } from './search';
+import { missingTerms, queryTerms, search, searchTerms, type Hit } from './search';
 import { isOverdue } from './tasks';
 
 export interface Answer { content: string; citations: Citation[]; state: AnswerState; engine: string | null; suggestionIds?: string[] }
@@ -138,7 +138,7 @@ async function answerFromRecords(intent: Exclude<Intent, { type: 'search' | 'cre
 export interface Evidence { citation: Citation; text: string; date: string }
 /** Pick the passages worth reading. Returns nothing when nothing saved is close enough to the question. */
 export async function gather(repo: Repo, question: string, intent: Extract<Intent, { type: 'search' }>, embedder: EmbeddingProvider | null, budget: number, about: string | null = null): Promise<{ evidence: Evidence[]; weak: boolean }> {
-  const terms = queryTerms(question);
+  const terms = searchTerms(question, !embedder);
   const filters = about ? { kinds: ['chunk'] as const, itemId: about, nearest: 3 } : { kinds: ['chunk', 'item', 'task', 'expense', 'subscription'] as const, range: intent.range, itemKinds: intent.itemKinds, nearest: 3 };
   let hits = await search(repo, question, { ...filters, kinds: [...filters.kinds] }, embedder);
   if (!about && !hits.some(strong) && (intent.itemKinds || intent.range)) hits = await search(repo, question, { kinds: [...filters.kinds], nearest: 3 }, embedder); // the filter guess may have been wrong

@@ -2,6 +2,7 @@
 
 Before: emulator started with `-grpc 8554`, app installed, hub running on this computer (README, "Develop").
 Usage:  python scripts/device/journeys.py [setup document voice memory versions reminders talk one_item look formats find_by home_help spend access offline briefing privacy]
+        Not part of a run without names: `recordings` (ten in a row), `no_hub` (everything on the phone) and `crash`.
         EMULATOR_STUBS=<folder> is needed for the voice journey, see mic.py.
 """
 import re
@@ -59,7 +60,13 @@ def pick(name):
         time.sleep(1)
         tap([n for n in nodes() if n.text == "Downloads"][-1])  # the drawer lies over a page that may say Downloads too
         time.sleep(1)
-    tap(scroll_to(name))
+    x, y = scroll_to(name).mid
+    if int(sh("getprop ro.build.version.sdk")) > 30:
+        sh(f"input tap {x} {y}")
+    else:  # the taps of Android 11's own tool do not count as a finger, and its picker ignores those
+        for down in (1, 0):
+            adb("emu", "event", "mouse", str(x), str(y), "0", str(down))
+            time.sleep(0.1)
     wait("#item")
 
 
@@ -85,10 +92,21 @@ def ask(question, expect, limit=90):
     return seconds(lambda: wait(expect, limit))
 
 
+def allow_reminders():
+    tap("Allow reminders")
+    if int(sh("getprop ro.build.version.sdk")) >= 33:  # older versions do not ask
+        tap("Allow")
+
+
 def setup():
+    for _ in range(12):  # a computer short of memory: Android's own bar hangs after starting, and its message covers every screen
+        if not see("~System UI isn.t responding"):
+            break
+        tap("Wait")
+        time.sleep(10)
     launch(clear=True)
     wait("#onboarding", 90)
-    tap("Continue"); tap("Continue"); tap("Allow reminders"); tap("Allow"); tap("Continue")
+    tap("Continue"); tap("Continue"); allow_reminders(); tap("Continue")
     shot("onboarding")
     tap("Start using ORIVYN")
     wait("#home")
@@ -410,6 +428,7 @@ def access():
         open_link(path)
         time.sleep(1.2)
         hide_keyboard()
+        assert not see("#aerr_wait"), "a message from Android covers the app"
         for n in pressable():
             name = n["name"]
             if not name:
@@ -542,16 +561,106 @@ def privacy():
     sh("rm /sdcard/Download/backup.orivyn")
 
 
+def get_model(title, limit):
+    open_link("settings/models")
+    wait("#models")
+    for _ in range(8):  # the card of this model with its button in view
+        ns = nodes()
+        n = see(title, ns)
+        b = n and next((x for x in ns if x.text in ("Download", "Remove") and 0 < x.box[1] - n.box[1] < 450), None)
+        if b:
+            break
+        sh("input swipe 540 1700 540 1200 300")
+        time.sleep(0.6)
+    t = time.time()
+    tap(b)
+
+    def there():
+        ns = nodes()
+        n = see(title, ns)
+        return n and any(x.text == "Remove" and 0 < x.box[1] - n.box[1] < 450 for x in ns)
+    while not there() and time.time() - t < limit and not see("~was not installed"):
+        time.sleep(3)
+    check(f"downloaded and verified: {title}", bool(there()), f"{time.time() - t:.0f} s")
+
+
+def no_hub():
+    """The way most people start: no hub, everything on the phone. Needs an emulator with 4 GB of memory and downloads about 630 MB.
+    On a 32-bit image, such as android-30 google_apis x86, it checks what an older phone gets instead."""
+    import mic
+    launch(clear=True)
+    wait("#onboarding", 90)
+    adb("logcat", "-G", "16M")
+    tap("Continue"); tap("Continue"); allow_reminders(); tap("Continue"); tap("Start using ORIVYN")
+    check("the app starts without a hub", bool(wait("#home", 30)))
+    push(".local/samples/invoice.pdf")
+    pick("invoice.pdf")
+    _, s = seconds(lambda: wait("~Brightwell Studio", 120))
+    check("a PDF is read without any model", True, f"{s} s")
+    old = "arm64-v8a" not in sh("getprop ro.product.cpu.abilist")  # a 32-bit system: only transcription can run on it
+    if old:
+        open_link("settings/models")
+        wait("#models")
+        said = " ".join(n.text for n in nodes() if n.text)
+        shot("no-hub-32-bit-models")
+        check("a 32-bit phone is offered only what it can run", "32-bit version of Android" in said and "Transcription, fast" in said and "Search by meaning" not in said and "Answers and summaries" not in said)
+    else:
+        get_model("Search by meaning", 240)
+    get_model("Transcription, fast", 240)
+    tab("Capture")
+    tap("Record. Speak, get a transcript")
+    tap("Start recording")
+    for _ in range(15):
+        if microphone(seconds=1):
+            break
+        if n := see("~While using the app"):
+            tap(n)
+    mic.play(str(ROOT / ".local/meeting.wav"))
+    sh("input tap 776 2195")  # Pause
+    wait("Continue", 10)
+    tap("Stop and save")
+    wait("#item")
+    _, s = seconds(lambda: wait("~garden project", 900 if old else 300))  # the emulator translates 32-bit ARM code slowly
+    check("a recording becomes a transcript", True, f"{s} s")
+    if not old:
+        get_model("Answers and summaries", 900)
+    end = ["~Words and numbers match", "~ould not be fully checked", "~Taken directly from", "~Too little memory"]
+    _, s = ask("How much is the invoice?", end, 420)
+    said = " ".join(n.text for n in nodes() if n.text)
+    shot("no-hub-answer")
+    # A passage that holds the amount is not an answer.
+    if old:
+        check("without a language model, a question shows the passage", "INV-2041" in said and "Taken directly from" in said, f"{s} s")
+        tap("~^ ?1 ?$")  # the quote stops before the total; its source has it
+        check("the source of the passage opens with the total", bool(wait("~701\\.00", 20)))
+    else:
+        check("the model on the phone writes the answer", "701" in said and "Taken directly from" not in said and "Too little" not in said, f"{s} s")
+    quiet_log(adb("logcat", "-d"))
+    launch()
+    wait("#home", 60)
+    tab("Memory")
+    check("everything is there after a restart", bool(wait("~[Ii]nvoice", 20)))
+
+
+def quiet_log(log):
+    """No private text in the phone's own log, neither as text nor as the model's token numbers."""
+    own = [x for x in log.splitlines() if re.search(r"RNLlama|RNWhisper|ReactNative|orivyn", x, re.I)]
+    bad = [x for x in own if re.search(r"Brightwell|garden project|How much is|INV-2041|(\d{2,6} ){12}", x)]
+    check("the phone's log holds no private text", len(own) > 20 and not bad, bad[0][:200] if bad else f"{len(own)} lines")
+
+
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     steps = {f.__name__: f for f in (setup, document, voice, memory, versions, reminders, talk, one_item, look, formats, find_by, home_help, spend, access, offline, briefing, privacy)}
-    extra = {"crash": crash, "recordings": recordings}
+    extra = {"crash": crash, "recordings": recordings, "no_hub": no_hub}
     for name in sys.argv[1:] or steps:
         print(f"-- {name}", flush=True)
         try:
             (steps | extra)[name]()
         except AssertionError as e:
             check(name, False, str(e)[:1500])
+            if name == "setup":  # nothing after it can mean anything
+                break
         if name != "crash" and (e := errors()):
             check(f"{name}: no errors in the app log", False, e[0])
     print(f"{sum(results)} of {len(results)} checks passed")

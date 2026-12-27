@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { View } from 'react-native';
 import { getHub, refreshModels, useApp } from '@/lib/app';
 import { releaseModels } from '@/lib/device-ai';
-import { downloadModel, MODELS, removeModel, type ModelInfo } from '@/lib/models';
+import { downloadModel, removeModel, runsLlama, usableModels, type ModelInfo } from '@/lib/models';
 import { space, useTheme } from '@/lib/theme';
 import { Button, confirm, Notice, problem, Screen, T } from '@/ui/kit';
 import native from '@native';
@@ -13,7 +13,8 @@ export default function Models() {
     <Screen testID="models" title="Models on this phone">
       <T tone="soft">These let ORIVYN work without a hub. Reading printed text in photos and PDFs already works without any of them. Models are downloaded from Hugging Face; none of your data is sent.</T>
       {!!getHub() && <Notice>Your hub already does all of this when it is reachable. Install a model only for the time you are away from it.</Notice>}
-      {MODELS.map((m) => <Model key={m.id} m={m} installed={installed.includes(m.id)} totalMb={totalMb} />)}
+      {!runsLlama && <Notice>This phone runs a 32-bit version of Android, which the models for answers and for search by meaning do not support. Transcription works here. For the other two, connect a hub; without one, search looks for words, and questions are answered with the matching passages.</Notice>}
+      {usableModels.map((m) => <Model key={m.id} m={m} installed={installed.includes(m.id)} totalMb={totalMb} />)}
       <T as="small" tone="faint" style={{ marginTop: space.xl }}>{`This phone has ${(totalMb / 1024).toFixed(1)} GB of memory, ${(availableMb / 1024).toFixed(1)} GB free right now.`}</T>
     </Screen>
   );

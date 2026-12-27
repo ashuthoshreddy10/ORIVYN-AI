@@ -1,6 +1,6 @@
 # Project status
 
-Version 0.1.0, 24 December 2026. **Working on an Android emulator. Never run on a real phone.**
+Version 0.1.0, 27 December 2026. **Tested on Android emulators. In first use on one real phone, a Galaxy A13 5G, together with a hub.**
 
 ## In short
 
@@ -23,13 +23,19 @@ Driven by `scripts/device/journeys.py` like a person would, on an Android 16 emu
 | 6. Privacy | 8 | Export, encrypted backup, hub account deleted, phone emptied, backup restored |
 | Features added on 24 December | 29 | Document versions, reminders, tasks and expenses from conversation, earlier questions, questions about one item, search filters, Home, Office files and web pages, speed list, names and sizes of controls |
 
-**68 of 68 checks passed in one uninterrupted run** on 24 December 2026, on the final build. Earlier runs that day had failed: mostly mistakes in the test script, twice the emulator's microphone, and three times real faults, now fixed: recording (below), and controls that were too small or had no name. The run needs a quiet computer, because the emulator's microphone drops sound under load.
+**68 of 68 checks passed in one uninterrupted run** on 24 December 2026, on the final build. Earlier runs that day had failed: mostly mistakes in the test script, twice the emulator's microphone, and three times real faults, now fixed: recording (below), and controls that were too small or had no name. It passed again, 68 of 68, on the build for the first phone test the same evening. One run before that did not count: the emulator was short of memory and a message from Android covered the app.
+
+**The phone-only APK without a hub: 9 of 9** (`journeys.py no_hub`, 24 December). That is the ARM file itself, run through the emulator's ARM translation with 4 GB of memory: a PDF read, three models downloaded, a recording transcribed, a question answered, no private text in the phone's log, everything there after a restart. React Native does not find ARM libraries on an x86 emulator, so they were unpacked for it by hand. A phone does not need that.
+
+**32-bit phones** (25 December). The first try on a real phone, a Galaxy A13 5G, failed: its Android is 32-bit and the APK was not. The same error came up on a 32-bit Android 11 emulator, and the new APK installs there. On that emulator, without a hub: a PDF read, a recording transcribed, a question answered with the right passage, a restart, no private text in the log. The faster speech engine that a phone uses cannot run on that emulator; compiled from the same source, it transcribed the test recording without a mistake under another ARM emulator (QEMU). Expenses, reminders and all 21 screens were also gone through; the size check there counts selectable text as buttons, which Android 11 reports as such. The 68 checks with a hub were not repeated for 32-bit, nor on the build of 25 December.
+
+The runs need a quiet computer, because the emulator's microphone drops sound under load.
 
 ## Completed and tested
 
 | Area | How it was tested |
 |---|---|
-| Records, sync, search, dates, money, task and reminder rules, and the features added on 24 December | 173 unit tests. One needs a running hub and is skipped without it |
+| Records, sync, search, dates, money, task and reminder rules, and the features added on 24 December | 175 unit tests. One needs a running hub and is skipped without it |
 | Hub: accounts, separation of users, sync, files, limits, deletion | 44 tests against a real PostgreSQL |
 | App core and hub together, with real models | 6 live tests, against the hub from source and in Docker |
 | The six journeys above | Emulator, release build |
@@ -59,11 +65,13 @@ Driven by `scripts/device/journeys.py` like a person would, on an Android 16 emu
 
 **Fixed on the way:** in 0.1.0 as first published, starting a second recording could fail. The first repair only made it rarer. The cause is a timing mistake in the expo-audio package, also in its newest version, and is now corrected in place ([decision 14](docs/ARCHITECTURE_DECISIONS.md)). The previous build failed within the first few recordings of a repeated test; this one started every time.
 
+**Fixed on the evening of 24 December:** the library for AI on the phone wrote questions and passages to Android's system log, as token numbers. It now logs only how many. See [Security](docs/SECURITY.md).
+
 ## Works, but not fully tested
 
 | Area | What is missing |
 |---|---|
-| AI entirely on the phone (transcription, search by meaning, answers) | Worked once on the emulator with 4 GB of memory: about 60 s each for a short recording and an answer. Speed on a phone is unknown. The small model often misses answers, and the app then shows passages |
+| AI entirely on the phone (transcription, search by meaning, answers) | Works on the emulator with 4 GB of memory, also in the ARM file. Speed on a phone is unknown. The small model often misses answers, and the app then shows passages: of two easy questions about one invoice it answered one. With 2.5 GB the language model did not start, and the app said so |
 | Consent for an AI service outside the hub | Enforced and tested with a stand-in. No real provider was called |
 | Screen reader | Names and sizes of controls are checked automatically. Nobody has walked through the app with TalkBack |
 | CI | Three hub tests need the speech and language models and are skipped on GitHub (speech, silence, extraction). Run them with `scripts/test-hub.sh` on a computer that has the models |
@@ -71,7 +79,7 @@ Driven by `scripts/device/journeys.py` like a person would, on an Android 16 emu
 
 ## Partly done
 
-- **iPhone.** The native part (text recognition, PDF pages, scanning, photo and audio conversion) is written, and the app is set up for iOS. On 24 December 2026 it was built on GitHub's Macs: the conversions passed their tests, and in a simulator the app started, showed its first screen, encrypted its database and kept its data out of iCloud backups. **It has never run on a real iPhone.** Beyond the first screen nothing was tried on iOS: not the six journeys, a hub connection, the scanner, recording or reminders. The features added on 24 December have not been built for iOS yet.
+- **iPhone.** The native part (text recognition, PDF pages, scanning, photo and audio conversion) is written, and the app is set up for iOS. On 24 December 2026 it was built on GitHub's Macs: the conversions passed their tests, and in a simulator the app started, showed its first screen, encrypted its database and kept its data out of iCloud backups. **It has never run on a real iPhone.** Beyond the first screen nothing was tried on iOS: not the six journeys, a hub connection, the scanner, recording or reminders. The features added on 24 December are in the [build of commit 73328ef](https://github.com/ashuthoshreddy10/ORIVYN-AI/actions/runs/51570862344) (25 MB, unsigned), but none of them was tried on iOS, including playing a recording while the iPhone is switched to silent.
 - **Languages.** Search by meaning, date rules and task rules are for English.
 - **Reminders without permission for exact alarms** can come up to an hour late. The app says so.
 
@@ -79,7 +87,7 @@ Driven by `scripts/device/journeys.py` like a person would, on an Android 16 emu
 
 | Needs | For |
 |---|---|
-| A real Android phone | Speed, battery, memory, reminders under each maker's power saving |
+| More time on real Android phones | Speed, battery, memory, reminders under each maker's power saving |
 | An iPhone and an Apple ID to sign the app | Trying the iPhone app. See [Deployment](docs/DEPLOYMENT.md#iphone-app) |
 | Your own signing key and a store account | Publishing |
 | Real receipts, letters and voices, with their owners' consent | An evaluation that means more |
@@ -89,11 +97,13 @@ Driven by `scripts/device/journeys.py` like a person would, on an Android 16 emu
 
 - An answer can still be wrong. In the final version none of 92 was wrong and marked as checked, but most of those questions were known during the work, so expect worse with your own material. The price of care: more quoted passages instead of answers, and about 2 s more per question.
 - A planted instruction in a document can still become a *suggestion*. It has no effect unless someone accepts it.
+- On a phone with a 32-bit Android there is no search by meaning and no written answer without a hub. The app says so and shows the matching passages.
+- On Android 11 and older with the three-button bar, its buttons are hard to see in the light theme.
 - Whoever runs the hub can read its database.
 - Original files on the phone rely on Android's own encryption.
-- The APK is 289 MB, because it holds the AI engines for two kinds of processor. `bash scripts/android.sh release arm64-v8a` builds one for phones only; that smaller APK has not been built or tested yet.
+- The APK for phones is 200 MB, most of it AI engines for different processors. The one for 32-bit phones is 64 MB. The one for all of these and emulators is 324 MB.
 - Seven moderate and two high advisories in npm packages, and one in Pillow, had no fix. [Security](docs/SECURITY.md) explains why they do not apply here.
 
 ## Next
 
-See "Next" in the [implementation plan](docs/IMPLEMENTATION_PLAN.md). First: use it on a real phone.
+See "Next" in the [implementation plan](docs/IMPLEMENTATION_PLAN.md). First: more use on real phones.

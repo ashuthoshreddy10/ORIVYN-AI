@@ -16,10 +16,15 @@ const RRF = 60, NEUTRAL = 0.5;
 
 const QUESTION = new Set('what when where who whom which why how did does do is are was were can could should would find show list tell give about any all there get got have had say said mention mentioned save saved'.split(' '));
 export const queryTerms = (q: string): string[] => [...new Set(words(q).filter((w) => !QUESTION.has(w)))].slice(0, 16);
+/**
+ * The words to look for. With words alone, a short question must match in full, and no invoice contains the "much" of "How much is the invoice?".
+ * The order and limits used together with a search model were measured with such words counted (docs/AI_EVALUATION.md), so there they stay.
+ */
+export const searchTerms = (q: string, wordsOnly: boolean): string[] => queryTerms(wordsOnly ? q.replace(/\bhow\s+(?:much|many|long|often|far)\b/gi, ' ') : q);
 const quote = (t: string) => `"${t.replace(/"/g, '""')}"`;
 
 export async function search(repo: Repo, query: string, f: Filters = {}, embedder?: EmbeddingProvider | null, limit = 40): Promise<Hit[]> {
-  const terms = queryTerms(query), kinds = f.kinds ?? ['item', 'chunk', 'task', 'expense', 'subscription'];
+  const terms = searchTerms(query, !embedder), kinds = f.kinds ?? ['item', 'chunk', 'task', 'expense', 'subscription'];
   const allowed = await itemFilter(repo, f), own = await rowFilter(repo, f);
   const ok = (h: { ref: string; kind: string; item_id: string | null }) => {
     if (!kinds.includes(h.kind as SearchKind)) return false;

@@ -64,3 +64,5 @@ The usual way to merge the two lists, by rank, put passages first that shared on
 ## 14. A package is corrected in place when no release has the fix
 
 expo-audio asks Android for its recording service and only then notes that it is waiting for the answer. When Android was quicker, the recording failed after five seconds. The newest version, 59.0.4, still does this. `app/patches/apply.mjs` changes those lines after every install and stops if the package version is no longer the one it was written for. *Cost:* the package is compiled from source, and every update of expo-audio needs a look at this file. *Rejected:* trying again after the failure, which would lose the first five seconds of what someone says.
+
+The same file corrects llama.rn 0.13.0, which wrote every prompt to Android's system log as token numbers, and in one error message as plain text. That is the question and the passages from saved documents. Now it logs only the count. The `no_hub` step of `scripts/device/journeys.py` reads the log and fails if any of it returns.
