@@ -26,9 +26,9 @@ async function phone(email: string, path: 'register' | 'login') {
   const hub = new Hub(session, fetcher, () => undefined), engine = new SyncEngine(repo, hub, files);
   await repo.connect();
   const sync = async () => { const r = await engine.run(); await reviewPending(repo); return r; };
-  const deps = { repo, llm: new HubLLM(hub, 'hub', 'hub'), embedder: new HubEmbedder(hub, 'hub', 'bge-small-en-v1.5') };
+  const deps = { repo, llm: new HubLLM(hub, 'hub', 'hub'), embedder: new HubEmbedder(hub, 'hub', 'embeddinggemma-2') };
   const settle = async () => {
-    for (const end = Date.now() + 110_000; Date.now() < end;) { await sync(); if (!(await repo.count('item', "status IN ('queued','processing') OR engine = 'pending'")) && !(await repo.pending())) return; await new Promise((r) => setTimeout(r, 700)); }
+    for (const end = Date.now() + 240_000; Date.now() < end;) { await sync(); if (!(await repo.count('item', "status IN ('queued','processing') OR engine = 'pending'")) && !(await repo.pending())) return; await new Promise((r) => setTimeout(r, 700)); }
     throw new Error('processing did not finish');
   };
   return { repo, files, hub, engine, sync, settle, deps, net };

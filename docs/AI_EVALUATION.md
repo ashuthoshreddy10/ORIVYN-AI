@@ -116,6 +116,51 @@ Whisper base on the hub.
 
 Many of the errors on the computer voice are numbers written as digits ("12" for "twelve"). Real mistakes occur too, such as "lens" for "lands". One famous sentence and one computer voice say little about accents or conversation.
 
+### Telugu and Hindi
+
+Six sentences each from the public FLEURS test set (read aloud, good microphones). Few, so take the numbers as a direction.
+
+| Model | Telugu, wrong words | Hindi, wrong words |
+|---|---|---|
+| Whisper base, used before | Unusable: writes Telugu in Urdu letters | Unusable: writes Hindi in English letters |
+| Whisper small | Not finished within the time limit | 121 % |
+| steja, Telugu | 100 %, gets stuck | |
+| **vasista22, as the hub uses it** | **18 %** | **14 %** |
+
+One of the six Telugu sentences was taken for another language. A minute of speech takes about a minute on this computer.
+
+## Telugu and Hindi: search and answers
+
+27 December 2026. 20 invented notes, 26 questions (6 of them in English about a Telugu or Hindi note) and 8 questions that nothing answers, written before any model was tried.
+
+| Search model | Right note first, same language | asked in English | English questions, 92 |
+|---|---|---|---|
+| bge-small-en, used before | 3 of 20 | 1 of 6 | 87 |
+| multilingual-e5-small | 19 | 6 | 87 |
+| **EmbeddingGemma 2** | **19** | **5** | **91** |
+
+| Language model | Correct | of these only quoted | Said rightly that nothing is saved | Median |
+|---|---|---|---|---|
+| Qwen3.5 2B, first run | 22 of 26 | 15 | 6 of 8 | 10.6 s |
+| Gemma 4 E2B, first run | 25 of 26 | 4 | 7 of 8 | 7.5 s |
+| **Gemma 4 E2B, after two repairs** | **26 of 26** | **0** | **7 of 8** | 6.1 s |
+
+The repairs: "what did the vehicle repair cost?" was taken for a question about all expenses, and answers in English about Telugu notes were refused because their words were compared letter by letter. The last row is therefore no longer an unseen result.
+
+## The stronger model on the English sets
+
+| Set | Qwen3.5 2B | Gemma 4 E2B |
+|---|---|---|
+| "answers", 24 questions | 24 | 24, all written by the model |
+| "last", 16 questions | 16, 4 of them quoted | 16, all written by the model |
+| Questions in several parts, 11, first run | 10, 4 of them quoted | 11, 2 of them quoted |
+| Said rightly that nothing is saved ("last", 12) | 11 | 10 |
+| Tasks found in unseen documents, 5 | 5 | 4 |
+
+The price is time: finding tasks and a summary takes about 20 to 40 seconds for a short item, against 10 to 20 before, in the background.
+
+**One answer was wrong and marked as checked:** "When is Birgit moving?" got the date of another person's move, with Birgit's name put in. A name from the question that the cited source does not contain now rules that out (`swappedName`), and there is a test for it.
+
 ## Speed and cost
 
 | | Hub, 2B, "held" set |
@@ -133,7 +178,7 @@ With a hub running (see the README):
 
 ```bash
 cd app
-npm run eval -- retrieval hub-2b
+npm run eval -- retrieval hub-gemma4
 npm run eval -- answers hub-2b          # also: fresh, held-answers, new-answers, last-answers, extraction, held-extraction
 cd ../hub
 python tests/evaluate.py ocr

@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { ArrowUp, History, Square, SquarePen } from 'lucide-react-native';
+import { ArrowUp, History, Square, SquarePen, Volume2 } from 'lucide-react-native';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, type ScrollViewInstance, Text, TextInput, View } from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
@@ -7,13 +7,15 @@ import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { converse, startConversation } from '@core/assistant';
 import type { Citation, Message } from '@core/schema';
-import { chatModel, embedder, getRepo, routeFor, timed, trouble, useApp } from '@/lib/app';
+import { chatModel, embedder, getRepo, getState, routeFor, timed, trouble, useApp } from '@/lib/app';
+import { readEvents } from '@/lib/calendar';
 import { useQuery } from '@/lib/hooks';
+import { useSpeech } from '@/lib/speak';
 import { radius, space, useTheme } from '@/lib/theme';
-import { Button, IconButton, Mark, Screen, T, typeface, type Origin } from './kit';
+import { Button, IconButton, Mark, problem, Screen, T, typeface, type Origin } from './kit';
 import { clock, ItemRow, SuggestionCard } from './parts';
 
-const IDEAS = ['What do I need to do this week?', 'What did I discuss in my last meeting?', 'How much did I spend this month?', 'Which subscriptions do I have?'];
+const IDEAS = ['What do I need to do this week?', 'What am I waiting for?', 'What did I discuss in my last meeting?', 'How much did I spend this month?', 'Which subscriptions do I have?'];
 const ABOUT = ['What is this about?', 'What are the important dates?', 'How much money is mentioned?', 'What do I have to do?'];
 const TAB_BAR = 56;
 
@@ -36,7 +38,7 @@ export function Conversation({ id: given, back = false, about = null }: { id: st
     // The conversation gets its id first, so the question is on screen even if the answer never comes.
     const conversation = id ?? (await startConversation(repo, question, about));
     if (!id) setId(conversation);
-    try { await timed('Answer', () => converse(question, conversation, { repo, llm: chatModel(), embedder: embedder(), signal: ctl.signal, onToken: (x) => setPartial((p) => p + x) })); } catch (e) {
+    try { await timed('Answer', () => converse(question, conversation, { repo, llm: chatModel(), embedder: embedder(), events: getState().settings.calendar ? readEvents : undefined, signal: ctl.signal, onToken: (x) => setPartial((p) => p + x) })); } catch (e) {
       if (!ctl.signal.aborted) trouble('answer', e);
       if (!ctl.signal.aborted) await repo.put('message', null, { conversation_id: conversation, role: 'assistant', content: 'Something went wrong while answering. Your question is saved, so you can ask again.', state: 'error' });
     } finally { stop.current = null; setAsked(null); setPartial(''); }
@@ -80,6 +82,7 @@ const STATE: Partial<Record<NonNullable<Message['state']>, { origin: Origin; tex
   unverified: { origin: 'unverified', text: 'Could not be fully checked. Compare it with the sources' },
 };
 function Bubble({ m }: { m: Message }) {
+  const speech = useSpeech((e) => problem(e, 'This could not be read aloud'));
   const suggested = (m.citations ?? []).filter((c) => c.kind === 'suggestion');
   if (m.role === 'user') return <Question text={m.content} />;
   const state = m.state ? STATE[m.state] : undefined, sources = (m.citations ?? []).filter((c) => c.kind !== 'suggestion');
@@ -89,6 +92,7 @@ function Bubble({ m }: { m: Message }) {
       {suggested.map((c) => <Pending key={c.id} id={c.id} />)}
       {state && <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}><Mark origin={state.origin} size={10} /><T as="label" tone={state.origin === 'unverified' ? 'due' : 'faint'} style={{ flex: 1 }}>{state.text}{m.engine ? `. ${m.engine}` : ''}</T></View>}
       {sources.length > 0 && m.state !== 'data' && <Sources sources={sources} />}
+      {m.state !== 'error' && <Button title={speech.speaking ? 'Stop reading' : 'Read aloud'} icon={speech.speaking ? Square : Volume2} kind="plain" onPress={() => speech.toggle(m.content)} style={{ alignSelf: 'flex-start', minHeight: 44, paddingHorizontal: 0 }} />}
     </View>
   );
 }
@@ -100,7 +104,7 @@ function Pending({ id }: { id: string }) {
 
 const target = (c: Citation) => (c.kind === 'chunk' || c.kind === 'item' ? `/item/${c.item_id}?chunk=${c.id}` : c.kind === 'task' ? `/task/${c.id}` : c.kind === 'expense' ? `/expense/${c.id}` : c.kind === 'conversation' ? `/chat/${c.id}` : `/subscription/${c.id}`);
 /** Text with tappable [n] markers and simple lists. */
-function Rich({ text, citations }: { text: string; citations: Citation[] }) {
+export function Rich({ text, citations }: { text: string; citations: Citation[] }) {
   const t = useTheme(), router = useRouter();
   return (
     <View style={{ gap: 6 }}>

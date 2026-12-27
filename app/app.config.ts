@@ -23,7 +23,7 @@ const config: ExpoConfig = {
     softwareKeyboardLayoutMode: 'resize',
     permissions: ['RECORD_AUDIO', 'CAMERA', 'POST_NOTIFICATIONS', 'SCHEDULE_EXACT_ALARM', 'USE_BIOMETRIC'],
     blockedPermissions: ['android.permission.READ_EXTERNAL_STORAGE', 'android.permission.WRITE_EXTERNAL_STORAGE', 'android.permission.READ_MEDIA_IMAGES', 'android.permission.READ_MEDIA_VIDEO', 'android.permission.READ_MEDIA_AUDIO',
-      'android.permission.SYSTEM_ALERT_WINDOW', 'android.permission.READ_CALENDAR', 'android.permission.WRITE_CALENDAR'],
+      'android.permission.SYSTEM_ALERT_WINDOW', 'android.permission.WRITE_CALENDAR'],
   },
   ios: {
     bundleIdentifier: 'app.orivyn',
@@ -31,7 +31,8 @@ const config: ExpoConfig = {
     buildNumber: '1',
     infoPlist: {
       NSLocalNetworkUsageDescription: 'ORIVYN connects to the hub you run on your own network.',
-      NSCalendarsUsageDescription: 'Used when you add a task to your calendar.',
+      NSCalendarsUsageDescription: 'Used when you add a task to your calendar, and to show your events in Today when you turn that on.',
+      NSCalendarsFullAccessUsageDescription: 'Used to show your events in Today when you turn that on. They are read on this phone and not stored.',
       NSCalendarsWriteOnlyAccessUsageDescription: 'Used when you add a task to your calendar.',
       NSAppTransportSecurity: { NSAllowsArbitraryLoads: false, NSAllowsLocalNetworking: true, NSExceptionDomains: OWN_NETWORK },
       LSSupportsOpeningDocumentsInPlace: false, // iOS hands over a copy, never the original

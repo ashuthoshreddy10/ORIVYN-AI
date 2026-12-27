@@ -41,7 +41,7 @@ export async function versionsOf(repo: Repo, id: string): Promise<Version[]> {
   const mine = lines(await itemText(repo, id));
   if (mine.length < 3) return [];
   const step = Math.max(1, Math.floor(mine.length / 12)), phrases = mine.filter((_, i) => i % step === 0).slice(0, 12)
-    .map((s) => (s.match(/[\p{L}\p{N}]+/gu) ?? []).slice(0, 6)).filter((w) => w.length >= 4).map((w) => `"${w.join(' ')}"`);
+    .map((s) => (s.match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).slice(0, 6)).filter((w) => w.length >= 4).map((w) => `"${w.join(' ')}"`);
   if (!phrases.length) return [];
   const near = await repo.db.all<{ item_id: string }>(`SELECT r.item_id, count(*) n FROM search JOIN search_ref r ON r.n = search.rowid JOIN item i ON i.id = r.item_id AND i.kind IN ('document', 'photo') AND i.deleted = 0
     WHERE search MATCH ? AND r.kind = 'chunk' AND r.item_id <> ? GROUP BY r.item_id ORDER BY n DESC LIMIT 8`, [phrases.join(' OR '), id]);

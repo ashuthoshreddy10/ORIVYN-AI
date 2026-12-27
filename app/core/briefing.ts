@@ -1,4 +1,5 @@
 import { addDays, isoDate, sayDate } from './dates';
+import { eventsOn, type CalendarEvent } from './events';
 import { formatMoney, nextRenewal } from './money';
 import type { Repo } from './repo';
 import type { Item, Subscription, Suggestion, Task } from './schema';
@@ -8,7 +9,7 @@ import { isOverdue, planReminders, urgentFirst, type Reminder } from './tasks';
 export interface Briefing {
   greeting: string; line: string;
   today: Task[]; overdue: Task[]; upcoming: Task[]; renewals: { sub: Subscription; date: string }[]; review: Suggestion[]; recent: Item[]; opened: Item[]; failed: Item[];
-  /** The next reminder within a day. */ reminder: Reminder | null; /** Open, without a date, and either important or old. */ waiting: Task[]; /** Saved items that belong to what is coming up. */ helpful: { item: Item; task: Task }[];
+  /** The next reminder within a day. */ reminder: Reminder | null; /** Open, without a date, and either important or old. */ waiting: Task[]; /** In the phone's calendar today and not over yet. */ events: CalendarEvent[]; /** Saved items that belong to what is coming up. */ helpful: { item: Item; task: Task }[];
 }
 
 /** For each task that is coming up, the saved item that fits it: where it came from, what mentions the same person or place, or what uses its words. */
@@ -29,7 +30,7 @@ export async function helpfulFor(repo: Repo, tasks: Task[], limit = 3): Promise<
 }
 
 /** Counted from the user's records by code, so it cannot mention something that is not there. */
-export async function briefing(repo: Repo, now: Date, name = ''): Promise<Briefing> {
+export async function briefing(repo: Repo, now: Date, name = '', calendar: CalendarEvent[] = []): Promise<Briefing> {
   const today = isoDate(now), h = now.getHours();
   const open = await repo.list('task', 'done_at IS NULL AND due_date IS NOT NULL AND due_date <= ?', [addDays(today, 7)], 'ORDER BY due_date, due_time IS NULL, due_time, priority DESC');
   const overdue = open.filter((t) => t.due_date! < today), dueToday = open.filter((t) => t.due_date === today), upcoming = open.filter((t) => t.due_date! > today);
@@ -43,7 +44,9 @@ export async function briefing(repo: Repo, now: Date, name = ''): Promise<Briefi
   const waiting = await repo.list('task', 'done_at IS NULL AND due_date IS NULL AND (priority > 0 OR created_at < ?)', [now.getTime() - 14 * 86_400_000], 'ORDER BY priority DESC, created_at LIMIT 3');
   const helpful = await helpfulFor(repo, [...dueToday, ...overdue, ...upcoming]);
 
+  const events = eventsOn(calendar, today).filter((e) => e.allDay || e.end > now.getTime() || e.start >= now.getTime());
   const parts: string[] = [], n = (c: number, w: string) => `${c === 1 ? 'one' : c} ${w}${c === 1 ? '' : 's'}`;
+  if (events.length) parts.push(`${n(events.length, 'event')} in your calendar`);
   if (dueToday.length) parts.push(`${n(dueToday.length, 'task')} due today`);
   if (overdue.length) parts.push(`${n(overdue.length, 'task')} overdue`);
   if (review.length) parts.push(`${n(review.length, 'suggestion')} to review`);
@@ -52,6 +55,6 @@ export async function briefing(repo: Repo, now: Date, name = ''): Promise<Briefi
   if (!dueToday.length && next) line += ` Next up: ${next.title}, ${sayDate(next.due_date!, today)}.`;
   if (renewals[0]) line += ` ${renewals[0].sub.name} renews ${sayDate(renewals[0].date, today)} for ${formatMoney(renewals[0].sub.amount_minor, renewals[0].sub.currency)}.`;
   const hello = h < 5 ? 'Good evening' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
-  return { greeting: name ? `${hello}, ${name}` : hello, line, today: dueToday, overdue, upcoming, renewals, review, recent, opened, failed, reminder, waiting, helpful };
+  return { greeting: name ? `${hello}, ${name}` : hello, line, today: dueToday, overdue, upcoming, renewals, review, recent, opened, failed, reminder, waiting, helpful, events };
 }
 export { isOverdue };

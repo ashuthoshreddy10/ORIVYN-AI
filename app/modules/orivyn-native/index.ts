@@ -15,6 +15,21 @@ interface Native {
   toJpeg?(uri: string): Promise<string>;
   memory(): { totalMb: number; availableMb: number };
   canScheduleExactAlarms(): boolean;
+  /** Android only: what was tapped on the widget or the quick settings tile ("record", "note", "home", "task/…"). Handed over once, and only for two minutes. */
+  takeQuickAction?(): string | null;
+  /** Android only: what the home screen widget shows. Kept only while a widget is placed. */
+  setWidget?(json: string | null): boolean;
+  hasWidget?(): boolean;
+  offerWidget?(): boolean;
+  offerRecordTile?(): Promise<boolean>;
+  /** Reads aloud with a voice installed on the phone, never one that needs a server. Resolves true at the end, false when stopped. */
+  speak(text: string, language: string): Promise<boolean>;
+  stopSpeaking(): void;
+  /** Reads events between two times. Android: asks for reading only, unlike expo-calendar. All-day events start and end at midnight UTC there. */
+  calendarEvents(from: number, to: number): Promise<{ title: string; start: number; end: number; allDay: boolean; place: string }[]>;
+  /** iOS only. */
+  calendarAllowed?(): boolean;
+  requestCalendar?(): Promise<boolean>;
   /** Android only: false on phones that run a 32-bit system, such as the Galaxy A13, even when their processor could do more. */
   is64Bit?(): boolean;
 }

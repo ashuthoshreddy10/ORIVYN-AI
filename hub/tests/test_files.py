@@ -13,6 +13,8 @@ from orivyn.filetypes import Unsupported, sniff
 
 from . import samples
 
+MODELS = Path(__file__).resolve().parents[2] / ".local/models"
+
 
 async def add_file(acc, data: bytes, name: str, kind="document"):
     item, att = str(uuid.uuid4()), str(uuid.uuid4())
@@ -128,6 +130,31 @@ async def test_speech_is_transcribed(ana, no_ai):
 
 
 @pytest.mark.models
+@pytest.mark.skipif(not (MODELS / "whisper-small-hi-q8_0.bin").exists(), reason="Hindi speech model not installed")
+async def test_hindi_speech_uses_its_own_model(ana, no_ai):
+    # From FLEURS (Google, CC BY 4.0): "The Internet combines elements of both mass and interpersonal communication."
+    item, chunks = await run(ana, (Path(__file__).parent / "fixtures/hindi.wav").read_bytes(), "hindi.wav", "voice")
+    assert item["lang"] == "hi"
+    assert "इंटरनेट" in chunks[0]["text"] and "संचार" in chunks[0]["text"]
+
+
+@pytest.mark.skipif(not (MODELS / "ocr-te.onnx").exists(), reason="Telugu text reader not installed")
+async def test_telugu_photo(ana, no_ai):
+    _, chunks = await run(ana, (Path(__file__).parent / "fixtures/telugu.png").read_bytes(), "bill.png")
+    text = " ".join(c["text"] for c in chunks)
+    assert "మొత్తం" in text and "1,314.00" in text
+
+
+def test_long_speech_is_cut_where_it_is_quiet():
+    np = pytest.importorskip("numpy")
+    from orivyn.parse import pieces
+    a = np.ones(40 * 16000, np.float32)
+    a[10 * 16000:10 * 16000 + 1600] = 0
+    cuts = pieces(a)
+    assert cuts[0] == (0, 10 * 16000 + 800) and cuts[-1][1] == len(a)
+    assert all(b == c for (_, b), (c, _) in zip(cuts, cuts[1:])) and all(b - a <= 14 * 16000 for a, b in cuts)
+
+
 async def test_silence_is_not_turned_into_words(ana, no_ai):
     item, chunks = await run(ana, samples.silent_wav(), "silence.wav", "voice")
     assert chunks == [] and item["status"] == "ready" and "No speech was heard" in item["error"]
@@ -136,7 +163,7 @@ async def test_silence_is_not_turned_into_words(ana, no_ai):
 @pytest.mark.models
 async def test_real_extraction_and_embeddings(ana):
     item, chunks = await run(ana, samples.invoice_pdf(), "invoice.pdf")
-    assert all(c["embedding"] and c["embed_model"] == "bge-small-en-v1.5" for c in chunks)
+    assert all(c["embedding"] and c["embed_model"] == "embeddinggemma-2" for c in chunks)
     assert item["engine"] == "hub" and item["extraction"]["category"] == "invoice", item["extraction"]
 
 

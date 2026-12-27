@@ -1,10 +1,12 @@
 import { useRouter } from 'expo-router';
-import { AlertCircle, Bell, Mic, ScanLine, Search, Settings2, SquarePen, UserRoundX } from 'lucide-react-native';
+import { AlertCircle, Bell, CalendarRange, Mic, ScanLine, Search, Settings2, SquarePen, UserRoundX } from 'lucide-react-native';
 import { Pressable, View } from 'react-native';
 import { briefing } from '@core/briefing';
 import { isoDate, sayDate } from '@core/dates';
+import { eventTime } from '@core/events';
 import { formatMoney } from '@core/money';
 import { useApp } from '@/lib/app';
+import { useEvents } from '@/lib/calendar';
 import { useNow, useQuery } from '@/lib/hooks';
 import { radius, space, useTheme } from '@/lib/theme';
 import { Button, IconButton, Notice, Row, Screen, Section, T } from '@/ui/kit';
@@ -14,7 +16,8 @@ import { SyncLine } from '@/ui/sync-line';
 export default function Home() {
   const t = useTheme(), router = useRouter(), now = useNow(), name = useApp((s) => s.settings.name), show = useApp((s) => s.settings.sections), signedOut = useApp((s) => s.signedOut);
   const today = isoDate(now);
-  const b = useQuery((r) => briefing(r, now, name), ['item', 'task', 'subscription', 'suggestion'], [today, now.getHours(), now.getMinutes(), name]);
+  const events = useEvents(today, today, now);
+  const b = useQuery((r) => briefing(r, now, name, events), ['item', 'task', 'subscription', 'suggestion'], [today, now.getHours(), now.getMinutes(), name, events]);
   const fresh = b && !b.recent.length && !b.today.length && !b.overdue.length && !b.upcoming.length;
   return (
     <Screen testID="home" back={false} title={now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })} right={<IconButton icon={Settings2} label="Settings" onPress={() => router.push('/settings')} />}>
@@ -43,10 +46,12 @@ export default function Home() {
           {show.review && b.review.length > 0 && (
             <Section title="To review" action={b.review.length > 2 ? `See all ${b.review.length}` : undefined} onAction={() => router.push('/review')}>{b.review.slice(0, 2).map((s) => <SuggestionCard key={s.id} s={s} />)}</Section>
           )}
+          {b.events.length > 0 && <Section title="In your calendar">{b.events.map((e, i) => <Row key={`${e.start}${e.title}${i}`} first={!i} title={e.title || 'No title'} detail={[eventTime(e, today), e.place].filter(Boolean).join(', ')} />)}</Section>}
           {show.today && b.overdue.length + b.today.length > 0 && <Section title="Today" action="All tasks" onAction={() => router.push('/tasks')}>{[...b.overdue, ...b.today].slice(0, 8).map((x, i) => <TaskRow key={x.id} task={x} first={!i} now={now} />)}</Section>}
           {show.helpful && b.helpful.length > 0 && <Section title="May help">{b.helpful.map((h, i) => <ItemRow key={h.item.id} item={h.item} first={!i} detail={`For “${h.task.title}”`} />)}</Section>}
           {show.upcoming && b.upcoming.length > 0 && <Section title="Next 7 days" action="Calendar" onAction={() => router.push('/calendar')}>{b.upcoming.slice(0, 5).map((x, i) => <TaskRow key={x.id} task={x} first={!i} now={now} />)}</Section>}
           {show.waiting && b.waiting.length > 0 && <Section title="Still open" action="All tasks" onAction={() => router.push('/tasks')}>{b.waiting.map((x, i) => <TaskRow key={x.id} task={x} first={!i} now={now} />)}</Section>}
+          {!fresh && <Row first title="Your week" detail="What got done, what is late, and who promised what" left={<CalendarRange size={20} color={t.accent} />} onPress={() => router.push('/week')} />}
           {show.renewals && b.renewals.length > 0 && <Section title="Renewing soon" action="Money" onAction={() => router.push('/money')}>{b.renewals.map(({ sub, date }, i) => <Row key={sub.id} first={!i} title={sub.name} detail={sayDate(date, today)} right={<T as="strong">{formatMoney(sub.amount_minor, sub.currency)}</T>} onPress={() => router.push(`/subscription/${sub.id}`)} />)}</Section>}
           {show.recent && b.recent.length > 0 && <Section title="Recently saved" action="All" onAction={() => router.push('/memory')}>{b.recent.map((x, i) => <ItemRow key={x.id} item={x} first={!i} />)}</Section>}
           {show.recent && b.opened.length > 0 && <Section title="Opened lately">{b.opened.map((x, i) => <ItemRow key={x.id} item={x} first={!i} />)}</Section>}

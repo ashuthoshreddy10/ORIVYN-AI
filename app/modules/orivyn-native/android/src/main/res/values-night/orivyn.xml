@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <color name="orivyn_widget_paper">#171D1E</color>
+  <color name="orivyn_widget_sunk">#2A3334</color>
+  <color name="orivyn_widget_ink">#E8ECEA</color>
+  <color name="orivyn_widget_soft">#A9B3B2</color>
+  <color name="orivyn_widget_late">#EDB15F</color>
+  <color name="orivyn_widget_accent">#6FD3BE</color>
+  <color name="orivyn_widget_on_accent">#06231D</color>
+</resources>

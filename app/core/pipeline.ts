@@ -14,7 +14,7 @@ const plain = (text: string, page: number | null = null): Segment => ({ text, pa
 /** Small speech models may leave out all punctuation. Pauses then mark the sentences, which finding tasks depends on. */
 export function punctuate(segments: Segment[]): Segment[] {
   const speech = segments.filter((s) => s.source === 'transcript');
-  if (speech.length < 2 || speech.some((s) => /[.!?…。]["')]?$/.test(s.text.trim()))) return segments;
+  if (speech.length < 2 || speech.some((s) => /[.!?…。।]["')]?$/.test(s.text.trim()))) return segments;
   return segments.map((s, i) => (s.source === 'transcript' && /[\p{L}\p{N}]$/u.test(s.text.trim()) && /^\s*[\p{Lu}\p{N}]/u.test(segments[i + 1]?.text ?? 'X') ? { ...s, text: `${s.text.trim()}.` } : s));
 }
 
@@ -25,7 +25,7 @@ export function chunkSegments(segments: Segment[]): Segment[] {
     let rest = s.text.trim();
     while (rest.length > SIZE * 1.4) {
       const head = rest.slice(0, SIZE);
-      let at = Math.max(head.lastIndexOf('. '), head.lastIndexOf('\n'), head.lastIndexOf('? '), head.lastIndexOf('! ')) + 1;
+      let at = Math.max(head.lastIndexOf('. '), head.lastIndexOf('\n'), head.lastIndexOf('? '), head.lastIndexOf('! '), head.lastIndexOf('। ')) + 1;
       if (at <= SIZE / 2) at = head.lastIndexOf(' ') > SIZE / 2 ? head.lastIndexOf(' ') : SIZE;
       pieces.push(rest.slice(0, at).trim());
       rest = rest.slice(at).trim();
@@ -118,8 +118,10 @@ export async function enrich(repo: Repo, llm: LLMProvider, max = 5): Promise<num
 /** A title gives a passage its subject, which measurably helps finding it (docs/AI_EVALUATION.md). File names do not. Same rule in hub/orivyn/worker.py. */
 export const embedText = (title: string, text: string): string => (title && !/\.\w{2,5}$/.test(title) && !text.startsWith(title) ? `${title}\n${text}` : text);
 
+/** Passages without numbers for search by meaning, or with those of a model that is no longer in use. */
+export const TO_EMBED = 'embedding IS NULL OR embed_model IS NOT ?';
 export async function embedPending(repo: Repo, e: EmbeddingProvider, max = 64): Promise<number> {
-  const rows = await repo.list('chunk', 'embedding IS NULL', [], `ORDER BY created_at DESC LIMIT ${max}`);
+  const rows = await repo.list('chunk', TO_EMBED, [e.model], `ORDER BY created_at DESC LIMIT ${max}`);
   const titles = new Map((rows.length ? await repo.list('item', `id IN (${[...new Set(rows.map((c) => c.item_id))].map(() => '?').join(',')})`, [...new Set(rows.map((c) => c.item_id))]) : []).map((i) => [i.id, i.title]));
   for (let i = 0; i < rows.length; i += 16) {
     const batch = rows.slice(i, i + 16), vectors = await e.embed(batch.map((c) => embedText(titles.get(c.item_id) ?? '', c.text)), false);

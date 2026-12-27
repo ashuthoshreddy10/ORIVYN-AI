@@ -1,7 +1,8 @@
 import { addDays, addMonths } from './dates';
+import { plainDigits } from './indic';
 import type { Expense, Period, Subscription } from './schema';
 
-const SYMBOL: Record<string, string> = { '$': 'USD', '£': 'GBP', '€': 'EUR', '₹': 'INR', '¥': 'JPY', 'US$': 'USD', 'C$': 'CAD', 'A$': 'AUD', 'Rs': 'INR', 'Rs.': 'INR' };
+const SYMBOL: Record<string, string> = { '$': 'USD', '£': 'GBP', '€': 'EUR', '₹': 'INR', '¥': 'JPY', 'US$': 'USD', 'C$': 'CAD', 'A$': 'AUD', 'Rs': 'INR', 'Rs.': 'INR', 'रु': 'INR', 'रु.': 'INR', 'రూ': 'INR', 'రూ.': 'INR' };
 export const CURRENCIES = ['USD', 'EUR', 'GBP', 'INR', 'CAD', 'AUD', 'JPY', 'CHF', 'SEK', 'NOK', 'DKK', 'PLN', 'SGD', 'AED', 'BRL', 'MXN', 'ZAR', 'NZD'];
 const ZERO_DECIMAL = new Set(['JPY', 'KRW', 'VND', 'CLP']);
 export const decimals = (currency: string): number => (ZERO_DECIMAL.has(currency) ? 0 : 2);
@@ -23,13 +24,13 @@ export function parseAmount(raw: string): number | null {
 export interface FoundMoney { amount: number; currency: string; text: string; start: number }
 const CODE = CURRENCIES.join('|');
 const NUMBER = '\\d{1,3}(?:[,.\\u00a0 ]\\d{2,3})*(?:[.,]\\d{1,2})?(?!\\d)|\\d+(?:[.,]\\d{1,2})?(?!\\d)';
-const MONEY = new RegExp(`(?:(US\\$|C\\$|A\\$|[$£€₹¥]|Rs\\.?|\\b(?:${CODE}))\\s?(${NUMBER}))|(?:(${NUMBER})\\s?(€|£|\\b(?:${CODE})\\b))`, 'g');
+const MONEY = new RegExp(`(?:(US\\$|C\\$|A\\$|[$£€₹¥]|Rs\\.?|(?<![\\p{L}\\p{M}])(?:रु|రూ)\\.?|\\b(?:${CODE}))\\s?(${NUMBER}))|(?:(${NUMBER})\\s?(€|£|\\b(?:${CODE})\\b|(?<euro>euros?\\b)|(?<dollar>dollars?\\b)|(?<rupee>रुपये|रुपए|रुपया|रुपयों|रूपये|రూపాయలు|రూపాయల|రూపాయలకు|రూ\\.?(?![\\p{L}\\p{M}])|rupees)))`, 'gu');
 
-export function findMoney(text: string): FoundMoney[] {
-  const out: FoundMoney[] = [];
+export function findMoney(raw: string): FoundMoney[] {
+  const out: FoundMoney[] = [], text = plainDigits(raw);
   for (const m of text.matchAll(MONEY)) {
-    const amount = parseAmount((m[2] ?? m[3])!), sign = (m[1] ?? m[4])!;
-    if (amount !== null) out.push({ amount, currency: SYMBOL[sign] ?? sign, text: m[0].trim(), start: m.index });
+    const amount = parseAmount((m[2] ?? m[3])!), sign = m.groups?.rupee ? 'INR' : m.groups?.euro ? 'EUR' : m.groups?.dollar ? 'USD' : (m[1] ?? m[4])!;
+    if (amount !== null) out.push({ amount, currency: SYMBOL[sign] ?? sign, text: raw.slice(m.index, m.index + m[0].length).trim(), start: m.index });
   }
   return out;
 }

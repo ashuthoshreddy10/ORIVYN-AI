@@ -2,7 +2,7 @@
 
 Before: emulator started with `-grpc 8554`, app installed, hub running on this computer (README, "Develop").
 Usage:  python scripts/device/journeys.py [setup document voice memory versions reminders talk one_item look formats find_by home_help spend access offline briefing privacy]
-        Not part of a run without names: `recordings` (ten in a row), `no_hub` (everything on the phone) and `crash`.
+        Not part of a run without names: `recordings` (ten in a row), `no_hub` (everything on the phone), `everyday` (calendar, voice, widget; no hub needed) and `crash`.
         EMULATOR_STUBS=<folder> is needed for the voice journey, see mic.py.
 """
 import re
@@ -210,6 +210,7 @@ def voice():
         tap("Record. Speak, get a transcript")
         tap("Start recording")
         check(f"another recording starts after {after}", microphone())
+        time.sleep(1)  # the button appears just after the microphone is on
         sh("input tap 776 2195")  # Pause
         wait("Continue", 10)
         tap("Discard")
@@ -228,6 +229,7 @@ def recordings(times=10):
         if not microphone():
             continue  # a message is on the screen; the next round closes it
         started += 1
+        time.sleep(1)  # the button appears just after the microphone is on
         sh("input tap 776 2195")  # Pause
         wait("Continue", 10)
         tap("Discard")
@@ -642,6 +644,113 @@ def no_hub():
     check("everything is there after a restart", bool(wait("~[Ii]nvoice", 20)))
 
 
+def share_text(text):
+    """Telugu and Hindi cannot be typed through adb, but another app can share them."""
+    sh(f"am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '{text}' {APP}")
+
+
+def recording(on, limit=20):
+    """The moving wave keeps Android's tool from reading the screen, so the microphone itself is asked. Then the recording is thrown away."""
+    end = time.time() + limit
+    while time.time() < end:
+        ops = sh(f"cmd appops get {APP} RECORD_AUDIO")
+        if ("running" in ops) == on:
+            return True
+        time.sleep(1)
+    return False
+
+
+def everyday():
+    """Calendar, reading aloud, the week, the widget and the button in quick settings."""
+    uri, sync = "content://com.android.calendar", "?caller_is_syncadapter=true\\&account_name=test\\&account_type=LOCAL"
+    if "test calendar" not in sh(f"content query --uri {uri}/calendars --projection calendar_displayName"):
+        sh(f"content insert --uri {uri}/calendars{sync} --bind account_name:s:test --bind account_type:s:LOCAL --bind name:s:test --bind calendar_displayName:s:'test calendar' --bind calendar_access_level:i:700 --bind ownerAccount:s:test --bind visible:i:1 --bind sync_events:i:1 --bind calendar_color:i:255")
+    cal = re.findall(r"_id=(\d+)", sh(f"content query --uri {uri}/calendars --projection _id --where \"account_name='test'\""))[0]
+    start = (int(sh("date +%s")) // 3600 + 1) * 3600
+    sh(f"content insert --uri {uri}/events --bind calendar_id:i:{cal} --bind title:s:'Lunch with Priya' --bind dtstart:l:{start * 1000} --bind dtend:l:{(start + 3600) * 1000} --bind eventTimezone:s:UTC")
+    launch(clear=True)
+    wait("#onboarding", 90)
+    tap("Continue"); tap("Continue"); allow_reminders(); tap("Continue")
+    tap("Start using ORIVYN")
+    wait("#home", 60)
+    tab("Home")
+    check("without permission no events are shown", not see("~Lunch with Priya"))
+    open_link("settings/briefing")
+    tap("~Events from this phone.s calendar")
+    if n := wait("~^(Allow|ALLOW)$", 10):
+        tap(n)
+    time.sleep(1)
+    back()
+    tab("Home")
+    late = sh("date +%H").strip() == "23"
+    check("an event of the phone's calendar is in Today", late or bool(scroll_to("~Lunch with Priya")), "too late in the day to tell" if late else "")
+    shot("today-events")
+    ask("What is on my calendar this week?", "~Lunch with Priya", 30)
+    check("a question about the calendar is answered", True)
+    tap(scroll_to("Read aloud"))
+    check("the answer is read aloud", bool(wait("Stop reading", 15)))
+    shot("read-aloud")
+    if n := see("Stop reading"):
+        tap(n)
+    check("reading can be stopped", bool(wait("Read aloud", 10)))
+    ask("How was my week?", "~In the last 7 days you finished", 30)
+    open_link("week")
+    check("the week opens", bool(wait("#week", 15)))
+    shot("week")
+
+    share_text("शर्मा जी का किराया। मुझे शुक्रवार तक किराया भरना है।")
+    if n := wait("~^(Save|Keep)", 15):
+        tap(n)
+    check("a Hindi note gives a task with its date", bool(scroll_to("~किराया भरना")))
+    shot("hindi")
+    open_link("search?q=")
+
+    open_link("record")
+    time.sleep(3)
+    check("a link does not start the microphone", not see("~[Rr]ecording…") and not see("Stop and save"))
+    shot("record-link")
+    back()
+
+    open_link("settings/quick")
+    wait("#quick", 15)
+    tap("Add the widget")
+    wait("~(?i)add to home screen|add automatically", 15)
+    tap(see("~(?i)add automatically") or see("~(?i)add to home screen"))  # on Android 11 the second is only the title
+    time.sleep(2)
+    sh("input keyevent 3")
+    time.sleep(2)
+    for _ in range(3):
+        if see("~^Record$"):
+            break
+        sh("input swipe 900 1200 150 1200 250")
+        time.sleep(1.5)
+    shot("widget")
+    check("the widget is on the home screen", bool(see("#record")) or bool(see("~^Record$")))
+    tap(see("#record") or see("~^Record$"))
+    if n := wait("~While using the app", 8):
+        tap(n)
+    check("one tap on the widget records", recording(True))
+    shot("widget-record")
+    sh(f"am force-stop {APP}")
+    check("closing the app stops the microphone", recording(False))
+    name = f"{APP}/{APP}.nativekit.RecordTile"
+    sh("input keyevent 3")
+    sh(f"cmd statusbar add-tile {name}")
+    time.sleep(2)
+    sh("cmd statusbar expand-settings")
+    time.sleep(2)
+    shot("tile")
+    sh(f"cmd statusbar click-tile {name}")
+    check("the button in quick settings records", recording(True, 30))
+    time.sleep(2)
+    shot("tile-record")
+    sh(f"am force-stop {APP}")
+    sh(f"cmd statusbar remove-tile {name}")
+    launch()
+    wait("#home", 60)
+    check("opening the app afterwards does not record", recording(False, 5))
+
+
 def quiet_log(log):
     """No private text in the phone's own log, neither as text nor as the model's token numbers."""
     own = [x for x in log.splitlines() if re.search(r"RNLlama|RNWhisper|ReactNative|orivyn", x, re.I)]
@@ -652,7 +761,7 @@ def quiet_log(log):
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     steps = {f.__name__: f for f in (setup, document, voice, memory, versions, reminders, talk, one_item, look, formats, find_by, home_help, spend, access, offline, briefing, privacy)}
-    extra = {"crash": crash, "recordings": recordings, "no_hub": no_hub}
+    extra = {"crash": crash, "recordings": recordings, "no_hub": no_hub, "everyday": everyday}
     for name in sys.argv[1:] or steps:
         print(f"-- {name}", flush=True)
         try:

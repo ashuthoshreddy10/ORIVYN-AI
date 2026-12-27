@@ -16,6 +16,8 @@ The export is a plain zip on purpose, so other programs can read it. The app say
 - **No provider keys in the app.** Only the hub can hold one.
 - **No silent upload.** In *This phone only* mode no hub is contacted. An AI service outside the hub needs consent from each user in the app, and the hub refuses such requests without it.
 - **No covert recording.** Recording starts only with a tap, is visible the whole time, and shows Android's own microphone indicator.
+- **The widget and the Record button** open the visible recording screen. The signal that starts recording works once, for two minutes, and cannot be sent by a link or another app.
+- **The phone's calendar** is read only after the person turns it on, and is never saved, synced or sent to the hub.
 - **Model output cannot act.** It becomes a suggestion that a person approves. Text in documents is treated as content; a planted instruction can at most produce a suggestion.
 - **Uploads are checked** by content, size, page count and declared hash. Each is parsed in a separate process with a time limit.
 - **Every query is limited to the signed-in user.** Tests try to read, write and link across accounts.
@@ -33,6 +35,8 @@ The export is a plain zip on purpose, so other programs can read it. The app say
 - A person who runs the hub can read its database. Hub and account owner are assumed to be the same person or household. There is no end-to-end encryption, because the hub has to read content to work on it.
 - Plain HTTP is possible for private addresses. Android cannot express "private addresses only" in its network policy, so the app checks this in `checkHubUrl`. On a network you do not trust, use HTTPS.
 - Original files on the phone are not encrypted a second time.
+- The home screen widget keeps the titles of today's tasks in the app's private storage, outside the encrypted database, and shows them to anyone who sees the home screen. With the app lock on it holds only their number. Nothing is kept once the widget is removed.
+- Reading aloud uses the voices installed on the phone. Voices that need the internet are left out.
 - The app lock hides the app's screens, also from screen readers. It does not add encryption, and Android's list of recent apps can still show a small picture of the last screen.
 - Document scanning with edge detection needs Google Play services. Without it the plain camera is used.
 - Rate limits are kept in the memory of one API process. Running several would need shared limits.

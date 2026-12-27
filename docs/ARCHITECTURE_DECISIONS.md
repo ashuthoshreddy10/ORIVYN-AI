@@ -38,12 +38,12 @@ The model fills in a JSON form. Code then checks that quotes occur in the source
 
 | Purpose | Hub | Phone (optional) |
 |---|---|---|
-| Language | Qwen3.5 2B, Q4_K_M | Qwen3.5 0.8B, Q4_0 |
-| Search by meaning | bge-small-en-v1.5, Q8 | the same file |
-| Speech | Whisper base, Q5_1 | Whisper tiny or base |
-| Text recognition | PP-OCRv6 via RapidOCR | Google ML Kit, built in |
+| Language | Gemma 4 E2B, Q4_0 | Qwen3.5 0.8B, Q4_0 |
+| Search by meaning | EmbeddingGemma 2, Q8 | bge-small-en-v1.5, Q8, English only |
+| Speech | Whisper base, Q5_1; for Telugu and Hindi Whisper small by vasista22, Q8 | Whisper tiny or base |
+| Text recognition | PP-OCRv6 via RapidOCR; PP-OCRv5 for Telugu and Devanagari | Google ML Kit, built in, Latin letters |
 
-All weights are pinned by revision and SHA-256. Sizes were chosen for a machine without a graphics card. `bge-small-en` works best in English; a multilingual model can replace it by configuration, after which passages must be embedded again.
+All weights are pinned by revision and SHA-256. Sizes were chosen for a machine without a graphics card. Qwen3.5 2B did the hub's work until 27 December 2026. Gemma 4 E2B answers more questions itself, above all in Telugu and Hindi, and needs about 2 GB more memory; `ORIVYN_CHAT_FILE` switches back.
 
 ## 10. Design
 
@@ -66,3 +66,23 @@ The usual way to merge the two lists, by rank, put passages first that shared on
 expo-audio asks Android for its recording service and only then notes that it is waiting for the answer. When Android was quicker, the recording failed after five seconds. The newest version, 59.0.4, still does this. `app/patches/apply.mjs` changes those lines after every install and stops if the package version is no longer the one it was written for. *Cost:* the package is compiled from source, and every update of expo-audio needs a look at this file. *Rejected:* trying again after the failure, which would lose the first five seconds of what someone says.
 
 The same file corrects llama.rn 0.13.0, which wrote every prompt to Android's system log as token numbers, and in one error message as plain text. That is the question and the passages from saved documents. Now it logs only the count. The `no_hub` step of `scripts/device/journeys.py` reads the log and fails if any of it returns.
+
+## 15. Vectors of two search models are never compared
+
+Each passage records which model made its vector. Search uses only those of the model in use, and `embedPending` makes the others again. Similarities of a new model are brought to the old scale by two measured points (`calibrated` in `app/core/vector.ts`), so the limits stay as they were. A phone that belongs to a hub with another model searches by words while the hub is away. *Rejected:* keeping two vectors for each passage.
+
+## 16. Telugu and Hindi have their own rules, not translations of the English ones
+
+Verbs come last and endings are attached to words, so dates, times and tasks have their own patterns in `app/core/indic.ts`. Vowel signs count as part of a word; without that, the search index took every Telugu and Hindi word apart, and a database change builds it again. "कल" means tomorrow and yesterday; the verb decides. *Cost:* the rules know common forms only. The model on the hub finds more.
+
+## 17. Speech in Telugu and Hindi runs without time marks, in pieces of 14 seconds
+
+The small Whisper model hears which language it is, then a model trained for that language writes it down. Those were trained without time marks: with them, Hindi went from 14 % wrong words to 48 %. In pieces of 28 seconds half of the Hindi was lost, because Whisper stops at about 220 tokens and these scripts need several for a letter. So the hub cuts at quiet moments, and a transcript has one time for each piece.
+
+## 18. The widget and the quick button do not weaken the microphone rule
+
+A tap on either opens the recording screen and starts recording there, in sight. The start signal is held in memory for two minutes and used once; no link or other app can send it. The widget keeps the titles of today's tasks outside the encrypted database, because Android draws it without the app. With the app lock on it gets only the number of tasks.
+
+## 19. The phone's calendar is read, never written or copied
+
+Events are read when a screen or a question needs them and are not saved, synced or sent to the hub. Reading the calendar needs the person's permission, asked for only when they turn it on. *Rejected:* expo-calendar, which also asks for permission to write.

@@ -1,9 +1,11 @@
+import EventKit
 import ExpoModulesCore
 import os
 import VisionKit
 
 public final class OrivynNativeModule: Module {
   private var scan: DocumentScan?
+  private let voice = Voice()
 
   public func definition() -> ModuleDefinition {
     Name("OrivynNative")
@@ -72,9 +74,41 @@ public final class OrivynNativeModule: Module {
       ["totalMb": Int(ProcessInfo.processInfo.physicalMemory >> 20), "availableMb": Int(os_proc_available_memory() >> 20)]
     }
 
+    AsyncFunction("speak") { (text: String, language: String, promise: Promise) in
+      self.voice.speak(text, language: language, promise: promise)
+    }.runOnQueue(.main)
+
+    Function("stopSpeaking") { DispatchQueue.main.async { self.voice.stop() } }
+
+    Function("calendarAllowed") { () -> Bool in mayReadCalendar() }
+
+    AsyncFunction("requestCalendar") { () async throws -> Bool in
+      let store = EKEventStore()
+      if #available(iOS 17.0, *) { return try await store.requestFullAccessToEvents() }
+      return try await store.requestAccess(to: .event)
+    }
+
+    // Read when needed and never stored.
+    AsyncFunction("calendarEvents") { (from: Double, to: Double) -> [[String: Any]] in
+      guard mayReadCalendar() else { throw Exception(name: "NotAllowed", description: "ORIVYN may not read the calendar.") }
+      let store = EKEventStore()
+      let wanted = store.predicateForEvents(withStart: Date(timeIntervalSince1970: from / 1000), end: Date(timeIntervalSince1970: to / 1000), calendars: nil)
+      return store.events(matching: wanted).filter { $0.status != .canceled }.prefix(300).map {
+        ["title": $0.title ?? "", "start": $0.startDate.timeIntervalSince1970 * 1000, "end": $0.endDate.timeIntervalSince1970 * 1000, "allDay": $0.isAllDay, "place": $0.location ?? ""]
+      }
+    }
+
+    OnDestroy { DispatchQueue.main.async { self.voice.stop() } }
+
     // iOS delivers local notifications on time without a separate permission.
     Function("canScheduleExactAlarms") { () -> Bool in true }
   }
+}
+
+private func mayReadCalendar() -> Bool {
+  let status = EKEventStore.authorizationStatus(for: .event)
+  if #available(iOS 17.0, *) { return status == .fullAccess }
+  return status == .authorized
 }
 
 private func explained<T>(_ work: () throws -> T) throws -> T {

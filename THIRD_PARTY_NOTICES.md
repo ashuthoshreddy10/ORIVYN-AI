@@ -28,10 +28,12 @@ They are downloaded separately and are not part of this repository.
 
 | Model | Source | Licence |
 |---|---|---|
-| Qwen3.5 0.8B and 2B, GGUF | Alibaba Cloud; conversions by ggml-org and Unsloth | Apache-2.0 |
+| Qwen3.5 0.8B (2B until December 2026), GGUF | Alibaba Cloud; conversions by ggml-org and Unsloth | Apache-2.0 |
+| Gemma 4 E2B and EmbeddingGemma 2, GGUF | Google DeepMind; conversions by ggml-org | Apache-2.0 |
+| Whisper small for Telugu and for Hindi | OpenAI, trained further by vasista22 (IIT Madras); converted by `scripts/convert_speech.py` | Apache-2.0 |
 | bge-small-en-v1.5, GGUF | BAAI; conversion by ggml-org | MIT |
 | Whisper tiny and base | OpenAI; conversion by ggerganov | MIT |
-| PP-OCRv6 | PaddlePaddle; conversion by RapidAI | Apache-2.0 |
+| PP-OCRv6, PP-OCRv5 for Telugu and Devanagari | PaddlePaddle; conversion by RapidAI | Apache-2.0 |
 
 ## Font
 
@@ -39,7 +41,7 @@ Hanken Grotesk, © The Hanken Grotesk Project Authors, SIL Open Font License 1.1
 
 ## Test material
 
-`hub/tests/fixtures/jfk.wav` is an excerpt from John F. Kennedy's 1961 inaugural address, in the public domain, taken from the whisper.cpp samples. All other sample documents are invented.
+`hub/tests/fixtures/jfk.wav` is an excerpt from John F. Kennedy's 1961 inaugural address, in the public domain, taken from the whisper.cpp samples. `hub/tests/fixtures/hindi.wav` is a sentence from [FLEURS](https://huggingface.co/datasets/google/fleurs) by Google, CC BY 4.0, unchanged apart from the file format. All other sample documents are invented.
 
 The lists below are produced by `scripts/notices.py`.
 

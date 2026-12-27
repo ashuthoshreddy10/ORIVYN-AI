@@ -35,20 +35,41 @@ def join_rows(cells):
     return [(" | ".join(c[3] for c in sorted(r, key=lambda c: c[2])), [c[4] for c in r]) for r in rows]
 
 
-_ocr = None
+_ocr = {}
+SCRIPTS = {"te": "\u0c00-\u0c7f", "devanagari": "\u0900-\u097f"}
+
+
+def reader(script=None):
+    """The text reader. The usual one knows Latin and Chinese letters; Telugu and Devanagari have their own, if the hub has their files."""
+    if script not in _ocr:
+        from rapidocr import LangRec, OCRVersion, RapidOCR
+        params = {"Global.log_level": "critical"}
+        if script:
+            path = Path(os.environ.get("ORIVYN_MODELS_DIR", "")) / f"ocr-{script}.onnx"
+            if not path.is_file():
+                return None
+            params |= {"Rec.lang_type": LangRec(script), "Rec.ocr_version": OCRVersion.PPOCRV5, "Rec.model_path": str(path)}
+        _ocr[script] = RapidOCR(params=params)
+    return _ocr[script]
 
 
 def ocr(image) -> list[dict]:
-    global _ocr
+    import re
+
     import numpy as np
     from PIL import ImageOps
-    if _ocr is None:
-        from rapidocr import RapidOCR
-        _ocr = RapidOCR(params={"Global.log_level": "critical"})
     image = ImageOps.exif_transpose(image).convert("RGB")
     if max(image.size) > 3000:
         image.thumbnail((3000, 3000))
-    out = _ocr(np.asarray(image)[:, :, ::-1])
+    pixels = np.asarray(image)[:, :, ::-1]
+    out = reader()(pixels)
+    # Letters it does not know come out as nonsense with a low score. Then the others have a try, and win only with letters of their own script.
+    if out.boxes is not None and min(out.scores) < 0.9:
+        for script, letters in SCRIPTS.items():
+            other = reader(script)
+            found = other(pixels) if other else None
+            if found and found.boxes is not None and len(re.findall(f"[{letters}]", " ".join(found.txts))) >= 3 and np.mean(found.scores) > np.mean(out.scores):
+                out = found
     if out.boxes is None:
         return []
     cells = [(float(min(p[1] for p in b)), float(max(p[1] for p in b)), float(min(p[0] for p in b)), t, float(s))
@@ -149,6 +170,45 @@ def parse_text(path):
     return out, {}
 
 
+NEIGHBOURS = {"kn", "ta", "ml", "mr", "ne", "pa", "gu", "bn", "sa", "si", "sd", "as"}
+
+
+def pieces(audio, longest=14 * 16000, shortest=6 * 16000):
+    """Cuts speech where it is quietest, into pieces of at most 14 seconds. Whisper hears 30, but writes no
+    more than about 220 tokens at once, and Telugu and Hindi need several for each letter: with 28 seconds, half of the Hindi words were lost."""
+    import numpy as np
+    start, out = 0, []
+    while len(audio) - start > longest:
+        part = audio[start + shortest:start + longest]
+        frames = np.square(part[:len(part) // 1600 * 1600]).reshape(-1, 1600).mean(1)
+        cut = start + shortest + int(frames.argmin()) * 1600 + 800
+        out.append((start, cut))
+        start = cut
+    return [*out, (start, len(audio))]
+
+
+def transcribe_plain(audio, lang, m):
+    """For models trained without time marks. Asked for them, they get far more words wrong, so the times come from the pieces instead."""
+    import re
+
+    import numpy as np
+    out = []
+    for a, b in pieces(audio):
+        part = audio[a:b]
+        if float(np.sqrt(np.mean(part**2))) < 1e-3:
+            continue
+        if len(part) < 1.2 * 16000:
+            part = np.pad(part, (0, int(1.2 * 16000) - len(part)))
+        said = m.transcribe(part, language=lang, extract_probability=True, no_context=True, suppress_nst=True, no_timestamps=True, single_segment=True, temperature_inc=0.0)
+        t = " ".join(s.text.strip() for s in said).replace("\ufffd", "").strip()
+        t = re.sub(r"(.{1,40}?)\1{4,}", r"\1", t)  # a model that got stuck
+        if not t or (t[0] in "[(" and t[-1] in "])"):
+            continue
+        p = float(np.mean([float(s.probability) for s in said]))
+        out.append(seg(t, None, None, "transcript", None if p != p else round(p, 3), a // 16, b // 16))
+    return out
+
+
 def parse_audio(path):
     import av
     import numpy as np
@@ -172,8 +232,18 @@ def parse_audio(path):
     if seconds < 1.2:
         audio = np.pad(audio, (0, int(1.2 * 16000) - len(audio)))
     from pywhispercpp.model import Model
-    m = Model(model_path, n_threads=max(2, min(8, (os.cpu_count() or 4) - 2)), redirect_whispercpp_logs_to=None)
-    (lang, _), _ = m.auto_detect_language(audio)
+    threads = max(2, min(8, (os.cpu_count() or 4) - 2))
+    m = Model(model_path, n_threads=threads, redirect_whispercpp_logs_to=None)
+    (lang, _), chances = m.auto_detect_language(audio)
+    # Spoken Urdu and Hindi are one language to the ear. Neighbours of Telugu and Hindi are easily mixed up in a short note.
+    if lang == "ur":
+        lang = "hi"
+    elif lang in NEIGHBOURS:
+        lang = max((x for x in ("te", "hi") if chances.get(x, 0) >= 0.2), key=lambda x: chances[x], default=lang)
+    own = Path(model_path).with_name(f"whisper-small-{lang}-q8_0.bin")
+    if own.is_file():
+        del m
+        return transcribe_plain(audio, lang, Model(str(own), n_threads=threads, redirect_whispercpp_logs_to=None)), {"seconds": round(seconds, 1), "lang": lang}
     out = []
     for s in m.transcribe(audio, language=lang, extract_probability=True, no_context=True, suppress_nst=True):
         t = s.text.strip()

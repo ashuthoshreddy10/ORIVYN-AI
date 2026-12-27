@@ -49,7 +49,7 @@ def chunk(segments: list[dict]) -> list[dict]:
         pieces = [text]
         while len(pieces[-1]) > CHUNK_CHARS * 1.4:
             head, tail = pieces[-1][:CHUNK_CHARS], pieces[-1][CHUNK_CHARS:]
-            cut = max(head.rfind(". "), head.rfind("\n"), head.rfind("? "), head.rfind("! "))
+            cut = max(head.rfind(". "), head.rfind("\n"), head.rfind("? "), head.rfind("! "), head.rfind("। "))
             cut = cut + 1 if cut > CHUNK_CHARS // 2 else (head.rfind(" ") if " " in head[CHUNK_CHARS // 2:] else CHUNK_CHARS)
             pieces[-1:] = [pieces[-1][:cut].strip(), (head[cut:] + tail).strip()]
         for p in pieces:
@@ -83,10 +83,11 @@ def run_parser(kind: str, data: bytes) -> dict:
         env |= {"ORIVYN_MAX_PAGES": str(settings().max_pages), "OMP_NUM_THREADS": "4"}
         if settings().whisper_model:
             env["ORIVYN_WHISPER_MODEL"] = str(settings().whisper_model.resolve())
+            env["ORIVYN_MODELS_DIR"] = str(settings().whisper_model.resolve().parent)
         try:
             p = subprocess.run([  # noqa: S603 - fixed argv, no shell
                 sys.executable, "-m", "orivyn.parse", kind, str(src), str(dst)], env=env,
-                               cwd=Path(__file__).parent.parent, timeout=settings().parse_timeout_s, capture_output=True)
+                               cwd=Path(__file__).parent.parent, timeout=settings().parse_timeout_s * (12 if kind == "audio" else 1), capture_output=True)
         except subprocess.TimeoutExpired:
             raise Permanent("This file took too long to read.") from None
         if not dst.exists():

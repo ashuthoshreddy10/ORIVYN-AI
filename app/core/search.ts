@@ -1,9 +1,11 @@
 import type { EmbeddingProvider } from './ai';
+import { QUESTION_INDIC, stemIndic } from './indic';
+import { isIndic } from './language';
 import { fromIso, addDays, type Range } from './dates';
 import { words } from './extract';
 import type { Repo } from './repo';
 import type { Chunk, EntityType, Item, ItemKind, Kind } from './schema';
-import { cosine, decodeVector } from './vector';
+import { calibrated, cosine, decodeVector } from './vector';
 
 export type SearchKind = 'item' | 'chunk' | 'task' | 'expense' | 'subscription' | 'message';
 export interface Filters { kinds?: SearchKind[]; itemKinds?: ItemKind[]; category?: string; range?: Range | null; entityId?: string; itemId?: string;
@@ -14,7 +16,7 @@ export interface Hit { kind: SearchKind; id: string; item_id: string | null; sco
 export const MIN_SIMILARITY = 0.57;
 const RRF = 60, NEUTRAL = 0.5;
 
-const QUESTION = new Set('what when where who whom which why how did does do is are was were can could should would find show list tell give about any all there get got have had say said mention mentioned save saved'.split(' '));
+const QUESTION = new Set('what when where who whom which why how did does do is are was were can could should would find show list tell give about any all there get got have had say said mention mentioned save saved'.split(' ').concat(QUESTION_INDIC));
 export const queryTerms = (q: string): string[] => [...new Set(words(q).filter((w) => !QUESTION.has(w)))].slice(0, 16);
 /**
  * The words to look for. With words alone, a short question must match in full, and no invoice contains the "much" of "How much is the invoice?".
@@ -34,7 +36,7 @@ export async function search(repo: Repo, query: string, f: Filters = {}, embedde
 
   const hits = new Map<string, Hit>(), matched = new Map<string, Set<string>>();
   if (terms.length) {
-    const match = terms.map((t) => `${quote(t)}${t.length > 2 ? '*' : ''}`).join(' OR ');
+    const match = terms.map((t) => `${quote(isIndic(t) ? stemIndic(t) : t)}${t.length > 2 ? '*' : ''}`).join(' OR ');
     const rows = await repo.db.all<{ ref: string; kind: SearchKind; item_id: string | null; text: string }>(
       `SELECT r.ref, r.kind, r.item_id, search.title || ' ' || search.body AS text FROM search JOIN search_ref r ON r.n = search.rowid
        WHERE search MATCH ? ORDER BY bm25(search, 3.0, 1.0) LIMIT 200`, [match]);
@@ -49,7 +51,7 @@ export async function search(repo: Repo, query: string, f: Filters = {}, embedde
     try { [vector] = await embedder.embed([query], true); } catch { /* keyword results still stand */ }
     if (vector) {
       const q = decodeVector(vector), scored: [string, string, number][] = [], nearest = new Map<string, number>();
-      for (const [id, { item, vec }] of await repo.allVectors()) if (allowed === null || allowed.has(item)) scored.push([id, item, cosine(q, vec)]);
+      for (const [id, { item, vec, model }] of await repo.allVectors()) if (model === embedder.model && (allowed === null || allowed.has(item))) scored.push([id, item, calibrated(model, cosine(q, vec))]); // numbers of another model mean something else
       scored.sort((a, b) => b[2] - a[2]);
       scored.forEach(([id, item, sim], i) => {
         if (!nearest.has(item)) nearest.set(item, sim);
@@ -69,7 +71,7 @@ export async function search(repo: Repo, query: string, f: Filters = {}, embedde
   return [...hits.values()].sort((a, b) => b.score - a.score).slice(0, limit);
 }
 
-const stem = (w: string) => w.replace(/(?:ies|ied)$/, 'y').replace(/(?:ing|ed|es|s)$/, '');
+const stem = (w: string) => isIndic(w) ? stemIndic(w) : w.replace(/(?:ies|ied)$/, 'y').replace(/(?:ing|ed|es|s)$/, '');
 const occurs = (t: string, have: string[]) => have.some((w) => w.startsWith(t) || (t.length > 4 && t.startsWith(w) && w.length > 3) || stem(w) === stem(t));
 
 /** The words of a question that a text does not contain, in any form. "How much" and the like ask for something and are not looked for. */
@@ -143,7 +145,7 @@ export async function related(repo: Repo, itemId: string, limit = 6): Promise<{ 
   const vectors = await repo.allVectors(), mine = [...vectors.values()].filter((v) => v.item === itemId).slice(0, 12);
   if (mine.length) {
     const sims = new Map<string, number>();
-    for (const v of vectors.values()) if (v.item !== itemId) for (const m of mine) { const c = cosine(m.vec, v.vec); if (c > (sims.get(v.item) ?? 0)) sims.set(v.item, c); }
+    for (const v of vectors.values()) if (v.item !== itemId) for (const m of mine) { if (m.model !== v.model) continue; const c = calibrated(m.model, cosine(m.vec, v.vec)); if (c > (sims.get(v.item) ?? 0)) sims.set(v.item, c); }
     for (const [id, c] of sims) if (c > 0.75) { const e = score.get(id); score.set(id, { s: (e?.s ?? 0) + c, why: e?.why ?? 'Similar content' }); }
   }
   const out: { item: Item; why: string }[] = [];

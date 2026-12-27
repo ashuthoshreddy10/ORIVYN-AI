@@ -8,7 +8,9 @@ import httpx
 
 from .config import settings
 
-EMBED_PREFIX_QUERY = "Represent this sentence for searching relevant passages: "
+# (question, passage). Each model was trained with its own; app/src/lib/device-ai.ts has the same for the model on the phone.
+EMBED_PREFIX = {"embeddinggemma-2": ("task: search result | query: ", "title: none | text: "),
+                "bge-small-en-v1.5": ("Represent this sentence for searching relevant passages: ", "")}
 
 
 class AIUnavailable(Exception):
@@ -80,7 +82,7 @@ async def embed(texts: list[str], query: bool = False) -> list[str]:
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(120, connect=5)) as http:
             for i in range(0, len(texts), 16):
-                batch = [(EMBED_PREFIX_QUERY if query else "") + t[:1500] for t in texts[i:i + 16]]
+                batch = [EMBED_PREFIX.get(s.embed_model, ("", ""))[0 if query else 1] + t[:1500] for t in texts[i:i + 16]]
                 r = await http.post(f"{s.embed_url}/embeddings", json={"model": s.embed_model, "input": batch}, headers=_headers() if s.is_external(s.embed_url) else {})
                 r.raise_for_status()
                 out += [pack(d["embedding"]) for d in sorted(r.json()["data"], key=lambda d: d["index"])]

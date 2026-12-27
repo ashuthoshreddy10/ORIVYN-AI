@@ -7,20 +7,21 @@ import { route, type Capabilities, type EmbeddingProvider, type LLMProvider, typ
 import { fileType, phoneReads } from '@core/documents';
 import { recordProblem, recordTime } from '@core/diagnostics';
 import { Hub, HubEmbedder, HubError, HubLLM, type AiStatus, type Session } from '@core/hub';
-import { embedPending, enrich, reviewPending, storeParsed } from '@core/pipeline';
+import { TO_EMBED, embedPending, enrich, reviewPending, storeParsed } from '@core/pipeline';
 import { Repo } from '@core/repo';
 import { SyncEngine } from '@core/sync';
 import native from '@native';
 import { deviceEmbedder, deviceLLM, deviceParser, deviceSpeech, releaseModels } from './device-ai';
 import { installedModels, runsLlama } from './models';
 import { refreshNotifications } from './notify';
+import { refreshWidget } from './quick';
 import { clearCache, deviceFiles, loadSession, localFile, openDb, saveSession } from './storage';
 
 export interface Settings {
-  name: string; mode: Mode; theme: 'system' | 'light' | 'dark'; onboarded: boolean; lock: boolean; currency: string; hour: number; morning: boolean;
+  name: string; mode: Mode; theme: 'system' | 'light' | 'dark'; onboarded: boolean; lock: boolean; currency: string; hour: number; morning: boolean; /** Show events of the phone's calendar. */ calendar: boolean; /** Sunday evening, a look back. */ weekly: boolean;
   sections: Record<'capture' | 'review' | 'today' | 'helpful' | 'waiting' | 'upcoming' | 'renewals' | 'recent', boolean>;
 }
-const DEFAULTS: Settings = { name: '', mode: 'auto', theme: 'system', onboarded: false, lock: false, currency: 'USD', hour: 8, morning: false, sections: { capture: true, helpful: true, waiting: true, review: true, today: true, upcoming: true, renewals: true, recent: true } };
+const DEFAULTS: Settings = { name: '', mode: 'auto', theme: 'system', onboarded: false, lock: false, currency: 'USD', hour: 8, morning: false, calendar: false, weekly: false, sections: { capture: true, helpful: true, waiting: true, review: true, today: true, upcoming: true, renewals: true, recent: true } };
 
 export interface State {
   phase: 'starting' | 'ready' | 'broken'; error: string | null; settings: Settings; session: Pick<Session, 'url' | 'email' | 'device_id'> | null;
@@ -36,6 +37,8 @@ export function useApp<T>(pick: (s: State) => T): T { return useSyncExternalStor
 let repo: Repo;
 let hub: Hub | null = null;
 let engine: SyncEngine | null = null;
+/** The hub's search model, also remembered for when the hub is out of reach. */
+let hubEmbed: string | null = null;
 let starting: Promise<void> | null = null;
 export const getRepo = (): Repo => repo;
 export const getHub = (): Hub | null => hub;
@@ -66,6 +69,7 @@ export function start(): Promise<void> {
       repo = await Repo.open(await openDb());
       const saved = JSON.parse((await repo.kv('settings')) ?? '{}') as Partial<Settings>;
       set({ settings: { ...DEFAULTS, ...saved, sections: { ...DEFAULTS.sections, ...saved.sections } }, lastSync: Number(await repo.kv('last_sync')) || null, models: installedModels() });
+      hubEmbed = await repo.kv('hub_embed') ?? null;
       const session = await loadSession();
       if (session && repo.connected) attach(session);
       repo.subscribe(() => kick(900));
@@ -106,6 +110,8 @@ export function chatModel(): LLMProvider | null {
 export function embedder(): EmbeddingProvider | null {
   const s = state.status;
   if (state.settings.mode === 'auto' && hub && state.online && s?.embed.available && (s.embed.location === 'hub' || s.allow_external_ai)) return new HubEmbedder(hub, s.embed.location, s.embed.model);
+  // The hub's model may be another one. Taking turns would mean computing everything again each time, so away from the hub search goes by words.
+  if (hub && state.settings.mode === 'auto' && hubEmbed !== deviceEmbedder.model) return null;
   return state.models.includes('embed') ? deviceEmbedder : null;
 }
 
@@ -117,6 +123,15 @@ export async function connectHub(url: string, path: 'login' | 'register', email:
   await repo.connect();
   attach(session);
   set({ online: true });
+  await checkHub(true);
+  kick(0);
+}
+/** The hub got another address, as home routers do now and then. */
+export async function moveHub(url: string): Promise<void> {
+  if (!hub) return;
+  const session = await hub.moved(url);
+  await saveSession(session);
+  attach(session);
   await checkHub(true);
   kick(0);
 }
@@ -138,7 +153,11 @@ export async function deleteHubAccount(password: string): Promise<void> {
 let checked = 0;
 export async function checkHub(force = false): Promise<void> {
   if (!hub || state.settings.mode !== 'auto' || (!force && Date.now() - checked < 60_000)) return;
-  try { set({ status: await hub.status(), online: true }); checked = Date.now(); } catch (e) { if (e instanceof HubError && e.transient) set({ online: false }); else throw e; }
+  try {
+    const status = await hub.status();
+    set({ status, online: true }); checked = Date.now();
+    if (status.embed.model !== hubEmbed) { hubEmbed = status.embed.model; await repo.setKv('hub_embed', hubEmbed); }
+  } catch (e) { if (e instanceof HubError && e.transient) set({ online: false }); else throw e; }
 }
 
 // --- work ---------------------------------------------------------------------------------------------------------------
@@ -181,7 +200,7 @@ async function round(): Promise<void> {
     await readLocally();
     await reviewPending(repo);
     const vectors = embedder();
-    if (vectors && (await repo.count('chunk', 'embedding IS NULL'))) {
+    if (vectors && (await repo.count('chunk', TO_EMBED, [vectors.model]))) {
       set({ working: 'Indexing' });
       while ((await embedPending(repo, vectors, 32)) === 32);
     }
@@ -238,6 +257,7 @@ async function tidy(): Promise<void> {
     await repo.setKv(key, null);
   }
   await refreshNotifications(repo, state.settings).catch(() => undefined);
+  await refreshWidget(repo, state.settings).catch(() => undefined);
 }
 
 /** Read an item again, for example after installing a model or connecting a hub. */
@@ -270,6 +290,7 @@ export async function erasePhone(): Promise<void> {
   for (const uri of await repo.wipe()) await deviceFiles.remove(uri).catch(() => undefined);
   clearCache();
   await refreshNotifications(repo, DEFAULTS).catch(() => undefined);
+  await refreshWidget(repo, DEFAULTS).catch(() => undefined);
   set({ session: null, status: null, online: false, signedOut: false, settings: DEFAULTS, lastSync: null, syncError: null, pending: 0 });
 }
 

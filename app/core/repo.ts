@@ -1,4 +1,5 @@
 import type { Db, Param } from './db';
+import { foldIndic } from './indic';
 import { Clock } from './hlc';
 import { uuid } from './ids';
 import { CHILDREN, KINDS, SCHEMA, type Kind, type RowOf } from './schema';
@@ -29,7 +30,7 @@ const fromDb = <K extends Kind>(kind: K, raw: Record<string, unknown>): RowOf[K]
  */
 interface Shared {
   queue: Promise<unknown>; listeners: Set<(kinds: Set<Kind>) => void>; touched: Set<Kind>;
-  vectors: Map<string, { item: string; vec: Vector }> | null; connected: boolean;
+  vectors: Map<string, { item: string; vec: Vector; model: string }> | null; connected: boolean;
 }
 
 export class Repo {
@@ -168,7 +169,7 @@ export class Repo {
     await this.reindex(kind, id);
     if (kind === 'chunk' && this.s.vectors && 'embedding' in fields) {
       const c = await this.get('chunk', id);
-      if (c?.embedding) this.s.vectors.set(id, { item: c.item_id, vec: decodeVector(c.embedding) }); else this.s.vectors.delete(id);
+      if (c?.embedding) this.s.vectors.set(id, { item: c.item_id, vec: decodeVector(c.embedding), model: c.embed_model ?? '' }); else this.s.vectors.delete(id);
     }
     this.s.touched.add(kind);
   }
@@ -185,7 +186,7 @@ export class Repo {
     await this.unindex(id);
     if (!text) return;
     const n = ((await this.db.all<{ n: number | null }>('SELECT max(n) n FROM search_ref'))[0]?.n ?? 0) + 1;
-    await this.db.run('INSERT INTO search(rowid, title, body) VALUES (?, ?, ?)', [n, text[0], text[1]]);
+    await this.db.run('INSERT INTO search(rowid, title, body) VALUES (?, ?, ?)', [n, foldIndic(text[0]), foldIndic(text[1])]);
     await this.db.run('INSERT INTO search_ref VALUES (?, ?, ?, ?)', [id, n, kind, text[2]]);
   }
 
@@ -203,10 +204,10 @@ export class Repo {
   }
 
   /** Decoded chunk vectors, loaded once and then kept current by writes. */
-  async allVectors(): Promise<Map<string, { item: string; vec: Vector }>> {
+  async allVectors(): Promise<Map<string, { item: string; vec: Vector; model: string }>> {
     if (!this.s.vectors) {
-      const rows = await this.db.all<{ id: string; item_id: string; embedding: string }>('SELECT id, item_id, embedding FROM chunk WHERE deleted = 0 AND embedding IS NOT NULL');
-      this.s.vectors = new Map(rows.map((r) => [r.id, { item: r.item_id, vec: decodeVector(r.embedding) }]));
+      const rows = await this.db.all<{ id: string; item_id: string; embedding: string; embed_model: string | null }>('SELECT id, item_id, embedding, embed_model FROM chunk WHERE deleted = 0 AND embedding IS NOT NULL');
+      this.s.vectors = new Map(rows.map((r) => [r.id, { item: r.item_id, vec: decodeVector(r.embedding), model: r.embed_model ?? '' }]));
     }
     return this.s.vectors;
   }

@@ -1,15 +1,23 @@
 package app.orivyn.nativekit
 
+import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.AlarmManager
+import android.app.StatusBarManager
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.content.ContentUris
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.drawable.Icon
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.provider.CalendarContract
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
@@ -28,6 +36,7 @@ private const val SCAN_REQUEST = 48213
 
 class OrivynNativeModule : Module() {
   private var scan: Promise? = null
+  private val voice by lazy { Voice(context.applicationContext) }
   private val context: Context get() = requireNotNull(appContext.reactContext)
 
   override fun definition() = ModuleDefinition {
@@ -104,6 +113,44 @@ class OrivynNativeModule : Module() {
       (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
       mapOf("totalMb" to (info.totalMem shr 20).toInt(), "availableMb" to (info.availMem shr 20).toInt())
     }
+
+    Function("takeQuickAction") { Quick.take() }
+
+    Function("setWidget") { json: String? -> TodayWidget.store(context, json) }
+
+    Function("hasWidget") { TodayWidget.ids(context).isNotEmpty() }
+
+    /** Android asks the person whether to place it. False where the home screen does not support that. */
+    Function("offerWidget") {
+      val manager = AppWidgetManager.getInstance(context)
+      manager != null && manager.isRequestPinAppWidgetSupported && manager.requestPinAppWidget(ComponentName(context, TodayWidget::class.java), null, null)
+    }
+
+    AsyncFunction("offerRecordTile") { promise: Promise ->
+      if (Build.VERSION.SDK_INT < 33) return@AsyncFunction promise.resolve(false)
+      (context.getSystemService(Context.STATUS_BAR_SERVICE) as StatusBarManager).requestAddTileService(
+        ComponentName(context, RecordTile::class.java), context.getString(R.string.orivyn_tile), Icon.createWithResource(context, R.drawable.orivyn_mic), context.mainExecutor,
+      ) { result -> promise.resolve(result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED || result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED) }
+    }
+
+    AsyncFunction("speak") { text: String, language: String, promise: Promise -> voice.speak(text, language, promise) }
+
+    Function("stopSpeaking") { voice.stop() }
+
+    /** Events of all visible calendars that touch the given time. Read when needed and never stored. */
+    AsyncFunction("calendarEvents") { from: Double, to: Double ->
+      if (context.checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) throw CodedException("NOT_ALLOWED", "ORIVYN may not read the calendar.", null)
+      val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also { ContentUris.appendId(it, from.toLong()); ContentUris.appendId(it, to.toLong()) }.build()
+      val columns = arrayOf(CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN, CalendarContract.Instances.END, CalendarContract.Instances.ALL_DAY, CalendarContract.Instances.EVENT_LOCATION)
+      val wanted = "${CalendarContract.Instances.VISIBLE} = 1 AND ${CalendarContract.Instances.STATUS} IS NOT ${CalendarContract.Instances.STATUS_CANCELED} AND ${CalendarContract.Instances.SELF_ATTENDEE_STATUS} IS NOT ${CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED}"
+      val out = mutableListOf<Map<String, Any?>>()
+      context.contentResolver.query(uri, columns, wanted, null, "${CalendarContract.Instances.BEGIN} ASC")?.use {
+        while (it.moveToNext() && out.size < 300) out += mapOf("title" to (it.getString(0) ?: ""), "start" to it.getLong(1).toDouble(), "end" to it.getLong(2).toDouble(), "allDay" to (it.getInt(3) == 1), "place" to (it.getString(4) ?: ""))
+      }
+      out
+    }
+
+    OnDestroy { voice.close() }
 
     Function("is64Bit") { android.os.Process.is64Bit() }
 

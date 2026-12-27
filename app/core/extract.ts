@@ -4,6 +4,8 @@
  * dropped here, and dates and amounts are re-read from the text itself.
  */
 import { findDates, isIsoDate, type FoundDate } from './dates';
+import { AFTER_DATE, foldIndic, indicTask, indicTitle, plainDigits, STOP_INDIC } from './indic';
+import { isIndic } from './language';
 import { derivedId } from './ids';
 import { CURRENCIES, expenseTopic, findMoney, parseAmount, toMinor } from './money';
 import type { Repo } from './repo';
@@ -14,9 +16,10 @@ export type DraftSuggestion = SuggestionBody & { quote: string; origin: Origin; 
 export type DraftFact = Pick<Fact, 'label' | 'value' | 'vtype' | 'norm' | 'quote' | 'origin'>;
 
 export const normalize = (s: string): string => s.normalize('NFKC').toLowerCase().replace(/[\s|]+/g, ' ').replace(/[“”„]/g, '"').replace(/[‘’]/g, "'").trim();
-const loose = (s: string) => normalize(s).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-export const sentences = (text: string): string[] => text.split(/\n+|(?<=[.!?])\s+(?=[\p{Lu}\p{N}"'(-])/u).map((s) => s.trim()).filter(Boolean);
-const STOP = new Set('a an and are as at be by for from has have i in is it its me my of on or our that the their this to was we were will with you your'.split(' '));
+// Vowel signs of Indian scripts are marks (\p{M}), not letters. Without them words would fall apart.
+const loose = (s: string) => foldIndic(plainDigits(normalize(s))).replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+export const sentences = (text: string): string[] => text.split(/\n+|(?<=[.!?])(?<!(?:रु|రూ|डॉ|డా)\.)\s+(?=[\p{Lu}\p{Lo}\p{N}"'(-])|(?<=।)\s*/u).map((s) => s.trim()).filter(Boolean);
+const STOP = new Set('a an and are as at be by for from has have i in is it its me my of on or our that the their this to was we were will with you your'.split(' ').concat(STOP_INDIC));
 export const words = (s: string): string[] => loose(s).split(' ').filter((w) => w.length > 1 && !STOP.has(w));
 const overlap = (a: string, b: string): number => { const A = new Set(words(a)), B = new Set(words(b)); return A.size ? [...A].filter((w) => B.has(w)).length / A.size : 0; };
 const cut = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, n - 1).replace(/\s+\S*$/, '')}…`);
@@ -33,9 +36,11 @@ export function cleanTaskTitle(raw: string, dates: FoundDate[] = findDates(raw, 
   for (const d of [...dates].sort((a, b) => b.start - a.start)) {
     const before = s.slice(0, d.start).replace(/[\s,]*\b(?:by|on|before|until|due|at|this|next)?\s*$/i, '');
     const after = s.slice(d.end).replace(/^\s*,?\s*(?:at\s+)?(?:\d{1,2}(?::\d{2})?\s*(?:am|pm)|\d{1,2}:\d{2}|noon)?/i, '');
+    if (isIndic(s)) { const rest = s.slice(d.end).replace(AFTER_DATE, ''); if (`${s.slice(0, d.start)}${rest}`.trim().length > 2) s = `${s.slice(0, d.start)} ${rest}`; continue; }
     if (before.trim().length > 2 || after.trim().length > 2) s = `${before} ${after}`.replace(/\s+(?=[.,;:!?])/g, '');
   }
-  return cut(capital(s.replace(/\s+/g, ' ').replace(/^[\s,:-]+|[\s.,;:!-]+$/g, '')), 120);
+  if (isIndic(s)) s = indicTitle(s);
+  return cut(capital(s.replace(/\s+/g, ' ').replace(/^[\s,:-]+|[\s.,;:!।-]+$/g, '')), 120);
 }
 
 export function rulesExtract(text: string, today: string, opts: { dayFirst?: boolean } = {}): Draft {
@@ -47,12 +52,16 @@ export function rulesExtract(text: string, today: string, opts: { dayFirst?: boo
       const title = cleanTaskTitle(body, inner);
       if (title.length > 2) suggestions.push({ type: 'task', payload: { title, due_date: d?.date ?? null, due_time: d?.time ?? null }, quote: cut(s, 240), origin: 'rules', confidence: 0.6 });
     }
+    if (!cue && isIndic(s) && suggestions.length < 12 && indicTask(s, dates.length > 0)) {
+      const title = cleanTaskTitle(s, dates), d = dates[0];
+      if (words(title).length) suggestions.push({ type: 'task', payload: { title, due_date: d?.date ?? null, due_time: d?.time ?? null }, quote: cut(s, 240), origin: 'rules', confidence: 0.6 });
+    }
     const pay = PAY.exec(s);
     if (pay && dates.length) {
       const d = dates.find((x) => x.start >= pay.index) ?? dates[0]!;
       facts.push({ label: capital(pay[0].toLowerCase().replace(/\s+on$/, '').replace(/^please /, '')), value: d.text, vtype: 'date', norm: d.date, quote: cut(s, 240), origin: 'rules' });
     }
-    const total = /\b(?:grand total|total(?: due| amount)?|amount due|balance due|deposit)\b/i.exec(s);
+    const total = /\b(?:grand total|total(?: due| amount)?|amount due|balance due|deposit)\b|(?<![\p{L}\p{M}])(?:कुल(?: राशि| रकम)?|మొత్తం)(?![\p{L}\p{M}])/iu.exec(s);
     const money = total && findMoney(s).filter((m) => m.start >= total.index).pop();
     if (total && money) facts.push({ label: capital(total[0].toLowerCase()), value: money.text, vtype: 'money', norm: `${toMinor(money.amount, money.currency)} ${money.currency}`, quote: cut(s, 240), origin: 'rules' });
   }
@@ -192,9 +201,9 @@ export function groundExtraction(raw: unknown, text: string, today: string, opts
  */
 export function numbersSupported(claim: string, source: string): boolean {
   const REF = '2000-01-01', year = /\d{4}/;
-  const nums = (s: string) => (s.match(/\d+(?:[.,]\d+)*/g) ?? []).map((n) => { const v = parseAmount(n); return v === null ? n : String(v); });
+  const nums = (s: string) => (plainDigits(s).match(/\d+(?:[.,]\d+)*/g) ?? []).map((n) => { const v = parseAmount(n); return v === null ? n : String(v); });
   const without = (s: string, dates: FoundDate[]) => [...dates].sort((x, y) => y.start - x.start).reduce((r, d) => `${r.slice(0, d.start)} ${r.slice(d.end)}`, s);
-  const said = findDates(claim, REF).filter((d) => /\d/.test(d.text)), known = findDates(source, REF).filter((d) => /\d/.test(d.text));
+  const said = findDates(claim, REF).filter((d) => /\d/.test(plainDigits(d.text))), known = findDates(source, REF).filter((d) => /\d/.test(plainDigits(d.text)));
   const other = findDates(source, REF, { dayFirst: false }); // 01/05 can be read both ways
   const have = new Set(nums(without(source, known)));
   for (const d of known) { have.add(String(Number(d.date.slice(8)))); if (year.test(d.text)) have.add(d.date.slice(0, 4)); }

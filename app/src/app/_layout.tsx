@@ -1,7 +1,7 @@
 import { HankenGrotesk_400Regular, HankenGrotesk_500Medium, HankenGrotesk_600SemiBold, HankenGrotesk_700Bold, useFonts } from '@expo-google-fonts/hanken-grotesk';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as Notifications from 'expo-notifications';
-import { Stack, useRouter, type ErrorBoundaryProps } from 'expo-router';
+import { Stack, usePathname, useRouter, type ErrorBoundaryProps } from 'expo-router';
 import { ShareIntentProvider, useShareIntentContext } from 'expo-share-intent';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
@@ -16,6 +16,7 @@ import { getRepo, start, trouble, useApp, watchLifecycle } from '@/lib/app';
 import { registerBackground } from '@/lib/background';
 import { saveIncoming, saveLink, saveNote } from '@/lib/capture';
 import { handleResponse, setupNotifications } from '@/lib/notify';
+import { useQuickActions } from '@/lib/quick';
 import { clearWork, openedFile } from '@/lib/storage';
 import { space, useTheme } from '@/lib/theme';
 import { Boundary, Sorry } from '@/ui/boundary';
@@ -25,7 +26,7 @@ void SplashScreen.preventAutoHideAsync();
 LogBox.ignoreAllLogs(); // the banner covers the buttons at the bottom; warnings are still in the log
 
 /** Every other route. One that is missing here could be opened before the introduction is done (tests/routes.test.ts checks). */
-const SCREENS = ['note', 'item/[id]', 'viewer/[id]', 'chat/[id]', 'conversations', 'task/[id]', 'review/index', 'review/[id]', 'calendar', 'money', 'expense/[id]', 'subscription/[id]', 'search', 'graph', 'entity/[id]', 'compare', 'settings/index', 'settings/hub', 'settings/models', 'settings/briefing', 'settings/data', 'settings/health', 'reminders'];
+const SCREENS = ['note', 'item/[id]', 'viewer/[id]', 'chat/[id]', 'conversations', 'task/[id]', 'review/index', 'review/[id]', 'calendar', 'money', 'expense/[id]', 'subscription/[id]', 'search', 'graph', 'entity/[id]', 'compare', 'settings/index', 'settings/hub', 'settings/models', 'settings/briefing', 'settings/data', 'settings/health', 'settings/quick', 'week', 'reminders'];
 
 // An error outside of drawing a screen, for example in a button. It is noted first; then React Native does what it always does.
 const system = ErrorUtils.getGlobalHandler();
@@ -98,6 +99,7 @@ function Main() {
     })();
   }, [hasShareIntent, shareIntent, onboarded, locked, resetShareIntent, router]);
 
+  useQuickActions(onboarded && !locked, usePathname(), (r) => router.push(r as '/'));
   useOpenedFiles(onboarded && !locked, (id) => router.push(`/item/${id}`));
 
   return (

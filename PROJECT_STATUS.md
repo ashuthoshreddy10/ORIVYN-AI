@@ -29,14 +29,16 @@ Driven by `scripts/device/journeys.py` like a person would, on an Android 16 emu
 
 **32-bit phones** (25 December). The first try on a real phone, a Galaxy A13 5G, failed: its Android is 32-bit and the APK was not. The same error came up on a 32-bit Android 11 emulator, and the new APK installs there. On that emulator, without a hub: a PDF read, a recording transcribed, a question answered with the right passage, a restart, no private text in the log. The faster speech engine that a phone uses cannot run on that emulator; compiled from the same source, it transcribed the test recording without a mistake under another ARM emulator (QEMU). Expenses, reminders and all 21 screens were also gone through; the size check there counts selectable text as buttons, which Android 11 reports as such. The 68 checks with a hub were not repeated for 32-bit, nor on the build of 25 December.
 
+**27 December, with the new features and models.** `everyday` (calendar, reading aloud, week, widget, Record button): 13 of 13 on Android 16, and 13 of 13 on Android 11 with the very APK for 32-bit phones. The older journeys with a hub: 58 of 59 in one run. The one that failed was the voice journey: the recording held only the first sentences. With the big language model running beside the emulator, its artificial microphone went silent, in one run completely. With less load the journey recorded, transcribed, suggested tasks and set the reminder, and ten recordings in a row started. The journeys ran a few hours before the last small changes (hub at a new address, a clearer message when no voice is installed, the widget's preview picture); after them, the unit, live and `everyday` tests ran again.
+
 The runs need a quiet computer, because the emulator's microphone drops sound under load.
 
 ## Completed and tested
 
 | Area | How it was tested |
 |---|---|
-| Records, sync, search, dates, money, task and reminder rules, and the features added on 24 December | 175 unit tests. One needs a running hub and is skipped without it |
-| Hub: accounts, separation of users, sync, files, limits, deletion | 44 tests against a real PostgreSQL |
+| Records, sync, search, dates, money, task and reminder rules, and the features added on 24 December | 242 unit tests. One needs a running hub and is skipped without it |
+| Hub: accounts, separation of users, sync, files, limits, deletion | 47 tests against a real PostgreSQL |
 | App core and hub together, with real models | 6 live tests, against the hub from source and in Docker |
 | The six journeys above | Emulator, release build |
 | Reading a Word file and a receipt photo with no hub | Emulator, by hand, airplane mode |
@@ -67,6 +69,23 @@ The runs need a quiet computer, because the emulator's microphone drops sound un
 
 **Fixed on the evening of 24 December:** the library for AI on the phone wrote questions and passages to Android's system log, as token numbers. It now logs only how many. See [Security](docs/SECURITY.md).
 
+## Added on 27 December
+
+| Feature | How it was tested |
+|---|---|
+| Home screen widget: today's tasks, Record, Write | Emulator, Android 16 |
+| Record button in quick settings | Emulator, Android 16 |
+| Answers and notes read aloud, with the phone's own voices | Emulator, in English |
+| Events of the phone's calendar in Today, Calendar and answers; read only when turned on | Unit tests, emulator |
+| Your week: done, late, promised, coming up, with a Sunday notification if wanted | Unit tests, emulator |
+| A hub that got a new address: enter it and stay signed in | Unit test only |
+| Clashes in the days ahead, what others promised you, what you said you would do | Unit tests |
+| Questions with several parts, answered part by part | 13 questions with the hub's model |
+| Telugu and Hindi: dates, times, money, tasks, search, answers | 51 unit tests, 34 questions with the hub's model, a Hindi note on the emulator |
+| Telugu and Hindi speech and photos, on the hub | 12 recorded sentences, one invented bill for each; tests with real files |
+
+For iPhone, reading aloud and the calendar are written but not compiled yet. The widget and the Record button exist only on Android.
+
 ## Works, but not fully tested
 
 | Area | What is missing |
@@ -74,13 +93,13 @@ The runs need a quiet computer, because the emulator's microphone drops sound un
 | AI entirely on the phone (transcription, search by meaning, answers) | Works on the emulator with 4 GB of memory, also in the ARM file. Speed on a phone is unknown. The small model often misses answers, and the app then shows passages: of two easy questions about one invoice it answered one. With 2.5 GB the language model did not start, and the app said so |
 | Consent for an AI service outside the hub | Enforced and tested with a stand-in. No real provider was called |
 | Screen reader | Names and sizes of controls are checked automatically. Nobody has walked through the app with TalkBack |
-| CI | Three hub tests need the speech and language models and are skipped on GitHub (speech, silence, extraction). Run them with `scripts/test-hub.sh` on a computer that has the models |
+| CI | Five hub tests need the models and are skipped on GitHub (speech, Hindi speech, a Telugu photo, silence, extraction). Run them with `scripts/test-hub.sh` on a computer that has the models |
 | Signing with your own key | Set up in the build, never used |
 
 ## Partly done
 
 - **iPhone.** The native part (text recognition, PDF pages, scanning, photo and audio conversion) is written, and the app is set up for iOS. On 24 December 2026 it was built on GitHub's Macs: the conversions passed their tests, and in a simulator the app started, showed its first screen, encrypted its database and kept its data out of iCloud backups. **It has never run on a real iPhone.** Beyond the first screen nothing was tried on iOS: not the six journeys, a hub connection, the scanner, recording or reminders. The features added on 24 December are in the [build of commit 73328ef](https://github.com/ashuthoshreddy10/ORIVYN-AI/actions/runs/51570862344) (25 MB, unsigned), but none of them was tried on iOS, including playing a recording while the iPhone is switched to silent.
-- **Languages.** Search by meaning, date rules and task rules are for English.
+- **Languages.** English, Telugu and Hindi. Speech, photos and search by meaning in Telugu and Hindi need a hub; on the phone alone, search goes by words. The app's own texts are in English. Nobody who speaks them has checked the rules yet. Telugu or Hindi written in English letters is not understood.
 - **Reminders without permission for exact alarms** can come up to an hour late. The app says so.
 
 ## Blocked from outside

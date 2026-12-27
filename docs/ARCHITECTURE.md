@@ -14,9 +14,9 @@ flowchart LR
     API --> Files[(Encrypted files)]
     Worker[Worker] --> PG
     Worker --> Parse[Separate process per file<br/>Docling, PP-OCR, Whisper]
-    Worker --> LLM[llama.cpp<br/>Qwen3.5 2B]
+    Worker --> LLM[llama.cpp<br/>Gemma 4 E2B]
     API --> LLM
-    Worker --> Emb[llama.cpp<br/>bge-small]
+    Worker --> Emb[llama.cpp<br/>EmbeddingGemma 2]
     API --> Emb
   end
   Core <-->|sync, files, questions| API

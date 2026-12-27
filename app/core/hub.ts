@@ -45,6 +45,19 @@ export class Hub {
     return { url: base, email: email.toLowerCase(), access_token: s.access_token, refresh_token: s.refresh_token, user_id: s.user_id, device_id: s.device_id };
   }
 
+  /**
+   * The same hub at a new address, still signed in. Returns the session to keep. It is tried first, on a copy: at a wrong address
+   * this throws and the present session stays as it was.
+   */
+  async moved(url: string): Promise<Session> {
+    let next: Session | null = { ...this.session, url: checkHubUrl(url) };
+    const probe = await send(this.fetcher, `${next.url}/healthz`, { method: 'GET' });
+    if ((await probe.json().catch(() => null) as { ok?: boolean } | null)?.ok !== true) throw new HubError(0, 'not_a_hub', 'There is no hub at this address.');
+    await new Hub(next, this.fetcher, (s) => { next = s; }).status();
+    if (!next) throw new HubError(401, 'signed_out', 'This hub does not know your sign-in. Disconnect and sign in there instead.');
+    return next;
+  }
+
   async request(method: string, path: string, body?: unknown, extra: Record<string, unknown> = {}, retry = true): Promise<Response> {
     const token = this.session.access_token, binary = body instanceof Uint8Array;
     try {

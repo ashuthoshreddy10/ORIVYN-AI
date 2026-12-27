@@ -21,7 +21,7 @@ def packets(path, rate=44100):
     fmt, step, t0 = pb.AudioFormat(samplingRate=rate, channels=pb.AudioFormat.Mono, format=pb.AudioFormat.AUD_FMT_S16), rate // 50, time.time()
     for i in range(0, len(pcm), step):
         yield pb.AudioPacket(format=fmt, timestamp=int(i / rate * 1e6), audio=pcm[i:i + step].tobytes())
-        time.sleep(max(0, t0 + i / rate - 0.1 - time.time()))
+        time.sleep(max(0, t0 + i / rate - 0.25 - time.time()))
 
 
 def play(path):

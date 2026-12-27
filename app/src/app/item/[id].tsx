@@ -1,7 +1,7 @@
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus, type AudioPlayer } from 'expo-audio';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { ArrowLeftRight, Check, Copy, ExternalLink, Eye, MessageCircle, MoreHorizontal, Pause, Pencil, Play, RefreshCw, Trash2, X } from 'lucide-react-native';
+import { ArrowLeftRight, Check, Copy, ExternalLink, Eye, MessageCircle, MoreHorizontal, Pause, Pencil, Play, RefreshCw, Square, Trash2, Volume2, X } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, View, type ScrollViewInstance } from 'react-native';
 import { isoDate, sayDate } from '@core/dates';
@@ -11,6 +11,7 @@ import { related } from '@core/search';
 import { urgentFirst } from '@core/tasks';
 import { getRepo, originalUri, readAgain, useApp } from '@/lib/app';
 import { useQuery } from '@/lib/hooks';
+import { useSpeech } from '@/lib/speak';
 import { radius, space, useTheme } from '@/lib/theme';
 import { Button, Chips, confirm, Field, IconButton, Mark, Notice, problem, Row, Screen, Section, success, T, tap } from '@/ui/kit';
 import { cap, CATEGORY, clock, ItemRow, KIND, statusText, SuggestionCard, TaskRow } from '@/ui/parts';
@@ -28,6 +29,7 @@ export default function ItemScreen() {
   }, ['item', 'attachment', 'chunk', 'fact', 'suggestion', 'task', 'expense', 'subscription', 'mention'], [id]);
   const versions = useQuery((r) => versionsOf(r, id), ['item', 'chunk'], [id]), [seek, setSeek] = useState<{ at: number; n: number } | null>(null);
   useEffect(() => { void getRepo().db.run('INSERT INTO opened VALUES (?, ?) ON CONFLICT(item_id) DO UPDATE SET at = excluded.at', [id, Date.now()]).catch(() => undefined); }, [id]);
+  const speech = useSpeech((e) => problem(e, 'This could not be read aloud'));
   const [menu, setMenu] = useState(false), [editing, setEditing] = useState(false), [showAll, setShowAll] = useState(!!chunk);
   const scroll = useRef<ScrollViewInstance>(null), textAt = useRef(0), jumped = useRef(false);
   const audio = d?.item.kind === 'voice' ? d.files[0] : undefined;
@@ -68,7 +70,10 @@ export default function ItemScreen() {
           {versions?.slice(0, 2).map((v) => <Notice key={v.id} icon={Copy} action={v.same ? 'Open it' : 'See what changed'} onAction={() => router.push(v.same ? `/item/${v.id}` : `/compare?a=${v.newer ? id : v.id}&b=${v.newer ? v.id : id}`)}>{v.same ? `“${v.title}” has the same text.` : `“${v.title}” is ${v.newer ? 'a newer' : 'an earlier'} item with mostly the same text. ${v.changed} ${v.changed === 1 ? 'sentence differs' : 'sentences differ'}.`}</Notice>)}
           {audio && <Player attachment={audio.id} known={audio.duration_ms} seek={seek} />}
           {!!item.summary && <View style={{ marginTop: space.l, flexDirection: 'row', gap: 10 }}><View style={{ paddingTop: 9 }}><Mark origin="inferred" /></View><T as="lead" selectable testID="summary" style={{ flex: 1 }}>{item.summary}</T></View>}
-          {chunks.length > 0 && <Button title="Ask about this" icon={MessageCircle} kind="quiet" onPress={() => router.push(`/chat/new?about=${id}`)} style={{ marginTop: space.l, alignSelf: 'flex-start' }} />}
+          {chunks.length > 0 && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s, marginTop: space.l }}>
+            <Button title="Ask about this" icon={MessageCircle} kind="quiet" onPress={() => router.push(`/chat/new?about=${id}`)} />
+            <Button title={speech.speaking ? 'Stop reading' : 'Read aloud'} icon={speech.speaking ? Square : Volume2} kind="quiet" onPress={() => speech.toggle(chunks.map((c) => c.text).join('\n'))} />
+          </View>}
           {thinking && <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center', marginTop: space.l }}><ActivityIndicator size="small" color={t.accent} /><T as="small" tone="soft">Looking for tasks, dates and people…</T></View>}
 
           {suggestions.length > 0 && <Section title="To review">{suggestions.map((s) => <SuggestionCard key={s.id} s={s} />)}</Section>}

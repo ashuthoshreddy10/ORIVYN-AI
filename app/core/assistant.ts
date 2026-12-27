@@ -5,21 +5,29 @@
  */
 import type { ChatMessage, EmbeddingProvider, LLMProvider } from './ai';
 import { addDays, findDates, findRange, fromIso, isoDate, sayDate, type Range } from './dates';
+import { eventsOn, type ReadEvents } from './events';
+import { indicIntent } from './indic';
+import { isIndic } from './language';
 import { cleanTaskTitle, numbersSupported, rulesExtract, words } from './extract';
-import { expenseTopic, findMoney, formatMoney, monthlyMinor, nextRenewal, toMinor, totals } from './money';
+import { EXPENSE_TOPICS, expenseTopic, findMoney, formatMoney, monthlyMinor, nextRenewal, toMinor, totals } from './money';
 import type { Repo } from './repo';
 import type { AnswerState, Citation, Conversation, Expense, Item, ItemKind, Message, SuggestionBody, Task, TaskPayload } from './schema';
 import { missingTerms, queryTerms, search, searchTerms, type Hit } from './search';
 import { isOverdue } from './tasks';
+import { myPromises, promisedToMe, reviewWeek, sayClash, sayEvent } from './week';
 
 export interface Answer { content: string; citations: Citation[]; state: AnswerState; engine: string | null; suggestionIds?: string[] }
 export interface AskDeps { repo: Repo; llm: LLMProvider | null; embedder: EmbeddingProvider | null; now?: Date; signal?: AbortSignal; onToken?: (t: string) => void;
-  /** Answer from this one saved item only. */ about?: string | null; /** The conversation this belongs to. */ conversation?: string }
+  /** Answer from this one saved item only. */ about?: string | null; /** The conversation this belongs to. */ conversation?: string; /** The phone's calendar, if the person allows it. */ events?: ReadEvents }
 
 type Intent =
   | { type: 'tasks'; view: 'overdue' | 'open' | 'done' | 'range'; range: Range | null }
   | { type: 'subscriptions' }
-  | { type: 'spending'; range: Range }
+  | { type: 'spending'; range: Range; than?: Range; on?: string }
+  | { type: 'day'; range: Range }
+  | { type: 'week' }
+  | { type: 'promises'; whose: 'mine' | 'theirs' }
+  | { type: 'clashes' }
   | { type: 'create'; payload: TaskPayload }
   | { type: 'recall'; range: Range | null }
   | { type: 'search'; range: Range | null; itemKinds?: ItemKind[]; latest: boolean };
@@ -27,12 +35,27 @@ type Intent =
 const TASK_WORDS = /\b(tasks?|to-?dos?|reminders?|deadlines?|due|overdue)\b/i;
 export function detectIntent(q: string, today: string): Intent {
   const s = q.trim(), range = findRange(s, today);
+  const indic = isIndic(s) ? indicIntent(s) : null;
+  if (indic === 'create') { const d = findDates(s, today)[0]; return { type: 'create', payload: { title: cleanTaskTitle(s), due_date: d?.date ?? null, due_time: d?.time ?? null } }; }
+  if (indic === 'tasks') return range ? { type: 'tasks', view: 'range', range } : { type: 'tasks', view: 'open', range: null };
+  if (indic === 'overdue') return { type: 'tasks', view: 'overdue', range: null };
+  if (indic === 'spending') return { type: 'spending', range: range ?? findRange('this month', today)! };
+  if (indic === 'subscriptions') return { type: 'subscriptions' };
+  if (indic === 'day') return { type: 'day', range: range ?? { from: today, to: addDays(today, 6), label: 'in the next 7 days' } };
   const create = /^(?:please\s+)?(?:remind me to|(?:add|create|make|set)(?: me)? (?:a |an )?(?:new )?(?:task|to-?do|reminder)(?: to|:| for)?)\s+(.+)/i.exec(s);
   if (create) {
     const body = create[1]!, d = findDates(body, today)[0];
     return { type: 'create', payload: { title: cleanTaskTitle(body), due_date: d?.date ?? null, due_time: d?.time ?? null } };
   }
   if (/\b(?:did|have) i (?:ever |already )?ask(?:ed)? (?:you|about|today|yesterday|last|this)\b|\bi(?:'ve| have)? (?:already )?asked you\b|\bmy (?:earlier|previous|past|last|recent) questions?\b/i.test(s)) return { type: 'recall', range };
+  if (/^(?:(?:what|which things) (?:did|have) i promised?|(?:list |show )?my (?:open )?promises)(?: to do)?\W*$/i.test(s)) return { type: 'promises', whose: 'mine' };
+  if (/^(?:(?:what|who) (?:did|has|have|do|does)? ?(?:people|others|everyone|anyone|somebody|someone)?\s*(?:owes?|promised?) me|(?:what|who) am i (?:still )?waiting (?:for|on))\W*$/i.test(s)) return { type: 'promises', whose: 'theirs' };
+  if (/\b(?:summar\w+|sum up|review|recap|how was|how did)\b.*\b(?:my|this|last|the) week\b/i.test(s)) return { type: 'week' };
+  if (/\b(?:do i have|are there|any|my|am i)\b.*\b(?:conflicts?|clash(?:es)?|overlap(?:s|ping)?|double[- ]booked)\b/i.test(s)) return { type: 'clashes' };
+  if (/\b(?:calendar|agenda|appointments?|events?|schedule)\b/i.test(s) && /^(?:what|which|show|list|any|do i|is there|are there|my)\b/i.test(s) && !/\b(?:said|discuss|mention|about|with|cost|note|document|email|letter)\w*\b/i.test(s)) {
+    const d = findDates(s, today)[0]?.date;
+    return { type: 'day', range: range ?? (d ? { from: d, to: d, label: sayDate(d, today) } : { from: today, to: addDays(today, 6), label: 'in the next 7 days' }) };
+  }
   const aboutDoc = /\b(document|pdf|contract|invoice|letter|note|recording|meeting|file|photo|email|report|that|application|lease|receipt)\b/i.test(s);
   if (!aboutDoc && (/\b(what|which|show|list|any|how many|do i have)\b.*\b(tasks?|to-?dos?|reminders?|deadlines?)\b/i.test(s) || /\bwhat(?:'s| is)?\b.*\b(overdue|due)\b/i.test(s)
     || /\bwhat (?:do|did|must|should) i (?:still )?(?:need|have)?\s*(?:to )?(?:do|complete|finish|get done)\b(?!\s+(?:about|differently|with|if|when|for|in|after|before)\b)/i.test(s) || /^(?:my )?(?:open |overdue )?tasks?\??$/i.test(s))) {
@@ -41,14 +64,32 @@ export function detectIntent(q: string, today: string): Intent {
     return range ? { type: 'tasks', view: 'range', range } : { type: 'tasks', view: 'open', range: null };
   }
   if (/\bsubscriptions?\b/i.test(s) && !aboutDoc) return { type: 'subscriptions' };
-  if (/\b(how much|total|what)\b.*\b(spen[dt]|spending|expenses?)\b/i.test(s) || /^(?:my )?(?:spending|expenses)\b/i.test(s)) {
-    return { type: 'spending', range: range ?? findRange('this month', today)! };
+  if (/\b(how much|total|what)\b.*\b(spen[dt]|spending|expenses?)\b/i.test(s) || /^(?:my )?(?:spending|expenses)\b/i.test(s) || /\b(?:did|have|do|am) i (?:spen[dt]|spending) (?:more|less)\b/i.test(s)) {
+    return { type: 'spending', ...spendingQuestion(s, today) };
   }
   const kinds: ItemKind[] = [];
   if (/\b(pdf|document|contract|invoice|lease|form|file)s?\b/i.test(s)) kinds.push('document', 'photo');
   if (/\b(photo|picture|screenshot|scan)s?\b/i.test(s)) kinds.push('photo');
   if (/\b(recording|voice|audio|said|discuss(?:ed)?|meeting|conversation)\b/i.test(s)) kinds.push('voice', 'note', 'document');
   return { type: 'search', range: TASK_WORDS.test(s) ? null : range, itemKinds: kinds.length ? [...new Set(kinds)] : undefined, latest: /\b(last|latest|most recent|previous)\b/i.test(s) && !/\blast (week|month|year)\b/i.test(s) };
+}
+
+const THAN = /\b(?:compared? (?:to|with)|versus|vs\.?|than|against)\b/i;
+/** "How much did I spend on food this month compared to last month?" */
+function spendingQuestion(s: string, today: string): { range: Range; than?: Range; on?: string } {
+  const cut = THAN.exec(s), first = cut ? s.slice(0, cut.index) : s, second = cut ? s.slice(cut.index) : '';
+  const other = second ? findRange(second.replace(THAN, 'in'), today) ?? undefined : undefined;
+  const range = findRange(first, today) ?? findRange('this month', today)!;
+  const on = /\bspen[dt](?:ing)? (?:.*?\b)?(?:on|at|for) (?:the |my )?([\p{L}][\p{L}\p{N}&' -]*)/iu.exec(first)?.[1]?.replace(/\s*\b(?:in|during|from|since|for|this|last|next|today|yesterday|so far)\b.*$/i, '').trim();
+  return { range, ...(other && other.from !== range.from ? { than: other } : {}), ...(on && !/^(?:it|that|everything|things?|average|total)$/i.test(on) ? { on } : {}) };
+}
+const FOOD = /^(?:food|eating|meals?)$/i;
+/** By topic when the word is one, else by the shop's name or the note. */
+function spentOn(rows: Expense[], on: string): Expense[] {
+  const w = on.toLowerCase(), topics = FOOD.test(w) ? ['groceries', 'eating out'] : EXPENSE_TOPICS.filter((t) => t === w || t === w.replace(/s$/, ''));
+  if (topics.length) return rows.filter((r) => topics.includes(r.category));
+  const want = words(on);
+  return rows.filter((r) => { const have = words(`${r.merchant} ${r.note ?? ''} ${r.category ?? ''}`); return want.length > 0 && want.every((x) => have.some((h) => h.startsWith(x) || (x.length > 3 && x.startsWith(h) && h.length > 3))); });
 }
 
 /**
@@ -91,7 +132,7 @@ async function recall(question: string, range: Range | null, d: AskDeps, today: 
   return { content: lines.length ? `You asked before:\n${lines.join('\n')}` : `I found no earlier question${terms.length ? ' about that' : ''}${range ? ` from ${range.label}` : ''}.`, citations, state: 'data', engine: null };
 }
 
-async function answerFromRecords(intent: Exclude<Intent, { type: 'search' | 'create' | 'recall' }>, repo: Repo, now: Date): Promise<Answer> {
+async function answerFromRecords(intent: Extract<Intent, { type: 'tasks' | 'subscriptions' | 'spending' }>, repo: Repo, now: Date): Promise<Answer> {
   const today = isoDate(now), done = (content: string, citations: Citation[] = []): Answer => ({ content, citations, state: 'data', engine: null });
   if (intent.type === 'tasks') {
     const { view, range } = intent;
@@ -128,11 +169,50 @@ async function answerFromRecords(intent: Exclude<Intent, { type: 'search' | 'cre
       subs.map((s, i) => ({ n: i + 1, kind: 'subscription', id: s.id, item_id: s.item_id, label: s.name, page: null, t0: null, quote: '' })));
   }
   const { range } = intent;
-  const rows = await repo.list('expense', 'spent_on >= ? AND spent_on <= ?', [range.from, range.to], 'ORDER BY amount_minor DESC');
-  if (!rows.length) return done(`No expenses are recorded for ${range.label}.`);
+  const within = async (r: Range) => { const all = await repo.list('expense', 'spent_on >= ? AND spent_on <= ?', [r.from, r.to], 'ORDER BY amount_minor DESC'); return intent.on ? spentOn(all, intent.on) : all; };
+  const rows = await within(range), about = intent.on ? ` on ${intent.on}` : '';
+  if (intent.than) {
+    const now_ = new Map(totals(rows)), then = new Map(totals(await within(intent.than))), all = [...new Set([...now_.keys(), ...then.keys()])];
+    if (!all.length) return done(`No expenses${about} are recorded for ${range.label} or ${intent.than.label}.`);
+    // Different currencies are never added together, so each one gets its own line.
+    const line = all.map((c) => { const a = now_.get(c) ?? 0, b = then.get(c) ?? 0; return `${formatMoney(a, c)} ${range.label}, ${formatMoney(b, c)} ${intent.than!.label}: ${a === b ? 'the same' : `${formatMoney(Math.abs(a - b), c)} ${a > b ? 'more' : 'less'}`}`; });
+    const running = range.to > today && range.from <= today ? ` ${range.label.replace(/^./, (x) => x.toUpperCase())} is not over yet.` : '';
+    return done(`Recorded expenses${about}: ${line.length > 1 ? `\n- ${line.join('\n- ')}` : `${line[0]}.`}${running}`, rows.slice(0, 3).map((e, i) => ({ n: i + 1, kind: 'expense', id: e.id, item_id: e.item_id, label: e.merchant, page: null, t0: null, quote: '' })));
+  }
+  if (!rows.length) return done(`No expenses${about} are recorded for ${range.label}.`);
   const sum = totals(rows).map(([c, v]) => formatMoney(v, c)).join(' + '), top = rows.slice(0, 5);
-  return done(`Recorded expenses for ${range.label} add up to ${sum} across ${plural(rows.length, 'entry').replace('entrys', 'entries')}. The largest:\n${top.map((e, i) => `- ${e.merchant || 'Unnamed'}: ${formatMoney(e.amount_minor, e.currency)} [${i + 1}]`).join('\n')}`,
+  return done(`Recorded expenses${about} for ${range.label} add up to ${sum} across ${plural(rows.length, 'entry').replace('entrys', 'entries')}. The largest:\n${top.map((e, i) => `- ${e.merchant || 'Unnamed'}: ${formatMoney(e.amount_minor, e.currency)} [${i + 1}]`).join('\n')}`,
     top.map((e, i) => ({ n: i + 1, kind: 'expense', id: e.id, item_id: e.item_id, label: e.merchant, page: null, t0: null, quote: '' })));
+}
+
+async function calendarLines(d: AskDeps, range: Range, now: Date): Promise<string> {
+  const today = isoDate(now), from = range.from < today ? today : range.from, events = d.events && range.to >= from ? await d.events(from, range.to) : [], lines: string[] = [];
+  for (let day = from; day <= range.to && lines.length < 15; day = addDays(day, 1)) for (const e of eventsOn(events, day)) lines.push(`- ${sayEvent(e, day)}${range.from === range.to ? '' : `, ${sayDate(day, today)}`}`);
+  return lines.length ? `\n\nIn your calendar:\n${lines.join('\n')}` : '';
+}
+/** Questions about the day, the week, promises and clashes. Answered by code, like tasks and money. */
+async function answerAboutTime(intent: Extract<Intent, { type: 'day' | 'week' | 'promises' | 'clashes' }>, d: AskDeps, now: Date): Promise<Answer> {
+  const { repo } = d, today = isoDate(now), citations: Citation[] = [], done = (content: string): Answer => ({ content, citations, state: 'data', engine: null });
+  const cite = (c: Omit<Citation, 'n' | 'page' | 't0'>) => { citations.push({ ...c, n: citations.length + 1, page: null, t0: null }); return `[${citations.length}]`; };
+  const task = (t: Task) => `- ${t.title}${t.due_date ? `, ${isOverdue(t, now) ? 'was due' : 'due'} ${sayDate(t.due_date, today)}` : ''} ${cite({ kind: 'task', id: t.id, item_id: t.item_id, label: t.title, quote: '' })}`;
+  const part = (title: string, lines: string[]) => (lines.length ? `\n\n${title}\n${lines.slice(0, 8).join('\n')}` : '');
+  if (intent.type === 'day') {
+    const a = await answerFromRecords({ type: 'tasks', view: 'range', range: intent.range }, repo, now), events = await calendarLines(d, intent.range, now);
+    return { ...a, content: `${events ? events.trim() : d.events ? `Nothing is in your calendar ${intent.range.label}.` : 'ORIVYN does not read your calendar. You can turn that on in Settings, under Home and briefing.'}\n\n${a.content}` };
+  }
+  if (intent.type === 'promises' && intent.whose === 'theirs') {
+    const list = await promisedToMe(repo, now);
+    return done(list.length ? `In your notes and recordings, others said they would:\n${list.slice(0, 8).map((p) => `- ${p.who}: ${p.what}${p.due ? `, by ${sayDate(p.due, today)}` : ''} ${cite({ kind: 'item', id: p.item.id, item_id: p.item.id, label: p.item.title || 'Untitled', quote: p.quote })}`).join('\n')}` : 'I found nothing in your notes and recordings that others promised you.');
+  }
+  if (intent.type === 'promises') {
+    const { waiting, late } = await myPromises(repo, now);
+    if (!waiting.length && !late.length) return done('Nothing you said you would do is late or waiting for an answer.');
+    return done(`${part('Late:', late.map(task))}${part('Said, but not in your tasks yet:', waiting.map((s) => `- ${(s.payload as TaskPayload).title} ${cite({ kind: 'item', id: s.item_id!, item_id: s.item_id, label: 'Where you said it', quote: s.quote })}`))}`.trim());
+  }
+  const w = await reviewWeek(repo, now, (await d.events?.(today, addDays(today, 7))) ?? []);
+  if (intent.type === 'clashes') return done(w.clashes.length ? `In the next 7 days:\n${w.clashes.map((c) => `- ${sayClash(c, today)}`).join('\n')}` : `Nothing overlaps in the next 7 days, as far as ${d.events ? 'your tasks and calendar say' : 'your tasks say. ORIVYN does not read your calendar'}.`);
+  const spent = w.spent.map(([c, v]) => formatMoney(v, c)).join(' + ');
+  return done(`In the last 7 days you finished ${plural(w.done.length, 'task')} and saved ${plural(w.saved.length, 'item')}.${spent ? ` Recorded expenses: ${spent}.` : ''}${part('Done:', w.done.map((t) => `- ${t.title} ${cite({ kind: 'task', id: t.id, item_id: t.item_id, label: t.title, quote: '' })}`))}${part('Late:', w.late.map(task))}${part('Coming up:', w.ahead.map(task))}${part('Overlapping:', w.clashes.map((c) => `- ${sayClash(c, today)}`))}`);
 }
 
 export interface Evidence { citation: Citation; text: string; date: string }
@@ -229,7 +309,7 @@ export function reattribute(content: string, evidence: Evidence[]): string {
 }
 
 /** Keeps valid [n] markers, renumbers nothing, and decides whether the answer has earned the "grounded" label. */
-export function verify(raw: string, evidence: Evidence[]): { content: string; used: Evidence[]; state: AnswerState; invented?: boolean } {
+export function verify(raw: string, evidence: Evidence[], worked: string[] = []): { content: string; used: Evidence[]; state: AnswerState; invented?: boolean; translated?: boolean } {
   const cleaned = raw.replace(/<think>[\s\S]*?<\/think>/g, '').replace(/\[(\d+(?:\s*,\s*\d+)*)\]/g, (_, list: string) => {
     const ok = [...new Set(list.split(',').map((x) => Number(x.trim())))].filter((n) => n >= 1 && n <= evidence.length);
     return ok.map((n) => `[${n}]`).join('');
@@ -238,11 +318,20 @@ export function verify(raw: string, evidence: Evidence[]): { content: string; us
   if (!content || content.toLowerCase().replace(/’/g, "'").includes("couldn't find anything")) return { content: NOTHING, used: [], state: 'no_evidence' };
   const cited = [...new Set([...content.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])))].sort((a, b) => a - b);
   const used = evidence.filter((e) => cited.includes(e.citation.n));
-  const source = used.map((e) => `${e.text} ${e.date} ${e.citation.label}`).join('\n'), plain = content.replace(/\[\d+\]/g, '');
+  const extra = worked.length ? `\n${worked.join(' ; ')}` : '', source = used.map((e) => `${e.text} ${e.date} ${e.citation.label}`).join('\n') + extra, plain = content.replace(/\[\d+\]/g, '');
   const terms = words(plain), have = new Set(words(source)), share = terms.length ? terms.filter((w) => have.has(w)).length / terms.length : 0;
   const claim = plain.replace(/^\s*\d+[.)]\s/gm, ''), good = used.length > 0 && numbersSupported(claim, source) && share >= 0.35;
-  const all = evidence.map((e) => `${e.text} ${e.date} ${e.citation.label}`).join('\n');
-  return { content, used, state: good ? 'grounded' : 'unverified', invented: !good && !numbersSupported(claim, all) };
+  const all = evidence.map((e) => `${e.text} ${e.date} ${e.citation.label}`).join('\n') + extra;
+  // A question in English about a note in Telugu: words cannot be compared, numbers still can.
+  const translated = used.length > 0 && isIndic(claim) !== isIndic(used.map((e) => e.text).join(' ')) && numbersSupported(claim, source);
+  return { content, used, translated, state: good ? 'grounded' : 'unverified', invented: !good && !numbersSupported(claim, all) };
+}
+
+/** A name the question gives and the answer repeats, that none of the cited sources mentions. */
+export function swappedName(question: string, answer: string, used: Evidence[]): boolean {
+  if (!used.length) return false;
+  const names = [...question.matchAll(/(?<=[^.!?\s]\s+)\p{Lu}[\p{L}\p{M}]{2,}/gu)].map((m) => m[0]), have = new Set(words(used.map((e) => `${e.citation.label} ${e.text}`).join(' '))), said = new Set(words(answer));
+  return names.some((n) => { const [w] = words(n); return !!w && said.has(w) && !have.has(w); });
 }
 
 const CHECK = 'Decide whether the passage answers the question. It counts only if the passage says it about the same person, thing or event as the question. Different words for the same thing are fine.';
@@ -258,6 +347,45 @@ async function answers(question: string, used: Evidence[], llm: LLMProvider): Pr
   } catch { return null; }
 }
 
+/** Questions that need more than one look: comparisons, and two questions in one. */
+const SEVERAL = /\b(?:compare|compared|versus|vs|difference between|both|cheaper|cheapest|dearer|more expensive|costs? (?:more|less)|earlier|later|sooner|longer|shorter|which of|before or after|and (?:what|who|whom|when|where|why|how|which|did|does|do|is|was|were|are))\b/i;
+const SPLIT = `Split the question into the separate things that have to be looked up, each as a complete question of its own.
+- One to three questions. Keep every name and detail. Replace words like "it", "they" and "their" by what they stand for.
+- If one look-up is enough, return the question unchanged.`;
+/**
+ * Looks up each part on its own, so that a well-covered part cannot crowd out the other. A part that nothing answers is named by the
+ * app itself and not left to the model. Null: this is a question like any other.
+ */
+async function inSteps(question: string, d: AskDeps, today: string): Promise<Answer | null> {
+  const llm = d.llm!;
+  let parts: string[] = [];
+  try {
+    const r = await llm.json([{ role: 'system', content: SPLIT }, { role: 'user', content: question }], { type: 'object', properties: { questions: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 3 } }, required: ['questions'], additionalProperties: false }, 160) as { questions?: unknown } | null;
+    parts = Array.isArray(r?.questions) ? [...new Set(r.questions.filter((x): x is string => typeof x === 'string' && x.trim().length > 3).map((x) => x.trim()))].slice(0, 3) : [];
+  } catch { return null; }
+  if (parts.length < 2) return null;
+  const found: { part: string; evidence: Evidence[] }[] = [], open: string[] = [];
+  for (const part of parts) {
+    if (d.signal?.aborted) return null;
+    const { evidence } = await gather(d.repo, part, detectIntentSearch(part, today), d.embedder, Math.floor(llm.budget / parts.length));
+    // Each part has to be answered by something, or it counts as not saved.
+    if (evidence.length && (await answers(part, evidence.slice(0, 3), llm))) found.push({ part, evidence: evidence.slice(0, 3) }); else open.push(part);
+  }
+  if (!found.length) return null; // the usual way may still find something for the question as a whole
+  const all: Evidence[] = [];
+  for (const f of found) for (const e of f.evidence) if (!all.some((x) => x.citation.id === e.citation.id)) all.push({ ...e, citation: { ...e.citation, n: all.length + 1 } });
+  const sources = all.map((e) => `[${e.citation.n}] ${e.citation.label}${e.date ? ` (saved ${e.date})` : ''}\n${e.text}`).join('\n\n');
+  let raw = '';
+  try {
+    for await (const t of llm.stream([{ role: 'system', content: SYSTEM }, { role: 'user', content: `Today is ${today}.\n\nSources:\n${sources}\n\nAnswer each of these, then the question as a whole if they are enough for it:\n${found.map((f) => `- ${f.part}`).join('\n')}\n\nQuestion: ${open.length ? found.map((f) => f.part).join(' ') : question}` }], 400, d.signal)) { raw += t; d.onToken?.(t); }
+  } catch (e) { if (d.signal?.aborted) throw e; return passages(all, UNSURE); }
+  // A difference between two of the amounts is worked out, not invented.
+  const paid = all.flatMap((e) => findMoney(e.text).map((m) => ({ ...m, from: e.citation.id }))), gaps = paid.flatMap((a) => paid.filter((b) => b.from !== a.from && b.currency === a.currency && b.amount < a.amount).map((b) => String(Math.round((a.amount - b.amount) * 100) / 100)));
+  const v = verify(raw, all, gaps), rest = open.length ? `\n\nI found nothing you've saved about: ${open.join(' ')}` : '';
+  if (v.state === 'no_evidence' || v.invented) { const p = passages(all, UNSURE); return { ...p, content: p.content + rest }; }
+  return { content: v.content + rest, citations: (v.used.length ? v.used : all).map((e) => e.citation), state: v.state, engine: llm.label };
+}
+
 export async function ask(question: string, history: Message[], d: AskDeps): Promise<Answer> {
   const now = d.now ?? new Date(), today = isoDate(now), intent = detectIntent(question, today);
   const said: SuggestionBody[] = intent.type === 'create' ? [{ type: 'task', payload: intent.payload }] : intent.type === 'search' ? detectStatement(question, today, await d.repo.list('expense', "category <> ''", [], 'ORDER BY created_at DESC LIMIT 500')) : [];
@@ -268,11 +396,17 @@ export async function ask(question: string, history: Message[], d: AskDeps): Pro
     return { content: said.length > 1 ? `Add these ${said.length} tasks?` : first!.type === 'task' ? `Add this task${due}?` : 'Record this expense?', citations: [], state: 'action', engine: null, suggestionIds: ids };
   }
   if (intent.type === 'recall') return recall(question, intent.range, d, today);
-  if (intent.type !== 'search' && !d.about) return answerFromRecords(intent as Parameters<typeof answerFromRecords>[0], d.repo, now);
+  if (!d.about && (intent.type === 'day' || intent.type === 'week' || intent.type === 'promises' || intent.type === 'clashes')) return answerAboutTime(intent, d, now);
+  if (!d.about && intent.type !== 'search') {
+    const a = await answerFromRecords(intent as Parameters<typeof answerFromRecords>[0], d.repo, now);
+    if (intent.type === 'tasks' && intent.view === 'range' && intent.range) a.content += await calendarLines(d, intent.range, now);
+    return a;
+  }
 
   // A short follow-up ("and when is it due?") only makes sense together with the question before it.
   const previous = history.filter((m) => m.role === 'user').at(-1)?.content;
   const followUp = previous && (queryTerms(question).length <= 2 || /^(and|but|what about|how about|when|who|where|why)\b.*\b(it|that|they|them|this|he|she)\b/i.test(question));
+  if (d.llm && d.llm.place !== 'device' && !followUp && !d.about && SEVERAL.test(question)) { const a = await inSteps(question, d, today); if (a) return a; }
   const query = followUp ? `${previous} ${question}` : question;
   const { evidence, weak } = await gather(d.repo, query, followUp || intent.type !== 'search' ? detectIntentSearch(query, today) : intent, d.embedder, d.llm?.budget ?? 4000, d.about);
   if (!evidence.length || (weak && !d.llm)) return { content: NOTHING, citations: [], state: 'no_evidence', engine: null };
@@ -299,13 +433,15 @@ export async function ask(question: string, history: Message[], d: AskDeps): Pro
     const best = evidence.slice(0, 1); // the model may have overlooked it among the others
     return (await answers(query, best, d.llm)) ? passages(best, UNSURE) : { content: NOTHING, citations: [], state: 'no_evidence', engine: d.llm.label };
   }
+  // "When is Birgit moving?" answered with "Birgit is moving in March", from a note about Aunt Helga: the words fit, the person does not.
+  if (!v.translated && swappedName(question, v.content, v.used)) return passages(v.used, UNSURE);
   if (v.invented) return passages(v.used.length ? v.used : evidence, UNSURE); // a wrong number is worse than a plain quote
   // When the source has every word of the question, it is about the same thing. The latest item and a whole item are chosen by other means than words.
   const cited = v.used.length ? v.used : evidence, chosen = WHOLE.test(query) || (intent.type === 'search' && intent.latest);
   const doubtful = !chosen && (weak || missingTerms(query, cited.map((e) => `${e.citation.label} ${e.text}`).join(' ')).length > 0);
   const sure = doubtful ? await answers(query, cited, d.llm) : true;
   if (sure === false) return passages(cited, UNSURE);
-  if (doubtful && v.state !== 'grounded') return sure ? passages(cited, UNSURE) : { content: NOTHING, citations: [], state: 'no_evidence', engine: d.llm.label };
+  if (doubtful && v.state !== 'grounded' && !(sure && v.translated)) return sure ? passages(cited, UNSURE) : { content: NOTHING, citations: [], state: 'no_evidence', engine: d.llm.label };
   if (sure === null) v.state = 'unverified';
   return { content: v.content, citations: (v.used.length ? v.used : v.state === 'unverified' ? evidence : []).map((e) => e.citation), state: v.state, engine: d.llm.label };
 }

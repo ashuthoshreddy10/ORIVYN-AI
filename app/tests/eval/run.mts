@@ -11,6 +11,7 @@ import { embedPending, enrich, itemText, review } from '../../core/pipeline';
 import type { Repo } from '../../core/repo';
 import { groupByItem, search } from '../../core/search';
 import { newRepo, note } from '../helpers';
+import { directEmbedder, directLlm } from './direct';
 import { DOCS, FRESH, FRESH_NONE, HELD_DOCS, HELD_NONE, HELD_NOTES, HELD_QUESTIONS, LAST_NONE, LAST_NOTES, LAST_QUESTIONS, NEW_NONE, NEW_NOTES, NEW_QUESTIONS, NOTES, QUESTIONS, UNANSWERABLE } from './data';
 
 const [part = 'retrieval', label = 'hub'] = process.argv.slice(2), HUB = process.env.HUB_URL ?? 'http://127.0.0.1:8000', NOW = new Date('2026-12-08T09:00:00');
@@ -24,8 +25,10 @@ async function pool<T, R>(items: T[], width: number, fn: (x: T) => Promise<R>): 
 }
 
 const web = (u: string, i: Record<string, unknown>) => fetch(u, i as RequestInit);
-const session = await Hub.open(HUB, 'register', `eval-${Date.now()}@example.com`, 'evaluation only account', 'eval', web);
-const hub = new Hub(session, web, () => undefined), base = new HubLLM(hub, 'hub', label), embedder = new HubEmbedder(hub, 'hub', 'bge-small-en-v1.5');
+/** With LLM_PORT and EMBED_PORT set, two llama.cpp servers are asked directly and no hub is needed. */
+const { LLM_PORT, EMBED_PORT } = process.env, straight = !!(LLM_PORT && EMBED_PORT);
+const session = straight ? null! : await Hub.open(HUB, 'register', `eval-${Date.now()}@example.com`, 'evaluation only account', 'eval', web);
+const hub = straight ? null! : new Hub(session, web, () => undefined), base: LLMProvider = straight ? directLlm(LLM_PORT, label) : new HubLLM(hub, 'hub', label), embedder: EmbeddingProvider = straight ? directEmbedder(EMBED_PORT) : new HubEmbedder(hub, 'hub', 'embeddinggemma-2');
 /** Counts prompt and answer size on the way through. Tokens are estimated at 4 characters each, because the hub does not report them. */
 function metered() {
   const use = { in: 0, out: 0, first: 0 }, size = (m: ChatMessage[]) => m.reduce((n, x) => n + x.content.length, 0);
@@ -105,4 +108,4 @@ try {
   mkdirSync('../docs/eval', { recursive: true });
   writeFileSync(`../docs/eval/${part}-${label}.json`, `${JSON.stringify(result, null, 1)}\n`);
   console.log(JSON.stringify(result, null, 1));
-} finally { await hub.deleteAccount('evaluation only account'); }
+} finally { if (!straight) await hub.deleteAccount('evaluation only account'); }

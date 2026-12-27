@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="orivyn_widget">Today</string>
+  <string name="orivyn_widget_about">Today\'s tasks, and one tap to record or write.</string>
+  <string name="orivyn_widget_empty">Open ORIVYN once to fill this.</string>
+  <string name="orivyn_widget_none">Nothing is due today.</string>
+  <string name="orivyn_widget_late">%1$d overdue</string>
+  <plurals name="orivyn_widget_due"><item quantity="one">%1$d task to do</item><item quantity="other">%1$d tasks to do</item></plurals>
+  <string name="orivyn_widget_record">Record</string>
+  <string name="orivyn_widget_record_say">Record a voice note</string>
+  <string name="orivyn_widget_write">Write</string>
+  <string name="orivyn_widget_write_say">Write a note</string>
+  <string name="orivyn_tile">Record</string>
+  <color name="orivyn_widget_paper">#FFFFFF</color>
+  <color name="orivyn_widget_sunk">#ECEEEA</color>
+  <color name="orivyn_widget_ink">#14181A</color>
+  <color name="orivyn_widget_soft">#535C5E</color>
+  <color name="orivyn_widget_late">#96530A</color>
+  <color name="orivyn_widget_accent">#0F6B5C</color>
+  <color name="orivyn_widget_on_accent">#FFFFFF</color>
+</resources>

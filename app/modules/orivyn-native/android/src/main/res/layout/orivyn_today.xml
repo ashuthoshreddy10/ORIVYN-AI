@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="14dp" android:background="@drawable/orivyn_widget_back">
+  <TextView android:id="@+id/date" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:textSize="16sp" android:textStyle="bold" android:textColor="@color/orivyn_widget_ink" />
+  <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="2" android:ellipsize="end" android:textSize="13sp" android:textColor="@color/orivyn_widget_soft" />
+  <TextView android:id="@+id/row1" android:layout_width="match_parent" android:layout_height="30dp" android:gravity="center_vertical" android:ellipsize="end" android:maxLines="1" android:textSize="15sp" android:textColor="@color/orivyn_widget_ink" android:visibility="gone" />
+  <TextView android:id="@+id/row2" android:layout_width="match_parent" android:layout_height="30dp" android:gravity="center_vertical" android:ellipsize="end" android:maxLines="1" android:textSize="15sp" android:textColor="@color/orivyn_widget_ink" android:visibility="gone" />
+  <TextView android:id="@+id/row3" android:layout_width="match_parent" android:layout_height="30dp" android:gravity="center_vertical" android:ellipsize="end" android:maxLines="1" android:textSize="15sp" android:textColor="@color/orivyn_widget_ink" android:visibility="gone" />
+  <TextView android:id="@+id/row4" android:layout_width="match_parent" android:layout_height="30dp" android:gravity="center_vertical" android:ellipsize="end" android:maxLines="1" android:textSize="15sp" android:textColor="@color/orivyn_widget_ink" android:visibility="gone" />
+  <TextView android:id="@+id/row5" android:layout_width="match_parent" android:layout_height="30dp" android:gravity="center_vertical" android:ellipsize="end" android:maxLines="1" android:textSize="15sp" android:textColor="@color/orivyn_widget_ink" android:visibility="gone" />
+  <TextView android:id="@+id/row6" android:layout_width="match_parent" android:layout_height="30dp" android:gravity="center_vertical" android:ellipsize="end" android:maxLines="1" android:textSize="15sp" android:textColor="@color/orivyn_widget_ink" android:visibility="gone" />
+  <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+    <LinearLayout android:id="@+id/record" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:orientation="horizontal" android:gravity="center" android:background="@drawable/orivyn_widget_main" android:contentDescription="@string/orivyn_widget_record_say">
+      <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/orivyn_mic" android:tint="@color/orivyn_widget_on_accent" android:importantForAccessibility="no" />
+      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="@string/orivyn_widget_record" android:textSize="14sp" android:textStyle="bold" android:textColor="@color/orivyn_widget_on_accent" android:maxLines="1" />
+    </LinearLayout>
+    <FrameLayout android:layout_width="8dp" android:layout_height="1dp" />
+    <LinearLayout android:id="@+id/write" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:orientation="horizontal" android:gravity="center" android:background="@drawable/orivyn_widget_quiet" android:contentDescription="@string/orivyn_widget_write_say">
+      <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/orivyn_pen" android:tint="@color/orivyn_widget_ink" android:importantForAccessibility="no" />
+      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="@string/orivyn_widget_write" android:textSize="14sp" android:textStyle="bold" android:textColor="@color/orivyn_widget_ink" android:maxLines="1" />
+    </LinearLayout>
+  </LinearLayout>
+</LinearLayout>

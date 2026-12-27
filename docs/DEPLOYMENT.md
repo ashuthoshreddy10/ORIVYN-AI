@@ -5,14 +5,14 @@ The app needs no server. Run a hub if you want sync between phones, a copy of yo
 ## What the hub needs
 
 - Any machine with Docker, 4 CPU cores and 8 GB of memory. No graphics card.
-- About 6 GB of disk for images and models, plus your files.
+- About 9 GB of disk for images and models, plus your files.
 - The phone must be able to reach it.
 
 ## Start it
 
 ```bash
 cp .env.example .env            # then set ORIVYN_SECRET and POSTGRES_PASSWORD, each from: openssl rand -hex 32
-bash scripts/fetch-models.sh    # about 1.4 GB, verified by checksum. Add --small for a smaller language model
+bash scripts/fetch-models.sh    # about 3.8 GB, verified by checksum; Telugu and Hindi speech needs Python with NumPy. Add --small for a smaller language model
 docker compose up -d --build
 curl http://127.0.0.1:8000/healthz
 ```
@@ -52,8 +52,11 @@ hub.example.com {
 | `ORIVYN_LLM_LANES` | `2` | Items the language model reads at once. Keep it below the number of server slots |
 | `ORIVYN_LLM_URL`, `_MODEL`, `_API_KEY` | bundled server | Any OpenAI-compatible server |
 | `ORIVYN_EMBED_URL`, `ORIVYN_EMBED_MODEL` | bundled server | The same for search by meaning |
-| `ORIVYN_WHISPER_MODEL` | `ggml-base-q5_1.bin` | Path to a whisper.cpp model |
+| `ORIVYN_WHISPER_MODEL` | `ggml-base-q5_1.bin` | Path to a whisper.cpp model. `whisper-small-te-q8_0.bin`, `whisper-small-hi-q8_0.bin`, `ocr-te.onnx` and `ocr-devanagari.onnx` in the same folder are used when present |
+| `ORIVYN_CHAT_FILE` | `gemma-4-e2b-q4_0.gguf` | Language model file of the bundled server. Set `ORIVYN_LLM_MODEL` to its name, which the app shows |
 | `ORIVYN_LOCAL_AI_HOSTS` | the bundled ones | JSON list of hosts that belong to this installation. All others need consent from each user |
+
+If the router gives the computer a new address, put it in `ORIVYN_BIND`, run `docker compose up -d`, and enter it in the app under *Settings, Hub*. Reserving the address in the router avoids this.
 
 ## Back up and restore
 

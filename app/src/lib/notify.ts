@@ -5,6 +5,7 @@ import { addDays, fromIso, isoDate } from '@core/dates';
 import type { Repo } from '@core/repo';
 import { completeTask, planReminders, type Reminder } from '@core/tasks';
 import type { Settings } from './app';
+import { readEvents } from './calendar';
 
 const { DATE } = Notifications.SchedulableTriggerInputTypes;
 let ready = false;
@@ -41,8 +42,15 @@ async function refresh(repo: Repo, settings: Settings): Promise<void> {
     const time = `${String(settings.hour).padStart(2, '0')}:00`;
     let day = isoDate(now);
     if (fromIso(day, time) <= now) day = addDays(day, 1);
-    const at = fromIso(day, time), b = await briefing(repo, at, settings.name);
+    const at = fromIso(day, time), b = await briefing(repo, at, settings.name, await readEvents(day, day));
     want.set(`briefing@${at.getTime()}#${b.line}`, { key: 'briefing', at: at.getTime(), title: b.greeting, body: b.line, route: '/', channel: 'briefing', category: undefined });
+  }
+  if (settings.weekly) {
+    let day = isoDate(now);
+    while (fromIso(day).getDay() !== 0 || fromIso(day, '18:00') <= now) day = addDays(day, 1);
+    const at = fromIso(day, '18:00').getTime();
+    // Without numbers: they would be those of the last time the app was open, not of Sunday.
+    want.set(`week@${at}`, { key: 'week', at, title: 'Your week', body: 'See what got done, what is late, and what comes next.', route: '/week', channel: 'briefing', category: undefined });
   }
   const have = await Notifications.getAllScheduledNotificationsAsync(), seen = new Set<string>();
   for (const n of have) if (want.has(n.identifier)) seen.add(n.identifier); else await Notifications.cancelScheduledNotificationAsync(n.identifier);

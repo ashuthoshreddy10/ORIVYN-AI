@@ -203,6 +203,22 @@ describe('small parts', () => {
     await Promise.all([hub.account(), hub.status(), hub.account()]);
     expect([refreshes, saved.length]).toEqual([1, 1]);
   });
+  it('follows the hub to a new address and keeps the sign-in, but not to a stranger', async () => {
+    const calls: string[] = [], session = { url: 'http://192.168.1.20:8000', email: 'a', access_token: 'old', refresh_token: 'r1', user_id: 'u', device_id: 'd' };
+    const fetcher = async (url: string, init: Record<string, unknown>) => {
+      const auth = (init.headers as Record<string, string> | undefined)?.Authorization;
+      calls.push(`${url}${auth ? ' with token' : ''}`);
+      if (url.includes('.50:')) return new Response('<html>a printer</html>');
+      if (url.endsWith('/healthz')) return Response.json({ ok: true });
+      if (url.endsWith('/refresh')) return Response.json({ access_token: 'new', refresh_token: 'r2' });
+      return auth === 'Bearer new' ? Response.json({}) : Response.json({ error: { code: 'unauthorized', message: '' } }, { status: 401 });
+    };
+    const hub = new Hub(session, fetcher, () => { throw new Error('the present session must not change'); });
+    await expect(hub.moved('192.168.1.50:8000')).rejects.toThrow('no hub');
+    expect(calls).toEqual(['http://192.168.1.50:8000/healthz']); // a stranger never sees the token
+    expect(await hub.moved('192.168.1.21:8000')).toMatchObject({ url: 'http://192.168.1.21:8000', access_token: 'new', refresh_token: 'r2', user_id: 'u' });
+    expect(hub.session.url).toBe(session.url);
+  });
 });
 
 describe('order of suggestions', () => {

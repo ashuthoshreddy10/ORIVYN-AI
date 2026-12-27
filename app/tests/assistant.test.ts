@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LLMProvider } from '../core/ai';
-import { ask, converse, detectIntent, NOTHING, reattribute, UNSURE, verify, type Evidence } from '../core/assistant';
+import { ask, converse, detectIntent, NOTHING, reattribute, swappedName, UNSURE, verify, type Evidence } from '../core/assistant';
 import { isoDate } from '../core/dates';
 import { groupByItem, search } from '../core/search';
 import { newRepo, note } from './helpers';
@@ -99,6 +99,12 @@ describe('answers from saved text', () => {
 
 describe('verification', () => {
   const ev = (text: string, n = 1): Evidence => ({ text, date: '2026-12-01', citation: { n, kind: 'chunk', id: `${n}`, item_id: 'i', label: 'Doc', page: 1, t0: null, quote: text } });
+  it('notices a name that the source does not have', () => {
+    const aunt = [ev('She is moving to a smaller flat in Harwick in March.')];
+    expect(swappedName('When is Birgit moving?', 'Birgit is moving in March [1].', aunt)).toBe(true);
+    expect(swappedName('When is my aunt moving to Harwick?', 'She moves to Harwick in March [1].', aunt)).toBe(false);
+    expect(swappedName('What did Birgit say?', 'Birgit lends out her wheelbarrow [1].', [ev("Birgit's wheelbarrow is lent out")])).toBe(false);
+  });
   it('removes citations to sources that do not exist', () => expect(verify('Rent is 950 EUR [1][7].', [ev('Rent is 950 EUR')])).toMatchObject({ content: 'Rent is 950 EUR [1].', state: 'grounded' }));
   it('flags wrong numbers, missing citations and unrelated claims', () => {
     expect(verify('Rent is 990 EUR [1].', [ev('Rent is 950 EUR')]).state).toBe('unverified');

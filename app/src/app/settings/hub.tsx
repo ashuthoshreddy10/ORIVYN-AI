@@ -3,9 +3,9 @@ import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { isoDate, sayDate } from '@core/dates';
 import type { Account } from '@core/hub';
-import { checkHub, connectHub, disconnectHub, getHub, kick, saveSettings, useApp } from '@/lib/app';
+import { checkHub, connectHub, disconnectHub, getHub, kick, moveHub, saveSettings, useApp } from '@/lib/app';
 import { space, useTheme } from '@/lib/theme';
-import { Button, Chips, confirm, Field, Notice, Row, Screen, Section, T, Toggle } from '@/ui/kit';
+import { Button, Chips, confirm, Field, Notice, problem, Row, Screen, Section, T, Toggle } from '@/ui/kit';
 
 const mb = (n: number) => (n < 1e6 ? `${Math.ceil(n / 1000)} KB` : `${(n / 1e6).toFixed(1)} MB`);
 export default function HubScreen() {
@@ -22,11 +22,24 @@ export default function HubScreen() {
             {syncError && <Notice tone="due">{syncError}</Notice>}
             <Button title="Sync now" kind="quiet" busy={!!working} onPress={async () => { await checkHub(true); kick(0); }} style={{ marginTop: space.m }} />
           </Section>
+          {!online && !working && <Moved />}
           <AiPart key={`${online}${status?.allow_external_ai}`} />
           <Button title="Disconnect this phone" kind="danger" style={{ marginTop: space.xl }} onPress={async () => { if (await confirm('Disconnect from the hub?', `Your data stays on this phone and on the hub, but they stop syncing.${pending ? ` ${pending} changes have not reached the hub yet.` : ''}`, 'Disconnect')) await disconnectHub(); }} />
         </>
       ) : <Connect again={signedOut} />)}
     </Screen>
+  );
+}
+
+function Moved() {
+  const [url, setUrl] = useState(''), [busy, setBusy] = useState(false);
+  const go = async () => { setBusy(true); try { await moveHub(url); } catch (e) { problem(e, 'The hub was not found there'); } finally { setBusy(false); } };
+  return (
+    <Section title="Has the hub a new address?">
+      <T tone="soft">Home routers change addresses now and then. You stay signed in.</T>
+      <Field testID="hub-new-url" label="New address" value={url} onChangeText={setUrl} placeholder="192.168.1.20:8000" autoCapitalize="none" autoCorrect={false} keyboardType="url" />
+      <Button title="Use this address" kind="quiet" busy={busy} disabled={!url.trim()} onPress={go} style={{ marginTop: space.m }} />
+    </Section>
   );
 }
 
