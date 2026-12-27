@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+  android:sessionService="app.orivyn.nativekit.OrivySessionService"
+  android:recognitionService="app.orivyn.nativekit.OrivyRecognition"
+  android:settingsActivity="app.orivyn.MainActivity"
+  android:supportsAssist="true"
+  android:supportsLaunchVoiceAssistFromKeyguard="true" />

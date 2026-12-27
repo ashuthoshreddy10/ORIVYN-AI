@@ -1,7 +1,17 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
   <!-- To find the phone's text-to-speech, and to show the calendar in Today when the person turns that on. -->
   <uses-permission android:name="android.permission.READ_CALENDAR" />
-  <queries><intent><action android:name="android.intent.action.TTS_SERVICE" /></intent></queries>
+  <!-- For "Hey Orivy": a service that listens, seen in a notification, and only after the person has turned it on (docs/ORIVY_VOICE_PRIVACY.md). -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+  <queries>
+    <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+    <intent><action android:name="android.speech.RecognitionService" /></intent>
+    <intent><action android:name="android.intent.action.SET_TIMER" /></intent>
+  </queries>
   <application>
     <activity android:name=".QuickActivity" android:exported="false" android:theme="@android:style/Theme.NoDisplay" android:taskAffinity="" android:excludeFromRecents="true" />
     <receiver android:name=".TodayWidget" android:exported="false" android:label="@string/orivyn_widget">
@@ -10,6 +20,21 @@
     </receiver>
     <service android:name=".RecordTile" android:exported="true" android:icon="@drawable/orivyn_mic" android:label="@string/orivyn_tile" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
       <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+    </service>
+    <service android:name=".ListenService" android:exported="false" android:foregroundServiceType="microphone" />
+    <service android:name=".TaskService" android:exported="false" />
+    <receiver android:name=".BootReceiver" android:exported="false">
+      <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
+    </receiver>
+    <!-- These three let the person pick ORIVYN as the phone's assistant. Only Android itself can bind to the first two. -->
+    <service android:name=".OrivyInteractionService" android:exported="true" android:icon="@drawable/orivyn_mic" android:label="@string/orivy_assistant" android:permission="android.permission.BIND_VOICE_INTERACTION">
+      <intent-filter><action android:name="android.service.voice.VoiceInteractionService" /></intent-filter>
+      <meta-data android:name="android.voice_interaction" android:resource="@xml/orivy_assistant" />
+    </service>
+    <service android:name=".OrivySessionService" android:exported="true" android:permission="android.permission.BIND_VOICE_INTERACTION" />
+    <service android:name=".OrivyRecognition" android:exported="true" android:label="@string/orivy_assistant" android:permission="android.permission.RECORD_AUDIO">
+      <intent-filter><action android:name="android.speech.RecognitionService" /></intent-filter>
+      <meta-data android:name="android.speech" android:resource="@xml/orivy_recognition" />
     </service>
     <!-- ML Kit reports usage metrics to Google through this transport. ORIVYN does not want that, so it is removed. -->
     <service android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery" tools:node="remove" />

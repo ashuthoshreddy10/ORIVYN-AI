@@ -1,7 +1,38 @@
 import { requireNativeModule } from 'expo-modules-core';
 
 export interface OcrLine { text: string; confidence: number | null }
-interface Native {
+export interface VoiceStatus {
+  microphone: boolean; /** Wanted by the person, as the phone remembers it. */ background: boolean; /** The service with its notification runs. */ service: boolean; /** Waits for the phrase at this moment. */ waiting: boolean; /** The microphone is open. */ open: boolean; /** It is open, and gives nothing but perfect silence. */ deaf?: boolean;
+  /** Why it does not listen now: "charging", "screen", "battery saver", "call", "recording", "microphone taken", "failed". */ paused: string | null;
+  assistant: boolean; assistantOffered: boolean; locked: boolean; dictation: boolean; unrestricted: boolean;
+}
+interface VoiceNative {
+  voiceStatus(): VoiceStatus;
+  voiceTake(): { type: string; score?: number; why?: string }[];
+  voiceConfigure(c: { threshold: number; endSilence: number; times: string; saver: boolean; chime: boolean; language: string }): void;
+  /** Android only: the listening service. */
+  voiceBackground?(on: boolean): boolean;
+  earArm(): boolean;
+  earDisarm(): void;
+  earCapture(waitMs: number, live: boolean): Promise<void>;
+  /** What the phone's own recogniser wrote down, null when it could not. */
+  earWords(): Promise<string | null>;
+  /** The utterance as 16-bit sound at 16 kHz, from memory. */
+  earSound(): Promise<Uint8Array>;
+  earDrop(): Promise<void>;
+  earHold(why: string): void;
+  earRelease(why: string): void;
+  chime(start: boolean): void;
+  voiceShow(state: string, heard: string, say: string, question: string): void;
+  dictationLanguages(): Promise<{ installed: string[]; fetchable: string[] }>;
+  fetchDictation?(language: string): void;
+  openAssistantSettings?(): boolean;
+  setTimer?(seconds: number, label: string): boolean;
+  bringForward?(action: string): boolean;
+  voices(language: string): Promise<{ name: string; region: string }[]>;
+}
+interface Native extends VoiceNative {
+  addListener(name: 'orivy', to: (e: { type: string; score?: number; text?: string; why?: string; level?: number }) => void): { remove(): void };
   /** Lines in reading order. */
   recognizeText(uri: string): Promise<OcrLine[]>;
   pdfPageCount(uri: string): Promise<number>;
@@ -23,7 +54,7 @@ interface Native {
   offerWidget?(): boolean;
   offerRecordTile?(): Promise<boolean>;
   /** Reads aloud with a voice installed on the phone, never one that needs a server. Resolves true at the end, false when stopped. */
-  speak(text: string, language: string): Promise<boolean>;
+  speak(text: string, language: string, voice: string | null, rate: number): Promise<boolean>;
   stopSpeaking(): void;
   /** Reads events between two times. Android: asks for reading only, unlike expo-calendar. All-day events start and end at midnight UTC there. */
   calendarEvents(from: number, to: number): Promise<{ title: string; start: number; end: number; allDay: boolean; place: string }[]>;

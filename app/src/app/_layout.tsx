@@ -17,16 +17,18 @@ import { registerBackground } from '@/lib/background';
 import { saveIncoming, saveLink, saveNote } from '@/lib/capture';
 import { handleResponse, setupNotifications } from '@/lib/notify';
 import { useQuickActions } from '@/lib/quick';
+import { request, setAppLocked, setOpener, startVoice } from '@/lib/voice';
 import { clearWork, openedFile } from '@/lib/storage';
 import { space, useTheme } from '@/lib/theme';
 import { Boundary, Sorry } from '@/ui/boundary';
 import { Button, problem, T } from '@/ui/kit';
+import { VoicePanel } from '@/ui/voice';
 
 void SplashScreen.preventAutoHideAsync();
 LogBox.ignoreAllLogs(); // the banner covers the buttons at the bottom; warnings are still in the log
 
 /** Every other route. One that is missing here could be opened before the introduction is done (tests/routes.test.ts checks). */
-const SCREENS = ['note', 'item/[id]', 'viewer/[id]', 'chat/[id]', 'conversations', 'task/[id]', 'review/index', 'review/[id]', 'calendar', 'money', 'expense/[id]', 'subscription/[id]', 'search', 'graph', 'entity/[id]', 'compare', 'settings/index', 'settings/hub', 'settings/models', 'settings/briefing', 'settings/data', 'settings/health', 'settings/quick', 'week', 'reminders'];
+const SCREENS = ['note', 'item/[id]', 'viewer/[id]', 'chat/[id]', 'conversations', 'task/[id]', 'review/index', 'review/[id]', 'calendar', 'money', 'expense/[id]', 'subscription/[id]', 'search', 'graph', 'entity/[id]', 'compare', 'settings/index', 'settings/hub', 'settings/models', 'settings/briefing', 'settings/data', 'settings/health', 'settings/quick', 'week', 'reminders', 'voice', 'settings/voice'];
 
 // An error outside of drawing a screen, for example in a button. It is noted first; then React Native does what it always does.
 const system = ErrorUtils.getGlobalHandler();
@@ -99,7 +101,9 @@ function Main() {
     })();
   }, [hasShareIntent, shareIntent, onboarded, locked, resetShareIntent, router]);
 
-  useQuickActions(onboarded && !locked, usePathname(), (r) => router.push(r as '/'));
+  useQuickActions(onboarded && !locked, usePathname(), (r) => router.push(r as '/'), (text) => void request(text).catch(problem));
+  useEffect(() => { setAppLocked(!!locked); }, [locked]);
+  useEffect(() => { if (!onboarded) return; setOpener((r) => router.push(r as '/')); void startVoice().catch((e: unknown) => trouble('voice', e)); return () => setOpener(null); }, [onboarded, router]);
   useOpenedFiles(onboarded && !locked, (id) => router.push(`/item/${id}`));
 
   return (
@@ -116,6 +120,7 @@ function Main() {
             {SCREENS.map((name) => <Stack.Screen key={name} name={name} />)}
           </Stack.Protected>
         </Stack>
+        {onboarded && <VoicePanel />}
       </View>
       {locked && <Locked onUnlock={locked} />}
     </View>

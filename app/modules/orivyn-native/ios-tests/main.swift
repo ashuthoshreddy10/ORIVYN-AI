@@ -36,6 +36,20 @@ func size(_ url: URL) -> (Int, Int, Int) {
   return (p[kCGImagePropertyPixelWidth] as! Int, p[kCGImagePropertyPixelHeight] as! Int, p[kCGImagePropertyOrientation] as? Int ?? 1)
 }
 
+// The wake phrase engine gives the answers the network gave in training (wakeword/export.py)
+let native = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+let heardWant = try JSONSerialization.jsonObject(with: Data(contentsOf: native.appendingPathComponent("wake-test/expected.json"))) as! [String: [Double]]
+let pcm = try Data(contentsOf: native.appendingPathComponent("wake-test/sound.pcm")).withUnsafeBytes { Array($0.bindMemory(to: Int16.self)) }
+let wakeModel = try Data(contentsOf: native.appendingPathComponent("ios/hey_orivy.bin"))
+let listener = try OrivyWakeEngine(model: wakeModel)
+var wakes = [Double](), speeches = [Double]()
+let began = Date()
+for at in stride(from: 0, to: pcm.count, by: 777) { pcm[at..<min(at + 777, pcm.count)].withUnsafeBufferPointer { p in listener.feed(p) { wakes.append(Double($0.wake)); speeches.append(Double($0.speech)) } } }
+let took = Date().timeIntervalSince(began)
+func near(_ a: [Double], _ b: [Double]) -> Bool { a.count == b.count && zip(a, b).allSatisfy { abs($0 - $1) < 0.004 } }
+check(near(wakes, heardWant["wake"]!) && near(speeches, heardWant["speech"]!), "the wake phrase engine agrees with the training (\(wakes.count) steps, \(Int(took * 1000)) ms for 2 s, not optimised)")
+check((try? OrivyWakeEngine(model: wakeModel.dropLast(4))) == nil, "a damaged wake phrase model is refused")
+
 // Reading order
 let rows = readingOrder([
   Piece(text: "$701.00", confidence: 0.9, box: CGRect(x: 0.8, y: 0.501, width: 0.1, height: 0.02)),

@@ -97,6 +97,8 @@ export class Hub {
   account() { return this.json<Account>('GET', '/v1/me'); }
   allowExternal(allow: boolean) { return this.json('PATCH', '/v1/me', { allow_external_ai: allow }); }
   async upload(id: string, data: Uint8Array) { await this.request('PUT', `/v1/attachments/${id}/content`, data); }
+  /** Turns one spoken request into words. The hub does not keep the sound. */
+  async speech(sound: Uint8Array, lang: string | null, signal?: AbortSignal): Promise<string> { return ((await (await this.request('POST', `/v1/ai/speech${lang ? `?lang=${lang}` : ''}`, sound, signal ? { signal } : {})).json()) as { text: string }).text; }
   async download(id: string): Promise<Uint8Array> { return new Uint8Array(await (await this.request('GET', `/v1/attachments/${id}/content`)).arrayBuffer()); }
   async process(itemId: string) { await this.request('POST', `/v1/items/${itemId}/process`); }
   async signOut() { await this.request('POST', '/v1/auth/logout').catch(() => undefined); }

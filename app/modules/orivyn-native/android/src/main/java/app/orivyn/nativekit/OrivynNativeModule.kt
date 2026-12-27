@@ -133,7 +133,9 @@ class OrivynNativeModule : Module() {
       ) { result -> promise.resolve(result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED || result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED) }
     }
 
-    AsyncFunction("speak") { text: String, language: String, promise: Promise -> voice.speak(text, language, promise) }
+    AsyncFunction("speak") { text: String, language: String, name: String?, rate: Float?, promise: Promise -> voice.speak(text, language, name, rate ?: 1f, promise) }
+
+    AsyncFunction("voices") { language: String, promise: Promise -> voice.voices(language, promise) }
 
     Function("stopSpeaking") { voice.stop() }
 
@@ -150,7 +152,96 @@ class OrivynNativeModule : Module() {
       out
     }
 
-    OnDestroy { voice.close() }
+    // --- Orivy Voice ---------------------------------------------------------------------------------------------------
+
+    Events("orivy")
+
+    OnCreate { Orivy.init(context); Orivy.connect { runCatching { sendEvent("orivy", it) } } }
+
+    OnDestroy { voice.close(); Orivy.connect(null) }
+
+    /** What happened before JavaScript was ready. */
+    Function("voiceTake") { Orivy.take() }
+
+    /** What Android allows and what is really running, never what is only wished for. */
+    Function("voiceStatus") {
+      val roles = if (Build.VERSION.SDK_INT >= 29) context.getSystemService(android.app.role.RoleManager::class.java) else null
+      mapOf(
+        "microphone" to (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED),
+        "background" to Orivy.settings.background, "service" to ListenService.on, "waiting" to Orivy.ear.waiting, "open" to Orivy.ear.open, "deaf" to Orivy.ear.deaf, "paused" to (Orivy.ear.holding ?: Orivy.paused),
+        "assistant" to Orivy.isAssistant(context), "assistantOffered" to (roles?.isRoleAvailable(android.app.role.RoleManager.ROLE_ASSISTANT) == true),
+        "locked" to Orivy.locked(context), "dictation" to Orivy.dictation.available(),
+        "unrestricted" to (context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isIgnoringBatteryOptimizations(context.packageName),
+      )
+    }
+
+    Function("voiceConfigure") { c: Map<String, Any?> ->
+      Orivy.settings.run {
+        (c["threshold"] as? Number)?.let { threshold = it.toFloat() }
+        (c["endSilence"] as? Number)?.let { endSilence = it.toInt() }
+        (c["times"] as? String)?.let { times = it }
+        (c["saver"] as? Boolean)?.let { saver = it }
+        (c["chime"] as? Boolean)?.let { chime = it }
+        (c["language"] as? String)?.let { language = it }
+      }
+      Orivy.reread()
+    }
+
+    /** Turns listening in the background on or off. Called only from the switch in the settings and from "stop listening". */
+    Function("voiceBackground") { on: Boolean ->
+      Orivy.settings.background = on
+      if (on) ListenService.start(context) else { ListenService.stop(context); true }
+    }
+
+    Function("earArm") { Orivy.ear.arm() }
+    Function("earDisarm") { if (!ListenService.on) Orivy.ear.disarm() }
+
+    /** Takes down one utterance. With `live`, Android's own recogniser on the phone listens along. */
+    AsyncFunction("earCapture") { waitMs: Int, live: Boolean ->
+      if (!Orivy.ear.capture(waitMs)) throw CodedException("NO_MICROPHONE", "The microphone is not available.", null)
+      Orivy.dictation.cancel()
+      if (live && Orivy.dictation.available()) {
+        val early = Orivy.ear.follow { s, n -> Orivy.dictation.take(s, n) }
+        Orivy.dictation.start(Orivy.settings.language, early) { sendEvent("orivy", mapOf("type" to "partial", "text" to it)) }
+      }
+    }
+
+    AsyncFunction("earWords") { promise: Promise -> Orivy.dictation.finish { promise.resolve(it) } }
+
+    /** The utterance as 16-bit sound at 16 kHz, for a recogniser of ours. It exists only in memory. */
+    AsyncFunction("earSound") {
+      val s = Orivy.ear.utterance()
+      val b = java.nio.ByteBuffer.allocate(s.size * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+      b.asShortBuffer().put(s); s.fill(0)
+      b.array()
+    }
+
+    AsyncFunction("earDrop") { Orivy.dictation.cancel(); Orivy.ear.drop() }
+    Function("earHold") { why: String -> Orivy.ear.hold(why) }
+    Function("earRelease") { why: String -> Orivy.ear.release(why); ListenService.weigh(context) }
+    Function("chime") { start: Boolean -> Orivy.chime(start) }
+
+    Function("voiceShow") { state: String, heard: String, say: String, question: String -> Orivy.show(Shown(state, heard, say, question)) }
+
+    AsyncFunction("dictationLanguages") { promise: Promise -> Orivy.dictation.languages { a, b -> promise.resolve(mapOf("installed" to a, "fetchable" to b)) } }
+    Function("fetchDictation") { language: String -> Orivy.dictation.fetch(language) }
+
+    /** Opens Android's own page for the assistant. Only the person can change it there. */
+    Function("openAssistantSettings") {
+      listOf(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS, "android.settings.MANAGE_DEFAULT_APPS_SETTINGS", android.provider.Settings.ACTION_SETTINGS)
+        .any { runCatching { context.startActivity(android.content.Intent(it).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess }
+    }
+
+    /** A timer in the phone's clock app. False when it has none that takes one. */
+    Function("setTimer") { seconds: Int, label: String ->
+      runCatching {
+        context.startActivity(android.content.Intent(android.provider.AlarmClock.ACTION_SET_TIMER).putExtra(android.provider.AlarmClock.EXTRA_LENGTH, seconds.coerceIn(1, 86_400))
+          .putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, label).putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+      }.isSuccess
+    }
+
+    /** Brings ORIVYN to the front with something to open. False when Android does not allow that at this moment. */
+    Function("bringForward") { action: String -> Quick.set(action); runCatching { context.startActivity(Quick.activity(context, action)) }.isSuccess }
 
     Function("is64Bit") { android.os.Process.is64Bit() }
 

@@ -35,6 +35,20 @@ They are downloaded separately and are not part of this repository.
 | Whisper tiny and base | OpenAI; conversion by ggerganov | MIT |
 | PP-OCRv6, PP-OCRv5 for Telugu and Devanagari | PaddlePaddle; conversion by RapidAI | Apache-2.0 |
 
+## Training data of the "Hey Orivy" network
+
+The network in the app was trained by this project from scratch. It contains none of the sound below, which is not part of this repository.
+
+| Data | Source | Licence |
+|---|---|---|
+| Synthetic voices LibriTTS-R and VCTK for Piper | rhasspy; LibriTTS-R by Google, VCTK by the University of Edinburgh | CC BY 4.0 |
+| Synthetic voices of Kokoro 82M | hexgrad; conversion by sherpa-onnx | Apache-2.0 |
+| LibriSpeech | Vassil Panayotov and others, OpenSLR 12 | CC BY 4.0 |
+| FLEURS, Hindi and Telugu | Google | CC BY 4.0 |
+| AMI Meeting Corpus | University of Edinburgh and others | CC BY 4.0 |
+| MUSAN, noise and music | David Snyder and others, OpenSLR 17 | CC BY 4.0 and public domain |
+| Room Impulse Response and Noise Database | OpenSLR 28 | Apache-2.0 |
+
 ## Font
 
 Hanken Grotesk, © The Hanken Grotesk Project Authors, SIL Open Font License 1.1.

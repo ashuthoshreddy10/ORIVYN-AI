@@ -615,6 +615,61 @@
     ]
    }
   },
+  "/v1/ai/speech": {
+   "post": {
+    "summary": "Ai Speech",
+    "description": "One spoken request as 16-bit mono sound at 16 kHz. Neither the sound nor the words are stored or logged.",
+    "operationId": "ai_speech_v1_ai_speech_post",
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "lang",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "en",
+          "hi",
+          "te"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Lang"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/v1/ai/embed": {
    "post": {
     "summary": "Ai Embed",

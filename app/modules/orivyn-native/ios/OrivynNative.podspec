@@ -11,5 +11,7 @@ Pod::Spec.new do |s|
   s.static_framework = true
   s.dependency 'ExpoModulesCore'
   s.source_files   = '*.swift'
+  s.resource_bundles = { 'OrivynNative' => ['hey_orivy.bin'] }
+  s.frameworks = 'Speech', 'AVFoundation'
   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES' }
 end

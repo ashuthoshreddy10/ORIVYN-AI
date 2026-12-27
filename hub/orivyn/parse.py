@@ -231,27 +231,40 @@ def parse_audio(path):
         return [], {"seconds": round(seconds, 1), "silent": True}
     if seconds < 1.2:
         audio = np.pad(audio, (0, int(1.2 * 16000) - len(audio)))
+    out, lang = transcribe(audio, model_path)
+    return out, {"seconds": round(seconds, 1), "lang": lang}
+
+
+def load_whisper(path):
     from pywhispercpp.model import Model
-    threads = max(2, min(8, (os.cpu_count() or 4) - 2))
-    m = Model(model_path, n_threads=threads, redirect_whispercpp_logs_to=None)
+    return Model(str(path), n_threads=max(2, min(8, (os.cpu_count() or 4) - 2)), redirect_whispercpp_logs_to=None)
+
+
+def transcribe(audio, model_path, load=load_whisper, lang=None):
+    """Words of 16 kHz sound with the time marks, and the language. `load` gives the model for a file."""
+    if not lang:
+        lang = detect_language(audio, load(model_path))
+    own = Path(model_path).with_name(f"whisper-small-{lang}-q8_0.bin")
+    if own.is_file():
+        return transcribe_plain(audio, lang, load(own)), lang
+    out = []
+    for s in load(model_path).transcribe(audio, language=lang, extract_probability=True, no_context=True, suppress_nst=True):
+        t = s.text.strip()
+        if not t or (t[0] in "[(" and t[-1] in "])"):  # "[BLANK_AUDIO]", "(music)"
+            continue
+        p = float(s.probability)
+        out.append(seg(t, None, None, "transcript", None if p != p else round(p, 3), s.t0 * 10, s.t1 * 10))
+    return out, lang
+
+
+def detect_language(audio, m):
     (lang, _), chances = m.auto_detect_language(audio)
     # Spoken Urdu and Hindi are one language to the ear. Neighbours of Telugu and Hindi are easily mixed up in a short note.
     if lang == "ur":
         lang = "hi"
     elif lang in NEIGHBOURS:
         lang = max((x for x in ("te", "hi") if chances.get(x, 0) >= 0.2), key=lambda x: chances[x], default=lang)
-    own = Path(model_path).with_name(f"whisper-small-{lang}-q8_0.bin")
-    if own.is_file():
-        del m
-        return transcribe_plain(audio, lang, Model(str(own), n_threads=threads, redirect_whispercpp_logs_to=None)), {"seconds": round(seconds, 1), "lang": lang}
-    out = []
-    for s in m.transcribe(audio, language=lang, extract_probability=True, no_context=True, suppress_nst=True):
-        t = s.text.strip()
-        if not t or (t[0] in "[(" and t[-1] in "])"):  # "[BLANK_AUDIO]", "(music)"
-            continue
-        p = float(s.probability)
-        out.append(seg(t, None, None, "transcript", None if p != p else round(p, 3), s.t0 * 10, s.t1 * 10))
-    return out, {"seconds": round(seconds, 1), "lang": lang}
+    return lang
 
 
 class UserError(Exception):

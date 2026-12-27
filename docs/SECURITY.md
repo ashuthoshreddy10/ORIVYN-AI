@@ -15,7 +15,8 @@ The export is a plain zip on purpose, so other programs can read it. The app say
 
 - **No provider keys in the app.** Only the hub can hold one.
 - **No silent upload.** In *This phone only* mode no hub is contacted. An AI service outside the hub needs consent from each user in the app, and the hub refuses such requests without it.
-- **No covert recording.** Recording starts only with a tap, is visible the whole time, and shows Android's own microphone indicator.
+- **No covert recording.** A recording that is kept starts only with a tap and is visible the whole time. Waiting for "Hey Orivy" is off until the person turns it on; it is checked on the phone, kept nowhere, and always shown by a notification and the system's own microphone indicator. See [Orivy Voice: privacy](ORIVY_VOICE_PRIVACY.md).
+- **A spoken request has no more rights than a typed one.** A fixed set of rules, not a language model, decides what may run. Deleting, calling and sending always ask first; payments do not exist. While the phone or ORIVYN is locked, nothing saved is read out or changed.
 - **The widget and the Record button** open the visible recording screen. The signal that starts recording works once, for two minutes, and cannot be sent by a link or another app.
 - **The phone's calendar** is read only after the person turns it on, and is never saved, synced or sent to the hub.
 - **Model output cannot act.** It becomes a suggestion that a person approves. Text in documents is treated as content; a planted instruction can at most produce a suggestion.

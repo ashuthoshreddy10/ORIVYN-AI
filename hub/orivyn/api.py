@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import json
 import logging
@@ -8,6 +9,7 @@ import uuid
 import zipfile
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from functools import lru_cache
 from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, Request, Response
@@ -25,6 +27,7 @@ from .config import settings
 from .db import dispose, get_db
 from .filetypes import Unsupported, sniff
 from .models import SYNCED, Attachment, AuditEvent, Device, Item, Job, SyncOp, User, fields_of
+from .parse import load_whisper, transcribe
 from .security import (
     MIN_PASSWORD,
     Principal,
@@ -42,6 +45,7 @@ from .security import (
 )
 
 log = logging.getLogger("orivyn.api")
+MAX_SPEECH = 45 * 16_000 * 2
 DB = Annotated[AsyncSession, Depends(get_db)]
 Me = Annotated[Principal, Depends(principal)]
 
@@ -424,6 +428,44 @@ async def ai_chat(body: ChatRequest, me: Me, db: DB):
         except ai.AIUnavailable:
             yield 'data: {"error": "ai_unavailable"}\n\n'
     return StreamingResponse(events(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no"})
+
+
+_speech = asyncio.Lock()
+
+
+@lru_cache(maxsize=3)
+def _whisper(path: str):
+    return load_whisper(path)
+
+
+def _words(raw: bytes, lang: str | None) -> dict:
+    import numpy as np
+    audio = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768
+    # Whisper invents text on silence, and needs at least a second.
+    if len(audio) < 4800 or float(np.sqrt(np.mean(audio**2))) < 1e-3:
+        return {"text": "", "lang": lang}
+    if len(audio) < 1.2 * 16000:
+        audio = np.pad(audio, (0, int(1.2 * 16000) - len(audio)))
+    found, lang = transcribe(audio, settings().whisper_model, lambda p: _whisper(str(p)), lang)
+    return {"text": " ".join(s["text"] for s in found), "lang": lang}
+
+
+@app.post("/v1/ai/speech")
+async def ai_speech(request: Request, me: Me, lang: Literal["en", "hi", "te"] | None = None):
+    """One spoken request as 16-bit mono sound at 16 kHz. Neither the sound nor the words are stored or logged."""
+    limiter.check(f"speech:{me.user_id}", 60, 60)
+    model = settings().whisper_model
+    if not (model and model.exists()):
+        raise error(503, "ai_unavailable", "No speech model is installed on this hub.")
+    raw = bytearray()
+    async for part in request.stream():
+        raw += part
+        if len(raw) > MAX_SPEECH:
+            raise error(413, "too_large", "This is too long for a spoken request.")
+    if len(raw) % 2:
+        raise error(422, "invalid", "This is not 16-bit sound.")
+    async with _speech:
+        return await asyncio.to_thread(_words, bytes(raw), lang)
 
 
 class EmbedRequest(BaseModel):

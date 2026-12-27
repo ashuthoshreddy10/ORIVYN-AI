@@ -8,6 +8,7 @@ import { routeFor } from '@/lib/app';
 import { saveFiles } from '@/lib/capture';
 import { useLeaveGuard } from '@/lib/hooks';
 import { takeQuickRecord } from '@/lib/quick';
+import { holdVoice } from '@/lib/voice';
 import { font, space, useTheme } from '@/lib/theme';
 import { Button, confirm, IconButton, Notice, problem, Screen, success, T } from '@/ui/kit';
 import { clock } from '@/ui/parts';
@@ -39,6 +40,8 @@ export default function Record() {
     }
     setPhase('recording');
   };
+  // "Hey Orivy" lets go of the microphone while this screen is open, and says so in its notification.
+  useEffect(() => { holdVoice(true); return () => holdVoice(false); }, []);
   // Opened from the widget or the tile: that tap was the request to record.
   const quick = useRef(begin);
   useEffect(() => { if (takeQuickRecord()) void quick.current().catch((e) => problem(e, 'The recording could not start')); }, []);

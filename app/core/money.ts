@@ -1,5 +1,6 @@
 import { addDays, addMonths } from './dates';
 import { plainDigits } from './indic';
+import type { Repo } from './repo';
 import type { Expense, Period, Subscription } from './schema';
 
 const SYMBOL: Record<string, string> = { '$': 'USD', '£': 'GBP', '€': 'EUR', '₹': 'INR', '¥': 'JPY', 'US$': 'USD', 'C$': 'CAD', 'A$': 'AUD', 'Rs': 'INR', 'Rs.': 'INR', 'रु': 'INR', 'रु.': 'INR', 'రూ': 'INR', 'రూ.': 'INR' };
@@ -24,12 +25,14 @@ export function parseAmount(raw: string): number | null {
 export interface FoundMoney { amount: number; currency: string; text: string; start: number }
 const CODE = CURRENCIES.join('|');
 const NUMBER = '\\d{1,3}(?:[,.\\u00a0 ]\\d{2,3})*(?:[.,]\\d{1,2})?(?!\\d)|\\d+(?:[.,]\\d{1,2})?(?!\\d)';
-const MONEY = new RegExp(`(?:(US\\$|C\\$|A\\$|[$£€₹¥]|Rs\\.?|(?<![\\p{L}\\p{M}])(?:रु|రూ)\\.?|\\b(?:${CODE}))\\s?(${NUMBER}))|(?:(${NUMBER})\\s?(€|£|\\b(?:${CODE})\\b|(?<euro>euros?\\b)|(?<dollar>dollars?\\b)|(?<rupee>रुपये|रुपए|रुपया|रुपयों|रूपये|రూపాయలు|రూపాయల|రూపాయలకు|రూ\\.?(?![\\p{L}\\p{M}])|rupees)))`, 'gu');
+const MONEY = new RegExp(`(?:(US\\$|C\\$|A\\$|[$£€₹¥]|Rs\\.?|(?<![\\p{L}\\p{M}])(?:रु|రూ)\\.?|\\b(?:${CODE}))\\s?(${NUMBER}))|(?:(${NUMBER})\\s?(€|£|\\b(?:${CODE})\\b|euros?\\b|dollars?\\b|रुपये|रुपए|रुपया|रुपयों|रूपये|రూపాయలు|రూపాయల|రూపాయలకు|రూ\\.?(?![\\p{L}\\p{M}])|rupees))`, 'gu');
+// Without named groups: Hermes, which runs this on phones, leaves them empty in this pattern.
+export const currencyOf = (w: string | undefined): string | undefined => !w || SYMBOL[w] || CURRENCIES.includes(w) ? undefined : /^euro/.test(w) ? 'EUR' : /^dollar/.test(w) ? 'USD' : 'INR';
 
 export function findMoney(raw: string): FoundMoney[] {
   const out: FoundMoney[] = [], text = plainDigits(raw);
   for (const m of text.matchAll(MONEY)) {
-    const amount = parseAmount((m[2] ?? m[3])!), sign = m.groups?.rupee ? 'INR' : m.groups?.euro ? 'EUR' : m.groups?.dollar ? 'USD' : (m[1] ?? m[4])!;
+    const amount = parseAmount((m[2] ?? m[3])!), sign = currencyOf(m[4]) ?? (m[1] ?? m[4])!;
     if (amount !== null) out.push({ amount, currency: SYMBOL[sign] ?? sign, text: raw.slice(m.index, m.index + m[0].length).trim(), start: m.index });
   }
   return out;
@@ -43,6 +46,15 @@ export function formatMoney(minor: number, currency: string, locale?: string): s
   } catch {
     return `${currency} ${(minor / 10 ** d).toFixed(d)}`;
   }
+}
+
+/** Until 27 December 2026 a currency written as a word was saved as that word on phones ("rupees" for INR), which a hub does not accept. */
+export async function repairCurrencies(repo: Repo): Promise<number> {
+  let n = 0;
+  const right = (c: string | null | undefined) => (c && c.length > 3 ? findMoney(`1 ${c}`)[0]?.currency : undefined);
+  for (const kind of ['expense', 'subscription'] as const) for (const r of await repo.list(kind, 'length(currency) > 3')) { const currency = right(r.currency); if (currency) { await repo.put(kind, r.id, { currency }); n++; } }
+  for (const s of await repo.list('suggestion', "type IN ('expense', 'subscription') AND state = 'pending'")) { const p = s.payload as { currency?: string | null }, currency = right(p.currency); if (currency) { await repo.put('suggestion', s.id, { payload: { ...s.payload, currency } as never }); n++; } }
+  return n;
 }
 
 /** Amounts in different currencies are never added together. */

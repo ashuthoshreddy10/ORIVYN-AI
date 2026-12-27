@@ -86,3 +86,15 @@ A tap on either opens the recording screen and starts recording there, in sight.
 ## 19. The phone's calendar is read, never written or copied
 
 Events are read when a screen or a question needs them and are not saved, synced or sent to the hub. Reading the calendar needs the person's permission, asked for only when they turn it on. *Rejected:* expo-calendar, which also asks for permission to write.
+
+## 20. An own small network listens for "Hey Orivy"
+
+Ready engines need a key and a sales agreement, have models that may not be used commercially, or miss the phrase too often (sherpa-onnx: 69 % found at best on clean synthetic speech). A phrase that never changes needs little: a network of 65,000 numbers that listens all the time, and one of 222,000 that looks again when the first reacts. Plain Kotlin and Swift can calculate them without a library, also on 32-bit phones. The cost is that we have to train and measure it ourselves. *Rejected:* Porcupine, openWakeWord, LiveKit WakeWord, sherpa-onnx; reasons and numbers in [the research](ORIVY_VOICE_RESEARCH.md).
+
+## 21. Listening in the background narrows the microphone rule, it does not end it
+
+Rule 18 said that a tap starts every recording. "Hey Orivy" needs the microphone before a tap, so the person turns it on themselves, once, after an explanation. What is heard before the phrase is overwritten at once. The notification reads the microphone's real state in native code, so it cannot say "listening" when it is not, or the other way round. *Rejected:* listening without a notification, and starting again by tricks after Android has ended the service.
+
+## 22. Rules decide what a voice may do; a language model only suggests
+
+A model may choose from a short list of harmless actions when the rules do not understand an order, and may use only words that were said. Its suggestion is checked like any input and is always confirmed by the person. *Rejected:* letting the model call functions itself, and pressing buttons in other apps.

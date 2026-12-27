@@ -194,7 +194,7 @@ def voice():
     _, s = seconds(lambda: wait("~Add this task", 120))
     time.sleep(3)
     shot("voice")
-    tap(scroll_to("~^Play from 0:00"))
+    tap(scroll_to("~^Play from"))
     # Android's tool cannot read a screen while the bar on it moves, so look once the recording has ended.
     n = wait("~^0:[12]\\d / 0:[12]\\d$", 45)
     check("a time in the transcript plays the recording from there", len(set(n.text.split(" / "))) == 1, n.text)

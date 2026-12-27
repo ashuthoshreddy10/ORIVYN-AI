@@ -62,7 +62,7 @@ async function refresh(repo: Repo, settings: Settings): Promise<void> {
 
 /** Buttons on a reminder, and taps that open the app. */
 export async function handleResponse(repo: Repo, r: Notifications.NotificationResponse, open: (route: string) => void): Promise<void> {
-  const data = r.notification.request.content.data as { route?: string; key?: string } | undefined, task = data?.key?.startsWith('task:') ? data.key.slice(5) : null;
+  const data = r.notification.request.content.data as { route?: string; key?: string; resume?: boolean } | undefined, task = data?.key?.startsWith('task:') ? data.key.slice(5) : null;
   if (task && r.actionIdentifier === 'done') await completeTask(repo, task);
   else if (task && r.actionIdentifier === 'snooze') await repo.put('task', task, { remind_at: Date.now() + 3_600_000 });
   else if (data?.route) open(data.route);

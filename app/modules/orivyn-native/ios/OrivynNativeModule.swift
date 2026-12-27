@@ -1,16 +1,31 @@
+import AVFoundation
 import EventKit
 import ExpoModulesCore
 import os
+import Speech
 import VisionKit
 
 public final class OrivynNativeModule: Module {
   private var scan: DocumentScan?
   private let voice = Voice()
+  private let chime = Chime()
+  private lazy var ear: Ear = {
+    let bundle = Bundle(for: Voice.self).url(forResource: "OrivynNative", withExtension: "bundle").flatMap(Bundle.init(url:))
+    let ear = Ear(model: bundle?.url(forResource: "hey_orivy", withExtension: "bin").flatMap { try? Data(contentsOf: $0) })
+    ear.tell = { [weak self] e in self?.sendEvent("orivy", e) }
+    return ear
+  }()
+  private var language = "en-US", chimes = true, asked: NSObjectProtocol?
 
   public func definition() -> ModuleDefinition {
     Name("OrivynNative")
 
-    OnCreate { keepOutOfBackups() }
+    Events("orivy")
+
+    OnCreate {
+      keepOutOfBackups()
+      self.asked = NotificationCenter.default.addObserver(forName: Notification.Name("orivyn.quick"), object: nil, queue: nil) { [weak self] _ in self?.sendEvent("orivy", ["type": "quick"]) }
+    }
 
     AsyncFunction("recognizeText") { (uri: URL) -> [[String: Any]] in
       try explained { try recognizeLines(at: uri).map { ["text": $0.text, "confidence": $0.confidence] } }
@@ -74,9 +89,56 @@ public final class OrivynNativeModule: Module {
       ["totalMb": Int(ProcessInfo.processInfo.physicalMemory >> 20), "availableMb": Int(os_proc_available_memory() >> 20)]
     }
 
-    AsyncFunction("speak") { (text: String, language: String, promise: Promise) in
-      self.voice.speak(text, language: language, promise: promise)
+    AsyncFunction("speak") { (text: String, language: String, name: String?, rate: Float, promise: Promise) in
+      self.voice.speak(text, language: language, name: name, rate: rate, promise: promise)
     }.runOnQueue(.main)
+
+    AsyncFunction("voices") { (language: String) -> [[String: String]] in
+      AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix(language.prefix(2)) }.map { ["name": $0.identifier, "region": Locale.current.localizedString(forRegionCode: String($0.language.suffix(2))) ?? $0.name] }
+    }
+
+    // --- Orivy Voice. Only while ORIVYN is open: iOS does not let an app wait for a phrase of its own in the background.
+
+    /// What Siri, a shortcut or the Action Button asked for (OrivyIntents.swift). Handed over once, and only for two minutes.
+    Function("takeQuickAction") { () -> String? in
+      let d = UserDefaults.standard
+      defer { d.removeObject(forKey: "orivyn.quick"); d.removeObject(forKey: "orivyn.quick.at") }
+      guard let action = d.string(forKey: "orivyn.quick"), abs(Date().timeIntervalSince1970 - d.double(forKey: "orivyn.quick.at")) < 120 else { return nil }
+      return action
+    }
+
+    Function("voiceTake") { () -> [[String: Any]] in [] }
+
+    Function("voiceStatus") { () -> [String: Any?] in
+      ["microphone": self.ear.allowed, "background": false, "service": false, "waiting": self.ear.waiting, "open": self.ear.open, "paused": self.ear.holding,
+       "assistant": false, "assistantOffered": false, "locked": false, "dictation": SFSpeechRecognizer.authorizationStatus() == .authorized, "unrestricted": true]
+    }
+
+    Function("voiceConfigure") { (c: [String: Any]) in
+      if let v = c["threshold"] as? Double { self.ear.threshold = Float(v) }
+      if let v = c["endSilence"] as? Double { self.ear.endSilence = Int(v) }
+      if let v = c["language"] as? String { self.language = v }
+      if let v = c["chime"] as? Bool { self.chimes = v }
+    }
+
+    Function("earArm") { () -> Bool in self.ear.arm() }
+    Function("earDisarm") { self.ear.disarm() }
+    AsyncFunction("earCapture") { (waitMs: Int, live: Bool) in
+      guard self.ear.capture(waitMs, live: live ? self.language : nil) else { throw Exception(name: "NoMicrophone", description: "The microphone is not available.") }
+    }
+    AsyncFunction("earWords") { (promise: Promise) in self.ear.finishWords { promise.resolve($0) } }
+    AsyncFunction("earSound") { () -> Data in self.ear.take() }
+    AsyncFunction("earDrop") { self.ear.drop() }
+    Function("earHold") { (why: String) in self.ear.hold(why) }
+    Function("earRelease") { (why: String) in self.ear.release(why) }
+    Function("chime") { (start: Bool) in if self.chimes { DispatchQueue.main.async { self.chime.play(start) } } }
+    Function("voiceShow") { (_: String, _: String, _: String, _: String) in }
+
+    /// Asks for speech recognition the first time. Only languages that Apple recognises on this phone itself are listed.
+    AsyncFunction("dictationLanguages") { (promise: Promise) in
+      let list = { promise.resolve(["installed": ["en-US", "hi-IN", "te-IN"].filter { SFSpeechRecognizer.authorizationStatus() == .authorized && Ear.dictates($0) }, "fetchable": []]) }
+      if SFSpeechRecognizer.authorizationStatus() == .notDetermined && self.ear.allowed { SFSpeechRecognizer.requestAuthorization { _ in list() } } else { list() }
+    }
 
     Function("stopSpeaking") { DispatchQueue.main.async { self.voice.stop() } }
 

@@ -1,7 +1,7 @@
 import Constants from 'expo-constants';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { useRouter } from 'expo-router';
-import { Activity, Bell, ChevronRight, Cpu, Database, LayoutGrid, Server, SunMedium } from 'lucide-react-native';
+import { Activity, Bell, ChevronRight, Cpu, Database, LayoutGrid, Mic, Server, SunMedium } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { Alert, AppState, Linking } from 'react-native';
 import { CURRENCIES } from '@core/money';
@@ -34,6 +34,7 @@ export default function Settings() {
       <Row title="Your data" detail="Export, back up, restore, delete" left={<Database size={21} color={t.accent} />} right={more} onPress={() => router.push('/settings/data')} />
       <Row title="Home and briefing" detail={s.morning ? `Every morning at ${s.hour}:00` : 'Choose what Home shows'} left={<SunMedium size={21} color={t.accent} />} right={more} onPress={() => router.push('/settings/briefing')} />
       {!!native.offerWidget && <Row title="Widget and quick recording" detail="Today and Record without opening the app" left={<LayoutGrid size={21} color={t.accent} />} right={more} onPress={() => router.push('/settings/quick')} />}
+      <Row title="Orivy Voice" detail={s.voice.on ? (s.voice.background ? 'Listens for “Hey Orivy”' : 'Listens while ORIVYN is open') : 'Talk to ORIVYN, hands-free if you like'} left={<Mic size={21} color={t.accent} />} right={more} onPress={() => router.push('/settings/voice')} />
       <Row title="Reminders" detail="What will be sent, and when" left={<Bell size={21} color={t.accent} />} right={more} onPress={() => router.push('/reminders')} />
       <Row title="How it is running" detail="Speed and problems on this phone" left={<Activity size={21} color={t.accent} />} right={more} onPress={() => router.push('/settings/health')} />
       {!allowed && <Notice tone="due" action="Turn on reminders" onAction={() => void askForNotifications().then((ok) => { setAllowed(ok); if (!ok) void Linking.openSettings(); })}>Notifications are off, so reminders will not reach you.</Notice>}

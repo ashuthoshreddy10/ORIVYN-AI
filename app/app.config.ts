@@ -17,7 +17,7 @@ const config: ExpoConfig = {
   backgroundColor: '#F6F7F5',
   android: {
     package: 'app.orivyn',
-    versionCode: 2,
+    versionCode: 3,
     adaptiveIcon: { foregroundImage: './assets/icon-fg.png', monochromeImage: './assets/icon-mono.png', backgroundColor: '#0F3D36' },
     allowBackup: false, // private data must not end up in a cloud backup the user did not ask for
     softwareKeyboardLayoutMode: 'resize',
@@ -30,6 +30,7 @@ const config: ExpoConfig = {
     supportsTablet: false,
     buildNumber: '1',
     infoPlist: {
+      NSSpeechRecognitionUsageDescription: 'Turns what you say to Orivy into words, on this phone.',
       NSLocalNetworkUsageDescription: 'ORIVYN connects to the hub you run on your own network.',
       NSCalendarsUsageDescription: 'Used when you add a task to your calendar, and to show your events in Today when you turn that on.',
       NSCalendarsFullAccessUsageDescription: 'Used to show your events in Today when you turn that on. They are read on this phone and not stored.',
@@ -47,7 +48,7 @@ const config: ExpoConfig = {
     './plugins/with-orivyn',
     ['expo-router', { root: './src/app' }],
     ['expo-sqlite', { useSQLCipher: true, enableFTS: true }],
-    ['expo-audio', { microphonePermission: 'ORIVYN records only while the recording screen shows that it is recording.', enableBackgroundRecording: true }],
+    ['expo-audio', { microphonePermission: 'For recordings you start, for what you say to Orivy, and to listen for “Hey Orivy” if you turn that on. The phrase is looked for on this phone.', enableBackgroundRecording: true }],
     ['expo-camera', { cameraPermission: 'Used to scan paper documents and receipts.', recordAudioAndroid: false }],
     ['expo-image-picker', { photosPermission: 'Used to add the photos you pick.' }],
     ['expo-notifications', { icon: './assets/icon-mono.png', color: '#0F6B5C' }],

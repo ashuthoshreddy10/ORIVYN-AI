@@ -37,8 +37,8 @@ The runs need a quiet computer, because the emulator's microphone drops sound un
 
 | Area | How it was tested |
 |---|---|
-| Records, sync, search, dates, money, task and reminder rules, and the features added on 24 December | 242 unit tests. One needs a running hub and is skipped without it |
-| Hub: accounts, separation of users, sync, files, limits, deletion | 50 tests against a real PostgreSQL |
+| Records, sync, search, dates, money, task and reminder rules, the features added on 24 December, and voice | 368 unit tests. One needs a running hub and is skipped without it |
+| Hub: accounts, separation of users, sync, files, limits, deletion | 52 tests against a real PostgreSQL |
 | App core and hub together, with real models | 6 live tests, against the hub from source and in Docker |
 | The six journeys above | Emulator, release build |
 | Reading a Word file and a receipt photo with no hub | Emulator, by hand, airplane mode |
@@ -89,6 +89,24 @@ The runs need a quiet computer, because the emulator's microphone drops sound un
 
 For iPhone, reading aloud and the calendar are written but not compiled yet. The widget and the Record button exist only on Android.
 
+## Orivy Voice, added on 27 December
+
+Say "Hey Orivy" and then what you want. Off until you turn it on in *Settings, Orivy Voice*. **Never tried on a real phone or with a real person's voice.** Every number is in the [results](docs/ORIVY_VOICE_TEST_RESULTS.md).
+
+| Part | State |
+|---|---|
+| The phrase, heard on the phone by two small networks of our own | Measured on voices and recordings that were not in the training: 96 % of English and 91 % of Indian synthetic voices found in a quiet room, about half with a television on. 1.2 false wakes per hour of talk without a pause |
+| Listening while ORIVYN is open, in the background and with the screen off | Android 16 emulator |
+| Stops, and says so, for a call, a withdrawn permission, a switched-off microphone and after a restart | Emulator |
+| ORIVYN as the phone's assistant | Emulator: Android accepts it, and the panel opens over other apps |
+| Tasks, reminders, notes, expenses, finding, opening and answers by voice; follow-ups, undo, "cancel", questions before anything is deleted; never a payment | 125 unit tests; the main ones by voice on the emulator |
+| Words: the phone's own recogniser, else Whisper, else the hub if you allow it | Emulator for the first two, hub tests for the third |
+| iPhone: "Hey Orivy" while ORIVYN is open, Siri, Action button | **Written, not compiled yet** |
+
+A hub from before 27 December cannot write down spoken requests. The app then does it itself. Update the hub as in [Deployment](docs/DEPLOYMENT.md).
+
+**Found on the way:** on phones, amounts with the currency as a word ("250 rupees") kept that word as the currency, so an expense from typed text could be refused by the hub. Corrected, also in what was saved before.
+
 ## Works, but not fully tested
 
 | Area | What is missing |
@@ -108,7 +126,7 @@ For iPhone, reading aloud and the calendar are written but not compiled yet. The
 
 | Needs | For |
 |---|---|
-| More time on real Android phones | Speed, battery, memory, reminders under each maker's power saving |
+| More time on real Android phones | Speed, battery, memory, reminders and "Hey Orivy" under each maker's power saving, and how well it hears real people |
 | An iPhone and an Apple ID to sign the app | Trying the iPhone app. See [Deployment](docs/DEPLOYMENT.md#iphone-app) |
 | A store account | Publishing |
 | Real receipts, letters and voices, with their owners' consent | An evaluation that means more |

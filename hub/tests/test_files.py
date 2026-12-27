@@ -302,3 +302,30 @@ async def test_item_survives_a_failing_model(ana, monkeypatch):
     monkeypatch.setattr(worker.ai, "chat", down)
     item, chunks = await run(ana, b"Bins go out on Tuesday.", "a.txt")
     assert item["status"] == "ready" and item["engine"] is None and len(chunks) == 1
+
+
+async def test_spoken_request_is_refused_without_sign_in_too_long_or_broken(ana, client, monkeypatch):
+    import orivyn.api as api
+    assert (await client.post("/v1/ai/speech", content=b"\0\0")).status_code == 401
+    monkeypatch.setattr(api, "_words", lambda raw, lang: {"text": f"{len(raw)}", "lang": lang})
+    monkeypatch.setattr(api.settings(), "whisper_model", Path(__file__))
+    assert (await ana.req("POST", "/v1/ai/speech?lang=te", content=b"\0\0" * 100)).json() == {"text": "200", "lang": "te"}
+    assert (await ana.req("POST", "/v1/ai/speech", content=b"\0" * 3)).status_code == 422
+    assert (await ana.req("POST", "/v1/ai/speech?lang=xx", content=b"\0\0")).status_code == 422
+    assert (await ana.req("POST", "/v1/ai/speech", content=b"\0" * (api.MAX_SPEECH + 2))).status_code == 413
+    monkeypatch.setattr(api.settings(), "whisper_model", None)
+    assert (await ana.req("POST", "/v1/ai/speech", content=b"\0\0")).status_code == 503
+
+
+@pytest.mark.models
+async def test_spoken_request_becomes_words_and_is_not_kept(ana, caplog):
+    import wave
+
+    from orivyn.config import settings
+    with wave.open(str(Path(__file__).parent / "fixtures/jfk.wav")) as w:
+        sound = w.readframes(w.getnframes())
+    before = {p for p in settings().data_dir.rglob("*")}
+    r = (await ana.req("POST", "/v1/ai/speech", content=sound)).json()
+    assert "ask not what your country can do for you" in r["text"].lower() and r["lang"] == "en"
+    assert (await ana.req("POST", "/v1/ai/speech", content=b"\0\0" * 32000)).json()["text"] == ""  # silence
+    assert {p for p in settings().data_dir.rglob("*")} == before and "country" not in caplog.text

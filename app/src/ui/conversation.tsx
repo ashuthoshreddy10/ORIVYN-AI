@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { ArrowUp, History, Square, SquarePen, Volume2 } from 'lucide-react-native';
+import { ArrowUp, History, Mic, Square, SquarePen, Volume2 } from 'lucide-react-native';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, type ScrollViewInstance, Text, TextInput, View } from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
@@ -11,6 +11,7 @@ import { chatModel, embedder, getRepo, getState, routeFor, timed, trouble, useAp
 import { readEvents } from '@/lib/calendar';
 import { useQuery } from '@/lib/hooks';
 import { useSpeech } from '@/lib/speak';
+import { askToTalk } from './voice';
 import { radius, space, useTheme } from '@/lib/theme';
 import { Button, IconButton, Mark, problem, Screen, T, typeface, type Origin } from './kit';
 import { clock, ItemRow, SuggestionCard } from './parts';
@@ -64,7 +65,7 @@ export function Conversation({ id: given, back = false, about = null }: { id: st
           <T as="label" tone="faint" numberOfLines={2} testID="engine" style={{ paddingHorizontal: 4 }}>{model ? model.label : `${r.to === 'wait' ? r.why : ''} You still get matching passages.`}</T>
           <View style={{ flexDirection: 'row', alignItems: 'flex-end', backgroundColor: t.raised, borderWidth: 1, borderColor: t.line, borderRadius: radius.l, paddingLeft: 14 }}>
             <TextInput testID="ask" accessibilityLabel="Ask a question" value={text} onChangeText={setText} multiline placeholder="Ask about your saved things" placeholderTextColor={t.faint} selectionColor={t.accent} maxLength={2000} style={[typeface.body, { flex: 1, color: t.ink, minHeight: 50, maxHeight: 140, paddingTop: 13, paddingBottom: 13 }]} />
-            {asked ? <IconButton icon={Square} label="Stop" tone="bad" size={19} onPress={() => stop.current?.abort()} /> : <IconButton icon={ArrowUp} label="Send" tone="accent" disabled={!text.trim()} onPress={() => void ask(text)} />}
+            {asked ? <IconButton icon={Square} label="Stop" tone="bad" size={19} onPress={() => stop.current?.abort()} /> : !text.trim() && !about ? <IconButton icon={Mic} label="Talk to Orivy" tone="accent" onPress={() => void askToTalk()} /> : <IconButton icon={ArrowUp} label="Send" tone="accent" disabled={!text.trim()} onPress={() => void ask(text)} />}
           </View>
         </View>
       </Animated.View>

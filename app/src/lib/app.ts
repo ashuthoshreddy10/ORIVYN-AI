@@ -6,6 +6,7 @@ import { useSyncExternalStore } from 'react';
 import { route, type Capabilities, type EmbeddingProvider, type LLMProvider, type Mode, type Route, type Work } from '@core/ai';
 import { fileType, phoneReads } from '@core/documents';
 import { recordProblem, recordTime } from '@core/diagnostics';
+import { repairCurrencies } from '@core/money';
 import { Hub, HubEmbedder, HubError, HubLLM, type AiStatus, type Session } from '@core/hub';
 import { TO_EMBED, embedPending, enrich, reviewPending, storeParsed } from '@core/pipeline';
 import { Repo } from '@core/repo';
@@ -17,11 +18,20 @@ import { refreshNotifications } from './notify';
 import { refreshWidget } from './quick';
 import { clearCache, deviceFiles, loadSession, localFile, openDb, saveSession } from './storage';
 
+/** Orivy Voice. Everything that opens the microphone by itself is off until the person turns it on. */
+export interface VoiceSettings {
+  /** Answers to "Hey Orivy". */ on: boolean; /** Android: also while ORIVYN is not on the screen. */ background: boolean; sensitivity: 'calm' | 'normal' | 'keen'; times: 'always' | 'charging' | 'screen'; /** Pauses with the battery saver. */ saver: boolean;
+  /** Seconds it keeps listening after an answer. */ followUp: number; /** Milliseconds of silence that end a request. */ pause: number; askFirst: boolean; speak: boolean; rate: number; names: Partial<Record<'en' | 'hi' | 'te', string>>; chime: boolean;
+  language: 'auto' | 'en' | 'hi' | 'te'; /** Sound of a request may go to the person's own hub. */ viaHub: boolean;
+}
+const VOICE: VoiceSettings = { on: false, background: false, sensitivity: 'normal', times: 'always', saver: true, followUp: 6, pause: 900, askFirst: false, speak: true, rate: 1, names: {}, chime: true, language: 'en', viaHub: false };
+
 export interface Settings {
   name: string; mode: Mode; theme: 'system' | 'light' | 'dark'; onboarded: boolean; lock: boolean; currency: string; hour: number; morning: boolean; /** Show events of the phone's calendar. */ calendar: boolean; /** Sunday evening, a look back. */ weekly: boolean;
+  voice: VoiceSettings;
   sections: Record<'capture' | 'review' | 'today' | 'helpful' | 'waiting' | 'upcoming' | 'renewals' | 'recent', boolean>;
 }
-const DEFAULTS: Settings = { name: '', mode: 'auto', theme: 'system', onboarded: false, lock: false, currency: 'USD', hour: 8, morning: false, calendar: false, weekly: false, sections: { capture: true, helpful: true, waiting: true, review: true, today: true, upcoming: true, renewals: true, recent: true } };
+const DEFAULTS: Settings = { name: '', mode: 'auto', theme: 'system', onboarded: false, lock: false, currency: 'USD', hour: 8, morning: false, calendar: false, weekly: false, voice: VOICE, sections: { capture: true, helpful: true, waiting: true, review: true, today: true, upcoming: true, renewals: true, recent: true } };
 
 export interface State {
   phase: 'starting' | 'ready' | 'broken'; error: string | null; settings: Settings; session: Pick<Session, 'url' | 'email' | 'device_id'> | null;
@@ -68,12 +78,13 @@ export function start(): Promise<void> {
     try {
       repo = await Repo.open(await openDb());
       const saved = JSON.parse((await repo.kv('settings')) ?? '{}') as Partial<Settings>;
-      set({ settings: { ...DEFAULTS, ...saved, sections: { ...DEFAULTS.sections, ...saved.sections } }, lastSync: Number(await repo.kv('last_sync')) || null, models: installedModels() });
+      set({ settings: { ...DEFAULTS, ...saved, voice: { ...VOICE, ...saved.voice }, sections: { ...DEFAULTS.sections, ...saved.sections } }, lastSync: Number(await repo.kv('last_sync')) || null, models: installedModels() });
       hubEmbed = await repo.kv('hub_embed') ?? null;
       const session = await loadSession();
       if (session && repo.connected) attach(session);
       repo.subscribe(() => kick(900));
       set({ phase: 'ready' });
+      void repairCurrencies(repo).catch((e: unknown) => trouble('repair', e));
       void recordTime(repo, 'Open the database', performance.now() - t0).catch(() => undefined);
     } catch (e) {
       starting = null;

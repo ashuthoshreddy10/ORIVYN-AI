@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { addMonths, findDates, findRange, sayDate } from '../core/dates';
-import { byMonth, expensesCsv, findMoney, formatMoney, nextRenewal, parseAmount, totals } from '../core/money';
+import { newRepo } from './helpers';
+import { byMonth, currencyOf, expensesCsv, findMoney, repairCurrencies, formatMoney, nextRenewal, parseAmount, totals } from '../core/money';
 
 const T = '2026-12-23'; // a Wednesday
 const one = (s: string, o = {}) => { const d = findDates(s, T, o)[0]; return d && (d.time ? `${d.date} ${d.time}` : d.date); };
@@ -42,5 +43,20 @@ describe('money', () => {
     const e = { id: '1', created_at: 0, item_id: null, merchant: '=HYPERLINK("x")', amount_minor: 450, currency: 'GBP', category: 'Food', spent_on: T, note: '' };
     expect(expensesCsv([e])).toContain(`"'=HYPERLINK(""x"")","Food",4.50,GBP`);
     expect(byMonth([e], 'GBP', '2026-12').at(-1)).toEqual({ month: '2026-12', total: 450 });
+  });
+});
+
+describe('currencies written as words', () => {
+  it('are codes, also when the engine gives no named groups', () => {
+    expect(['rupees', 'रुपये', 'రూపాయలు', 'euro', 'euros', 'dollars', 'INR', '€', undefined].map(currencyOf)).toEqual(['INR', 'INR', 'INR', 'EUR', 'EUR', 'USD', undefined, undefined, undefined]);
+    expect(['250 rupees', '3 euros', '1 dollar', '20 GBP', '₹99'].map((x) => findMoney(x)[0]!.currency)).toEqual(['INR', 'EUR', 'USD', 'GBP', 'INR']);
+  });
+  it('are corrected in records saved earlier, and nothing else is touched', async () => {
+    const repo = await newRepo(), e = { merchant: 'Lunch', amount_minor: 25000, category: '', spent_on: '2026-12-27', note: '', item_id: null, created_at: 1 };
+    const a = await repo.put('expense', null, { ...e, currency: 'rupees' }), b = await repo.put('expense', null, { ...e, currency: 'EUR' });
+    const s = await repo.put('suggestion', null, { item_id: null, type: 'expense', payload: { merchant: 'Tea', amount_minor: 100, currency: 'euros', spent_on: null, category: '' }, quote: '', confidence: 1, origin: 'rules', state: 'pending', created_at: 1 } as never);
+    expect(await repairCurrencies(repo)).toBe(2);
+    expect([(await repo.get('expense', a))!.currency, (await repo.get('expense', b))!.currency, ((await repo.get('suggestion', s))!.payload as { currency: string }).currency]).toEqual(['INR', 'EUR', 'EUR']);
+    expect(await repairCurrencies(repo)).toBe(0);
   });
 });
