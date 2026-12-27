@@ -7,7 +7,7 @@ export interface AiStatus {
   embed: { available: boolean; model: string; location: 'hub' | 'external'; host: string | null };
   speech: { available: boolean; model: string | null }; allow_external_ai: boolean;
 }
-export interface Account { email: string; allow_external_ai: boolean; stored_bytes: number; stored_files: number; devices: { id: string; name: string; last_seen_at: string; current: boolean }[] }
+export interface Account { email: string; allow_external_ai: boolean; stored_bytes: number; stored_files: number; /** Missing from hubs before 0.1.1. */ last_backup_at?: string | null; devices: { id: string; name: string; last_seen_at: string; current: boolean }[] }
 
 export class HubError extends Error {
   constructor(readonly status: number, readonly code: string, message: string) { super(message); }
@@ -100,6 +100,7 @@ export class Hub {
   async download(id: string): Promise<Uint8Array> { return new Uint8Array(await (await this.request('GET', `/v1/attachments/${id}/content`)).arrayBuffer()); }
   async process(itemId: string) { await this.request('POST', `/v1/items/${itemId}/process`); }
   async signOut() { await this.request('POST', '/v1/auth/logout').catch(() => undefined); }
+  async changePassword(password: string, next: string) { await this.request('POST', '/v1/me/password', { password, new_password: next }); }
   async deleteAccount(password: string) { await this.request('POST', '/v1/me/delete', { password }); }
 }
 

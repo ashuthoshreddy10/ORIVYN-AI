@@ -2,17 +2,19 @@
 
 Before: emulator started with `-grpc 8554`, app installed, hub running on this computer (README, "Develop").
 Usage:  python scripts/device/journeys.py [setup document voice memory versions reminders talk one_item look formats find_by home_help spend access offline briefing privacy]
-        Not part of a run without names: `recordings` (ten in a row), `no_hub` (everything on the phone), `everyday` (calendar, voice, widget; no hub needed) and `crash`.
+        Not part of a run without names: `recordings` (ten in a row), `no_hub` (everything on the phone), `everyday` (calendar, voice, widget; no hub needed), `new_key` (moving to an app with another signing key) and `crash`.
         EMULATOR_STUBS=<folder> is needed for the voice journey, see mic.py.
 """
+import os
 import re
+import subprocess
 import sys
 import threading
 import time
 import zipfile
 from pathlib import Path
 
-from ui import APP, adb, back, errors, hide_keyboard, inside, launch, nodes, pressable, scroll_to, see, sh, shot, tap, type_text, wait
+from ui import ADB, APP, SERIAL, adb, back, errors, hide_keyboard, inside, launch, nodes, pressable, scroll_to, see, sh, shot, tap, type_text, wait
 
 ROOT = Path(__file__).parents[2]
 HUB, PASSWORD = "10.0.2.2:8000", "correct horse battery"
@@ -660,6 +662,76 @@ def recording(on, limit=20):
     return False
 
 
+def new_key():
+    """From an app with another signing key to this one, as DEPLOYMENT.md describes it. OLD_APK and NEW_APK name the two files."""
+    old, new = os.environ["OLD_APK"], os.environ["NEW_APK"]
+    adb("uninstall", APP)
+    adb("install", old, timeout=180)
+    setup()
+    n = wait("~device-.*@example.com")
+    email = re.search(r"device-\d+@example\.com", f"{n.text} {n.desc}")[0]
+    tab("Capture")
+    tap("Write. A note or a list")
+    type_text("Spare key is under the blue pot", "#note-body")
+    hide_keyboard()
+    tap("Save")
+    time.sleep(3)
+    open_hub()
+    wait("Connected", 40)
+    tap("Sync now")
+    time.sleep(12)
+    r = subprocess.run([ADB, "-s", SERIAL, "install", "-r", new], capture_output=True, text=True)
+    check("Android refuses the new key over the old app", "UPDATE_INCOMPATIBLE" in r.stdout + r.stderr)
+    adb("uninstall", APP)
+    adb("install", new, timeout=180)
+    launch(clear=True)
+    wait("#onboarding", 90)
+    tap("Continue"); tap("Continue"); allow_reminders(); tap("Continue")
+    tap("Start using ORIVYN")
+    wait("#home")
+    tap("#sync-line")
+    connect(email, PASSWORD)
+    check("the new app signs in to the same account", bool(wait("Connected", 40)))
+    tab("Memory")
+    check("the note is back from the hub", bool(wait("~blue pot", 60)))
+    open_hub()
+    scroll_to("Change password")
+    shot("hub-password")
+    tap("Change password")
+    fill("wrong password", "another password 2", "another password 2")
+    check("a wrong present password changes nothing", bool(wait("~present password is not right", 20)))
+    tap(scroll_to("Cancel")); tap(scroll_to("Change password"))
+    fill(PASSWORD, "another password 2", "another password 3")
+    check("two different new passwords are refused", bool(wait("~not the same", 20)))
+    tap(scroll_to("Cancel")); tap(scroll_to("Change password"))
+    fill(PASSWORD, "another password 2", "another password 2")
+    check("the password is changed", bool(wait("The password was changed.", 20)))
+    tap(scroll_to("Sync now", down=False))
+    check("this phone stays signed in", bool(wait("Connected", 30)))
+    check("no errors in the log", not errors(), str(errors()[:1]))
+
+
+def open_hub():
+    sh(f"am start -a android.intent.action.VIEW -d orivyn://settings/hub {APP}")
+    time.sleep(2)
+
+
+def connect(email, password):
+    for value, field in ((HUB, "#hub-url"), (email, "#hub-email"), (password, "#hub-password")):
+        type_text(value, field)
+    hide_keyboard()
+    tap([n for n in nodes() if "Sign in" in (n.text, n.desc)][-1])
+
+
+def fill(now, first, second):
+    for value, field in ((now, "#password-now"), (first, "#password-next"), (second, "#password-again")):
+        hide_keyboard()
+        scroll_to(field)
+        type_text(value, field)
+    hide_keyboard()
+    tap(scroll_to("Save"))
+
+
 def everyday():
     """Calendar, reading aloud, the week, the widget and the button in quick settings."""
     uri, sync = "content://com.android.calendar", "?caller_is_syncadapter=true\\&account_name=test\\&account_type=LOCAL"
@@ -761,7 +833,7 @@ def quiet_log(log):
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     steps = {f.__name__: f for f in (setup, document, voice, memory, versions, reminders, talk, one_item, look, formats, find_by, home_help, spend, access, offline, briefing, privacy)}
-    extra = {"crash": crash, "recordings": recordings, "no_hub": no_hub, "everyday": everyday}
+    extra = {"crash": crash, "recordings": recordings, "no_hub": no_hub, "everyday": everyday, "new_key": new_key}
     for name in sys.argv[1:] or steps:
         print(f"-- {name}", flush=True)
         try:

@@ -16,6 +16,10 @@ if [[ "${OSTYPE:-}" == msys* || "${OSTYPE:-}" == cygwin* ]]; then
   fi
   export ORIVYN_MIRROR_CMAKE=$CM
 fi
+# Your own signing key, if scripts/signing-key.sh made one. A key named in the environment wins.
+KEYS=${ORIVYN_KEYS:-$HOME/orivyn-keys}
+if [ "$KIND" = release ] && [ -z "${ORIVYN_KEYSTORE:-}" ] && [ -f "$KEYS/signing.env" ]; then set -a; . "$KEYS/signing.env"; set +a; fi
+[ "$KIND" != release ] || [ -n "${ORIVYN_KEYSTORE:-}" ] || echo "WARNING: signed with Android's public debug key. Run scripts/signing-key.sh for your own." >&2
 cd "$APP"
 [ -d node_modules/expo ] || npm install --no-audit --no-fund
 node patches/apply.mjs

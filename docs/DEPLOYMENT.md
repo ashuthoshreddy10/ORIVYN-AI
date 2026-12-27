@@ -58,26 +58,41 @@ hub.example.com {
 
 If the router gives the computer a new address, put it in `ORIVYN_BIND`, run `docker compose up -d`, and enter it in the app under *Settings, Hub*. Reserving the address in the router avoids this.
 
-## Back up and restore
+## Password
 
-Three things belong together: the database, the files and `ORIVYN_SECRET`.
+Change it in the app: *Settings, Hub, Change password*. Every other phone is signed out.
+
+If it is lost, set a new one on the hub's computer, in the hub's folder. It asks twice and shows nothing while you type. All phones are signed out and keep their data.
 
 ```bash
-docker compose exec -T db pg_dump -U orivyn -Fc orivyn > orivyn.dump
-docker run --rm -v orivyn_files:/data:ro -v "$PWD":/out alpine tar czf /out/orivyn-files.tgz -C /data .
+docker compose exec api python -m orivyn.reset you@example.com
 ```
 
-To restore on an empty installation, with the same `ORIVYN_SECRET` in `.env`:
+## Back up and restore
+
+The hub backs itself up when the last backup is 20 hours old, as long as it runs. Each backup is a folder in `backups`, or in the folder named by `ORIVYN_BACKUPS`, with `db.dump` and `files.tgz`. The newest 7 are kept, and before them one for each of 4 weeks. The app shows the date of the last one under *Settings, Hub*. To make one now:
 
 ```bash
+docker compose exec backup sh /backup.sh now
+```
+
+**Two things are left to you:**
+
+- **A copy on another disk.** A backup on the same disk does not survive that disk. `db.dump` is not encrypted and holds your notes in plain text, so use an encrypted disk or stick.
+- **A copy of `.env`**, kept apart from the backups. Without its `ORIVYN_SECRET` the stored files cannot be read again.
+
+To restore on an empty installation, with the same `ORIVYN_SECRET` in `.env`, here from the backup `2026-12-27_105615`:
+
+```bash
+B=backups/2026-12-27_105615
 docker compose create --build
 docker compose up -d --wait db
-docker compose exec -T db pg_restore -U orivyn -d orivyn --clean --if-exists < orivyn.dump
-docker run --rm -v orivyn_files:/data -v "$PWD":/in alpine sh -c "tar xzf /in/orivyn-files.tgz -C /data && chown -R 10001 /data"
+docker compose exec -T db pg_restore -U orivyn -d orivyn --clean --if-exists < $B/db.dump
+docker run --rm -v orivyn_files:/data -v "$PWD/$B":/in:ro alpine sh -c "tar xzf /in/files.tgz -C /data && chown -R 10001 /data"
 docker compose up -d
 ```
 
-Check that each step succeeds before the next. If the database step fails and the hub is started anyway, it starts empty. In Git Bash on Windows, put `MSYS_NO_PATHCONV=1` before the two `docker run` commands and write `$(pwd -W)` instead of `$PWD`.
+Check that each step succeeds before the next. If the database step fails and the hub is started anyway, it starts empty. In Git Bash on Windows, put `MSYS_NO_PATHCONV=1` before `docker run` and write `$(pwd -W)` instead of `$PWD`.
 
 ## Update
 
@@ -89,14 +104,17 @@ Database changes run before the new version starts. Back up first.
 
 ## Android app
 
-`bash scripts/android.sh release` builds an APK for 64-bit ARM phones and x86 emulators. For phones with a 32-bit Android, name that kind too: `bash scripts/android.sh release armeabi-v7a,arm64-v8a`. Without your own key it is signed with the public debug key. That is fine for your own phone and not suitable for a store. To sign it yourself, set these before building:
+`bash scripts/android.sh release` builds an APK for 64-bit ARM phones and x86 emulators. For phones with a 32-bit Android, name that kind too: `bash scripts/android.sh release armeabi-v7a,arm64-v8a`. Without your own key it is signed with Android's public debug key, and then anyone can make a file that installs over your app and reads its data.
 
-| Variable | Meaning |
-|---|---|
-| `ORIVYN_KEYSTORE` | Path to your keystore |
-| `ORIVYN_KEYSTORE_PASSWORD`, `ORIVYN_KEY_ALIAS`, `ORIVYN_KEY_PASSWORD` | Its credentials |
+`bash scripts/signing-key.sh` makes your own key, once, in `~/orivyn-keys`. `scripts/android.sh` then signs every release build with it. **Copy that folder to a safe place that is not public.** Without the key no new version can be installed over the old one, and whoever has it can sign a false one. To use a key from elsewhere, set `ORIVYN_KEYSTORE`, `ORIVYN_KEYSTORE_PASSWORD`, `ORIVYN_KEY_ALIAS` and `ORIVYN_KEY_PASSWORD` before building.
 
-Android only installs an update over an app signed with the same key. Make a backup in the app before switching keys.
+### Move to an app with another key
+
+Android does not install it over the old app, so the old one has to go, and its data with it.
+
+1. With a hub: open *Settings, Hub* in the old app, press *Sync now* and wait until no changes are waiting. Without a hub, or to be safe: *Settings, Your data, Back up*, and save the file outside the app.
+2. Uninstall the old app and install the new one.
+3. Sign in to the hub, or restore the backup. Settings such as the theme, the calendar and the widget have to be set again.
 
 ### Install it on your phone
 
@@ -116,7 +134,7 @@ The reason is llama.rn, the package that runs the search and language models. It
 
 1. Copy the APK to the phone by cable, or put it in your own cloud storage and download it there.
 2. Open it in the phone's file app. Android asks once whether that app may install apps: allow it for this file, and turn it off again afterwards.
-3. Play Protect may say it does not know the developer. That is expected, because the app is signed with the public debug key.
+3. Play Protect may say it does not know the developer. That is expected, because the app does not come from a store.
 4. Go through the first screens and allow reminders. A hub is not needed.
 5. For transcription, search by meaning and written answers without a hub: **Settings > Models on this phone**. Use Wi-Fi, all of it is about 690 MB.
 

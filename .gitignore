@@ -7,6 +7,7 @@ __pycache__/
 .ruff_cache/
 .env
 hub/data/
+backups/
 app/android/
 app/ios/
 app/.expo/

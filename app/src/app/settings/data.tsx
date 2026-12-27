@@ -51,7 +51,7 @@ export default function Data() {
       <Section title="Delete">
         {session && (
           <>
-            <T as="small" tone="soft">Deletes the account on your hub with all its records and files. This phone keeps its copy.</T>
+            <T as="small" tone="soft">Deletes the account on your hub with all its records and files. This phone keeps its copy. Earlier backups of the hub still hold one until newer ones replace them, which takes about five weeks.</T>
             <Button title="Delete hub account" kind="danger" onPress={() => show('account')} style={{ marginTop: space.m }} />
             {open === 'account' && <View style={{ gap: space.m }}><Field label="Hub password" value={password} onChangeText={setPassword} secureTextEntry /><Button title="Delete the account for good" kind="danger" disabled={!password || !getHub()} onPress={async () => { if (await confirm('Delete the hub account?', 'All records and files on the hub are removed at once. Other devices are signed out.', 'Delete')) { await deleteHubAccount(password); success(); setOpen(null); setNote('The hub account and everything in it was deleted.'); } }} /></View>}
           </>

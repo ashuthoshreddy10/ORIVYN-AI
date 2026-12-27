@@ -6,7 +6,7 @@ Version 0.1.0, 27 December 2026. **Tested on Android emulators. In first use on 
 
 - The six main journeys work from start to end in the release build, together with a hub.
 - Answers are useful but not perfect: 14 of 16 correct on questions written before the change and not looked at until the first run (13 before it). When the app is not sure, it quotes the closest passage instead of answering. See [AI evaluation](docs/AI_EVALUATION.md).
-- The APK is signed with Android's public debug key. It is for your own use, not for a store.
+- The APK is signed with the owner's private key since the evening of 27 December. It is for your own use, not for a store.
 
 ## The six journeys
 
@@ -38,7 +38,7 @@ The runs need a quiet computer, because the emulator's microphone drops sound un
 | Area | How it was tested |
 |---|---|
 | Records, sync, search, dates, money, task and reminder rules, and the features added on 24 December | 242 unit tests. One needs a running hub and is skipped without it |
-| Hub: accounts, separation of users, sync, files, limits, deletion | 47 tests against a real PostgreSQL |
+| Hub: accounts, separation of users, sync, files, limits, deletion | 50 tests against a real PostgreSQL |
 | App core and hub together, with real models | 6 live tests, against the hub from source and in Docker |
 | The six journeys above | Emulator, release build |
 | Reading a Word file and a receipt photo with no hub | Emulator, by hand, airplane mode |
@@ -79,6 +79,9 @@ The runs need a quiet computer, because the emulator's microphone drops sound un
 | Events of the phone's calendar in Today, Calendar and answers; read only when turned on | Unit tests, emulator |
 | Your week: done, late, promised, coming up, with a Sunday notification if wanted | Unit tests, emulator |
 | A hub that got a new address: enter it and stay signed in | Unit test only |
+| Change the hub password in the app; reset it on the hub's computer | Hub tests, emulator, and the reset by hand in Docker |
+| Daily backup of the hub, with its date in the app | In Docker: the backup of a hub in use restored with the same number of records, and a stored file came back identical |
+| Own signing key, and moving to it: old app out, new app in, notes back from the hub | Emulator, 9 of 9 (`journeys.py new_key`) |
 | Clashes in the days ahead, what others promised you, what you said you would do | Unit tests |
 | Questions with several parts, answered part by part | 13 questions with the hub's model |
 | Telugu and Hindi: dates, times, money, tasks, search, answers | 51 unit tests, 34 questions with the hub's model, a Hindi note on the emulator |
@@ -94,7 +97,6 @@ For iPhone, reading aloud and the calendar are written but not compiled yet. The
 | Consent for an AI service outside the hub | Enforced and tested with a stand-in. No real provider was called |
 | Screen reader | Names and sizes of controls are checked automatically. Nobody has walked through the app with TalkBack |
 | CI | Five hub tests need the models and are skipped on GitHub (speech, Hindi speech, a Telugu photo, silence, extraction). Run them with `scripts/test-hub.sh` on a computer that has the models |
-| Signing with your own key | Set up in the build, never used |
 
 ## Partly done
 
@@ -108,7 +110,7 @@ For iPhone, reading aloud and the calendar are written but not compiled yet. The
 |---|---|
 | More time on real Android phones | Speed, battery, memory, reminders under each maker's power saving |
 | An iPhone and an Apple ID to sign the app | Trying the iPhone app. See [Deployment](docs/DEPLOYMENT.md#iphone-app) |
-| Your own signing key and a store account | Publishing |
+| A store account | Publishing |
 | Real receipts, letters and voices, with their owners' consent | An evaluation that means more |
 | An independent reviewer | A security review. None has been done |
 

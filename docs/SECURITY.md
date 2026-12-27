@@ -7,7 +7,7 @@
 | Records, text, search index, vectors | SQLCipher database; random 256-bit key, itself encrypted by the Android Keystore | PostgreSQL, separated by user | TLS, or plain HTTP inside a private network only |
 | Original files | App-private storage, protected by Android's own device encryption, **not encrypted again** | AES-256-GCM; one key for the hub, derived from `ORIVYN_SECRET`, with each file bound to its record | as above |
 | Sign-in | Tokens encrypted by the Keystore; the password is never stored | Argon2id hash; refresh tokens stored as hashes and replaced at each use | as above |
-| Backups | One file, XChaCha20-Poly1305, key derived from the passphrase with scrypt | See `docs/DEPLOYMENT.md` | |
+| Backups | One file, XChaCha20-Poly1305, key derived from the passphrase with scrypt | Daily, on the hub's own disk. The database part is **not encrypted**; stored files in it are | |
 
 The export is a plain zip on purpose, so other programs can read it. The app says so.
 
@@ -24,7 +24,8 @@ The export is a plain zip on purpose, so other programs can read it. The app say
 - **Rate limits** cover sign-in, sign-up and AI use.
 - **Logs** contain ids, timings and error types. They never contain content, questions or email addresses. Builds before the evening of 24 December 2026 broke this rule when a model on the phone was used: its library wrote questions and passages, as token numbers, to Android's system log. Only a computer connected with USB debugging, or a bug report someone shares, can read that log, and Android overwrites it. On iPhone the library is used as its makers compiled it and prints the same to the app's standard output, which iOS does not store.
 - **The app's own list of problems and timings** (*Settings, How it is running*) stays on the phone, in the encrypted database. Quoted text, numbers, addresses and paths are removed first. Only the person can share it.
-- **Deletion is real.** Deleting an item empties its records, search index and files on the phone and the hub. Deleting the account removes all rows and files at once.
+- **Deletion is real.** Deleting an item empties its records, search index and files on the phone and the hub. Deleting the account removes all rows and files at once. The hub's daily backups keep a copy until newer ones replace them, after about five weeks of use.
+- **A changed password signs out every other phone**, and a reset on the hub's computer signs out all of them.
 - **No stray copies.** Pickers, the camera and the recorder leave a copy in the app's cache. It is deleted once the file is saved, and a wipe empties the whole cache.
 - **Phone backups leave ORIVYN's data out** (Android backup and iCloud), because the database key would not survive them. Use the app's own backup.
 - **On iPhone**, a sideloading tool signs the app with your Apple ID. That tool sees your Apple password and could change the app. Use one you trust, or your own Mac.

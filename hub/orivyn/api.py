@@ -24,8 +24,9 @@ from . import __version__, ai, storage, sync
 from .config import settings
 from .db import dispose, get_db
 from .filetypes import Unsupported, sniff
-from .models import SYNCED, Attachment, Device, Item, Job, SyncOp, User, fields_of
+from .models import SYNCED, Attachment, AuditEvent, Device, Item, Job, SyncOp, User, fields_of
 from .security import (
+    MIN_PASSWORD,
     Principal,
     audit,
     client_ip,
@@ -99,7 +100,7 @@ async def schema():
 
 class Credentials(BaseModel):
     email: EmailStr
-    password: str = Field(min_length=10, max_length=200)
+    password: str = Field(min_length=MIN_PASSWORD, max_length=200)
     device_name: str = Field(default="Phone", max_length=100)
 
 
@@ -184,7 +185,8 @@ async def me_get(me: Me, db: DB):
     devices = (await db.execute(select(Device).where(Device.user_id == user.id).order_by(Device.created_at))).scalars().all()
     size, files = (await db.execute(select(func.coalesce(func.sum(Attachment.size), 0), func.count()).where(
         Attachment.user_id == user.id, Attachment.uploaded.is_(True), Attachment.deleted.is_(False)))).one()
-    return {"email": user.email, "allow_external_ai": user.allow_external_ai, "stored_bytes": int(size), "stored_files": files,
+    backup = (await db.execute(select(func.max(AuditEvent.at)).where(AuditEvent.action == "backup"))).scalar_one()
+    return {"email": user.email, "allow_external_ai": user.allow_external_ai, "last_backup_at": backup, "stored_bytes": int(size), "stored_files": files,
             "devices": [{"id": d.id, "name": d.name, "last_seen_at": d.last_seen_at, "current": d.id == me.device_id} for d in devices]}
 
 
@@ -201,6 +203,27 @@ async def me_patch(body: Preferences, me: Me, db: DB):
 async def revoke_device(device_id: uuid.UUID, me: Me, db: DB):
     await db.execute(delete(Device).where(Device.id == device_id, Device.user_id == me.user_id))
     audit(db, me.user_id, "device_revoked")
+    await db.commit()
+    return Response(status_code=204)
+
+
+class ChangePassword(BaseModel):
+    password: str = Field(max_length=200)
+    new_password: str = Field(min_length=MIN_PASSWORD, max_length=200)
+
+
+@app.post("/v1/me/password", status_code=204)
+async def change_password(body: ChangePassword, me: Me, db: DB):
+    limiter.check(f"password:{me.user_id}", 8, 600)
+    user = await load_user(db, me)
+    if not verify_password(body.password, user.password_hash):
+        audit(db, user.id, "password_change_failed")
+        await db.commit()
+        raise error(403, "bad_credentials", "The present password is not right.")
+    user.password_hash = hash_password(body.new_password)
+    # Whoever knew the old password must not stay in. This phone goes on without a new sign-in.
+    await db.execute(delete(Device).where(Device.user_id == user.id, Device.id != me.device_id))
+    audit(db, user.id, "password_changed")
     await db.commit()
     return Response(status_code=204)
 

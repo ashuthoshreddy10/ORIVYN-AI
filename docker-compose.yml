@@ -51,6 +51,22 @@ services:
     depends_on: { migrate: { condition: service_completed_successfully } }
     healthcheck: { test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"], interval: 15s, start_period: 20s }
 
+  # One backup a day into a folder next to this file. See docs/DEPLOYMENT.md for a copy elsewhere, and to restore.
+  backup:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment: { PGPASSWORD: "${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}" }
+    entrypoint: ["sh", "/backup.sh"]
+    command: ["loop"]
+    volumes: ["./hub/backup.sh:/backup.sh:ro", "files:/data:ro", "${ORIVYN_BACKUPS:-./backups}:/backups"]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE] # the files belong to the hub's own user
+    security_opt: ["no-new-privileges:true"]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    healthcheck: { test: ["CMD", "sh", "/backup.sh", "healthy"], interval: 5m, start_period: 10m }
+
   worker:
     <<: *hub
     command: ["python", "-m", "orivyn.worker"]

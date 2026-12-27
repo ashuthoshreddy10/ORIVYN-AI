@@ -5,6 +5,7 @@ from sqlalchemy import select, update
 
 from orivyn.db import session
 from orivyn.models import AuditEvent, RefreshToken
+from orivyn.reset import reset
 
 
 async def test_register_login_and_wrong_password(client, ana):
@@ -77,3 +78,40 @@ def test_production_refuses_the_development_secret():
     with pytest.raises(ValueError):
         Settings(env="prod")
     assert Settings(env="prod", secret="s" * 40).env == "prod"
+
+
+async def test_change_password_keeps_this_phone_and_signs_out_the_others(client, ana):
+    old, new = {"email": ana.email, "password": ana.password}, {"email": ana.email, "password": "a brand new password"}
+    other = (await client.post("/v1/auth/login", json=old)).json()
+    change = {"password": ana.password, "new_password": new["password"]}
+    assert (await ana.req("POST", "/v1/me/password", json={**change, "password": "wrong password"})).status_code == 403
+    assert (await ana.req("POST", "/v1/me/password", json={**change, "new_password": "short"})).status_code == 422
+    assert (await client.post("/v1/auth/login", json=old)).status_code == 200  # nothing changed so far
+    assert (await ana.req("POST", "/v1/me/password", json=change)).status_code == 204
+    assert (await ana.req("GET", "/v1/me")).status_code == 200
+    assert (await client.post("/v1/auth/refresh", json={"refresh_token": ana.session["refresh_token"]})).status_code == 200
+    assert (await client.get("/v1/me", headers={"Authorization": f"Bearer {other['access_token']}"})).status_code == 401
+    assert (await client.post("/v1/auth/refresh", json={"refresh_token": other["refresh_token"]})).status_code == 401
+    assert (await client.post("/v1/auth/login", json=old)).status_code == 401
+    assert (await client.post("/v1/auth/login", json=new)).status_code == 200
+
+
+async def test_reset_from_the_computer_signs_everyone_out_and_keeps_the_data(client, ana, make_account):
+    ben = await make_account()
+    op = ana.op("item", title="Kept", body="Kept")
+    op["fields"]["kind"] = "note"
+    await ana.sync(op)
+    assert not await reset("nobody@example.com", "a brand new password")
+    assert await reset(ana.email.upper(), "a brand new password")
+    assert (await ana.req("GET", "/v1/me")).status_code == 401
+    assert (await ben.req("GET", "/v1/me")).status_code == 200
+    assert (await client.post("/v1/auth/login", json={"email": ana.email, "password": ana.password})).status_code == 401
+    ana.session = (await client.post("/v1/auth/login", json={"email": ana.email, "password": "a brand new password"})).json()
+    assert [r["fields"]["title"] for r in await ana.rows("item")] == ["Kept"]
+
+
+async def test_the_app_can_see_the_last_backup(ana):
+    async with session() as db:
+        db.add(AuditEvent(action="backup"))
+        await db.commit()
+    assert (await ana.req("GET", "/v1/me")).json()["last_backup_at"] is not None
