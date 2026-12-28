@@ -1,6 +1,6 @@
 # Orivy Voice: test results
 
-27 December 2026. **Nothing here was measured on a real phone.** The networks were measured on a computer, the app on Android emulators. Battery use, the range of a real microphone and real people's voices are open.
+27 December 2026. **Nothing here was measured on a real phone.** In first use on a Galaxy A13 5G, on 28 December, the owner reports that it heard them at once and wrote the request down. The networks were measured on a computer, the app on Android emulators. Battery use, the range of a real microphone and real people's voices are open.
 
 ## The phrase
 
@@ -101,8 +101,8 @@ The whole older run (`journeys.py`, 17 parts, with a separate test hub): 56 of 5
 
 ## Not tested
 
-- **A real phone, a real microphone, a real person's voice.** Distance, a pocket, a car, Bluetooth.
+- **A real phone and a real person's voice, beyond the first use above.** Distance, noise, a pocket, a car, Bluetooth.
 - **Battery use.** An emulator cannot tell.
 - What Samsung's power saving does to the listening after hours. ORIVYN's settings say how to exempt it.
 - Spoken requests in Hindi and Telugu through the whole app. The rules have unit tests, and the words were measured above.
-- **iPhone:** the code is written and has never been compiled.
+- **iPhone:** the app builds with it (run 52191041590 on GitHub, 28 December), starts in the simulator, and the phrase engine gives the numbers of the training on a Mac. Nobody has spoken to it. In that unoptimised test the engine needed 5.8 s for 2 s of sound; the test now measures an optimised build and fails if the engine cannot keep up.

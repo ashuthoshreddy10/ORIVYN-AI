@@ -87,11 +87,11 @@ The runs need a quiet computer, because the emulator's microphone drops sound un
 | Telugu and Hindi: dates, times, money, tasks, search, answers | 51 unit tests, 34 questions with the hub's model, a Hindi note on the emulator |
 | Telugu and Hindi speech and photos, on the hub | 12 recorded sentences, one invented bill for each; tests with real files |
 
-For iPhone, reading aloud and the calendar are written but not compiled yet. The widget and the Record button exist only on Android.
+On iPhone, reading aloud and the calendar are part of the build but have not been tried. The widget and the Record button exist only on Android.
 
 ## Orivy Voice, added on 27 December
 
-Say "Hey Orivy" and then what you want. Off until you turn it on in *Settings, Orivy Voice*. **Never tried on a real phone or with a real person's voice.** Every number is in the [results](docs/ORIVY_VOICE_TEST_RESULTS.md).
+Say "Hey Orivy" and then what you want. Off until you turn it on in *Settings, Orivy Voice*. **First use on a real phone, the Galaxy A13 5G, on 28 December: the owner reports that it heard them at once and wrote the request down.** Distance, noise, hours with the screen off and battery use are open. Every number is in the [results](docs/ORIVY_VOICE_TEST_RESULTS.md).
 
 | Part | State |
 |---|---|
@@ -101,7 +101,7 @@ Say "Hey Orivy" and then what you want. Off until you turn it on in *Settings, O
 | ORIVYN as the phone's assistant | Emulator: Android accepts it, and the panel opens over other apps |
 | Tasks, reminders, notes, expenses, finding, opening and answers by voice; follow-ups, undo, "cancel", questions before anything is deleted; never a payment | 125 unit tests; the main ones by voice on the emulator |
 | Words: the phone's own recogniser, else Whisper, else the hub if you allow it | Emulator for the first two, hub tests for the third |
-| iPhone: "Hey Orivy" while ORIVYN is open, Siri, Action button | **Written, not compiled yet** |
+| iPhone: "Hey Orivy" while ORIVYN is open, Siri, Action button | **Builds. The phrase engine gives the numbers of the training on a Mac. Never tried on a real iPhone; its speed is not known yet** |
 
 A hub from before 27 December cannot write down spoken requests. The app then does it itself. Update the hub as in [Deployment](docs/DEPLOYMENT.md).
 

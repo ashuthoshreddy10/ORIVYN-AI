@@ -12,7 +12,7 @@ NATIVE=$ROOT/app/modules/orivyn-native
 tell() { cat "$2"; if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::$1::$(head -c 6000 "$2" | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"; fi; }
 fail() { echo "$1" > "$BUILD/fail.txt"; tell error "$BUILD/fail.txt"; exit 1; }
 logged() { "$@" > "$BUILD/step.log" 2>&1 || { { grep -E "error:|FAIL|\*\* BUILD FAILED|\[!\]" "$BUILD/step.log" | sed "s|$ROOT/||g" | sort -u | head -40; echo ...; tail -15 "$BUILD/step.log"; } > "$BUILD/fail.txt"; tell error "$BUILD/fail.txt"; exit 1; }; }
-native() { swiftc -swift-version 5 -o "$BUILD/native-test" "$NATIVE"/ios/{ReadingOrder,Reading,Wav,Wake}.swift "$NATIVE"/ios-tests/*.swift; }
+native() { swiftc -O -swift-version 5 -o "$BUILD/native-test" "$NATIVE"/ios/{ReadingOrder,Reading,Wav,Wake}.swift "$NATIVE"/ios-tests/*.swift; }
 
 if [ "$KIND" = test ]; then
   afconvert -f m4af -d aac -b 48000 "$ROOT/hub/tests/fixtures/jfk.wav" "$BUILD/jfk.m4a"

@@ -47,7 +47,8 @@ let began = Date()
 for at in stride(from: 0, to: pcm.count, by: 777) { pcm[at..<min(at + 777, pcm.count)].withUnsafeBufferPointer { p in listener.feed(p) { wakes.append(Double($0.wake)); speeches.append(Double($0.speech)) } } }
 let took = Date().timeIntervalSince(began)
 func near(_ a: [Double], _ b: [Double]) -> Bool { a.count == b.count && zip(a, b).allSatisfy { abs($0 - $1) < 0.004 } }
-check(near(wakes, heardWant["wake"]!) && near(speeches, heardWant["speech"]!), "the wake phrase engine agrees with the training (\(wakes.count) steps, \(Int(took * 1000)) ms for 2 s, not optimised)")
+check(near(wakes, heardWant["wake"]!) && near(speeches, heardWant["speech"]!), "the wake phrase engine agrees with the training (\(wakes.count) steps)")
+check(took < 1, "the wake phrase engine keeps up with speech (\(Int(took * 1000)) ms for \(String(format: "%.1f", Double(pcm.count) / 16000)) s of sound)")
 check((try? OrivyWakeEngine(model: wakeModel.dropLast(4))) == nil, "a damaged wake phrase model is refused")
 
 // Reading order
