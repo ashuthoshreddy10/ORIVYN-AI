@@ -1,7 +1,7 @@
 """Orivy Voice on a running app: the wake phrase, a spoken task, a confirmation, and every way the listening has to stop.
 
 Before: as for journeys.py, and a folder with spoken requests, made on Windows by wakeword/spoken.ps1: SPOKEN=<folder>.
-Usage:  python scripts/device/orivy.py [prepare app question document background traffic cost sleep silent call assistant restart]
+Usage:  python scripts/device/orivy.py [broken prepare app change question document background traffic cost sleep silent call assistant restart]
 """
 import os
 import re
@@ -84,7 +84,7 @@ def reply(seconds=60):
     return " ".join(x.text for x in nodes() if x.text) if n else ""
 
 
-def prepare():
+def prepare(model=True):
     """A fresh app without a hub, and the small transcription model (32 MB)."""
     for _ in range(12):  # Android's own bar hangs after starting on a slow computer, and its message covers every screen
         if not see("~isn.t responding"):
@@ -95,7 +95,8 @@ def prepare():
     wait("#onboarding", 90)
     tap("Continue"); tap("Continue"); allow_reminders(); tap("Continue"); tap("Start using ORIVYN")
     wait("#home", 30)
-    get_model("Transcription, fast", 240)
+    if model:
+        get_model("Transcription, fast", 240)
 
 
 def app():
@@ -126,6 +127,66 @@ def app():
     check("“cancel” keeps the task", see("~^Call the bank") is not None)
     sh("input keyevent 3")
     check("leaving ORIVYN closes the microphone", until(lambda: not recording(), 10))
+
+
+def alarm(clock):
+    """Whether Android itself holds an alarm of the app for that time tomorrow."""
+    day = sh("date -d tomorrow +%F").strip()
+    out = sh(f"dumpsys alarm | grep -A 6 'RTC_WAKEUP.*{APP}'")
+    return f"{day} {clock}" in out
+
+
+def change():
+    """The bank task from the step before: its reminder moves with it, and goes when it is not wanted."""
+    launch_keep()
+    time.sleep(3)
+    close()
+    tab("Home")
+    say("hey_task")
+    reply()
+    close()
+    check("the reminder is set for nine", until(lambda: alarm("09:00"), 15))
+    say("hey_move")
+    said = reply()
+    check("the task moves to ten", "tomorrow at 10" in said, said[-160:])
+    check("and is reminded of at ten, not half an hour early", until(lambda: alarm("10:00"), 15) and not alarm("09:30"))
+    close()
+    say("hey_unremind")
+    said = reply()
+    shot("orivy-unremind")
+    check("“cancel the bank reminder” takes it off", "No more reminder" in said, said[-160:])
+    check("and Android holds no alarm for it any more", until(lambda: not alarm("10:00"), 15))
+    close()
+
+
+def broken():
+    """No way to turn speech into words: the reason stays to be read. Uses a fresh app without a model, and ends with it."""
+    prepare(model=False)
+    old = sh("settings get secure voice_recognition_service").strip()
+    packages = sorted({p.split("/")[0].strip() for p in sh("cmd package query-services --brief -a android.speech.RecognitionService").splitlines() if "/" in p and APP not in p})
+    for p in packages:
+        sh(f"pm disable-user --user 0 {p}")
+    try:
+        open_settings()
+        tap("~^Answer to “Hey Orivy”")
+        if n := see("~While using the app"):
+            tap(n)
+        wait("~^Listening for “Hey Orivy” while", 15)
+        say("hey_task")
+        said = reply()
+        check("it says why nothing was understood", "speech into words" in said or "written down" in said, said[-200:])
+        time.sleep(15)
+        still = " ".join(n.text for n in nodes() if n.text)
+        shot("orivy-error")
+        check("and the reason is still there 15 seconds later", "speech into words" in still or "written down" in still, still[-200:])
+        check("under a title that says it failed", "That did not work" in still)
+        check("while it listens for the phrase again", until(recording, 5))
+        close()
+        check("closing it takes it away", until(lambda: not see("#voice-reply"), 5))
+    finally:
+        for p in packages:
+            sh(f"pm enable {p}")
+        sh(f"settings put secure voice_recognition_service {old}")
 
 
 def background():
@@ -287,7 +348,7 @@ def assistant():
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     import journeys
-    steps = {f.__name__: f for f in (prepare, app, question, document, background, traffic, cost, sleep, silent, call, assistant, restart)}
+    steps = {f.__name__: f for f in (broken, prepare, app, change, question, document, background, traffic, cost, sleep, silent, call, assistant, restart)}
     for name in sys.argv[1:] or steps:
         print(f"-- {name}", flush=True)
         try:

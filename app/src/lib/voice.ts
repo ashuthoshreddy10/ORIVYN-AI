@@ -150,7 +150,8 @@ function theSession(): VoiceSession {
     hush: () => native.stopSpeaking(),
   }, () => ({ wake: mine().on, speak: mine().speak, followUpMs: mine().followUp * 1000 }), (view) => {
     set({ view, ...(isActive(view.state) ? {} : { level: 0, status: native.voiceStatus() }) });
-    native.voiceShow(view.state, view.heard, view.reply?.show ?? '', view.question);
+    // The phone's own panel calls whatever is left at the end "Done", which a failure is not.
+    native.voiceShow(!isActive(view.state) && view.reply?.failed ? 'ERROR' : view.state, view.heard, view.reply?.show ?? '', view.question);
   }, trouble);
   return session;
 }

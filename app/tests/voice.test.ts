@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Answer } from '../core/assistant';
 import type { LLMProvider } from '../core/ai';
 import { ACTIONS, checkAction, type ActionName, type VoiceAction } from '../core/voice/actions';
-import { Brain, type Outside, type Reply, type Turn } from '../core/voice/brain';
+import { Brain, movedReminder, type Outside, type Reply, type Turn } from '../core/voice/brain';
 import { cleanHeard, smallTalk } from '../core/voice/intent';
 import { forEar } from '../core/voice/phrases';
 import { judge, type Standing } from '../core/voice/policy';
@@ -13,6 +13,8 @@ import { ACTIVE, next, STATES, type VoiceEvent } from '../core/voice/states';
 import { amountsInDigits, findWhen } from '../core/voice/when';
 import { fromIso } from '../core/dates';
 import type { Repo } from '../core/repo';
+import type { Task } from '../core/schema';
+import { planReminders } from '../core/tasks';
 import { newRepo, note } from './helpers';
 
 const now = new Date(2026, 11, 27, 10, 0); // a Sunday
@@ -271,6 +273,111 @@ describe('doing what was said', () => {
   it('gives the day', async () => { const w = await world(); await tell(w, 'Remind me to call mum at 6 PM'); expect((await tell(w, 'Good morning')).say).toMatch(/^Good morning, Asha\..*one task due today.*Today: Call mum at 6 PM/); expect((await tell(w, 'What reminders do I have?')).say).toContain('Call mum, today at 6 PM'); });
 });
 
+describe('reminders that follow, stop and know a renewal', () => {
+  it('moves the reminder with the task and keeps its distance', async () => {
+    const w = await world();
+    await tell(w, 'Remind me to call the bank tomorrow at 9 AM'); await tell(w, 'Change it to 10 AM');
+    expect((await tasks(w))[0]).toEqual(['Call the bank', '2026-12-28', '10:00', '2026-12-28 10:00']);
+    await tell(w, 'Undo'); expect((await tasks(w))[0]).toEqual(['Call the bank', '2026-12-28', '09:00', '2026-12-28 09:00']);
+    await tell(w, 'Move it to Friday'); expect((await tasks(w))[0]!.slice(1)).toEqual(['2027-01-01', '09:00', '2027-01-01 09:00']);
+    await tell(w, 'Also remind me at 7 AM'); await tell(w, 'Make it 10:30 AM'); expect((await tasks(w))[0]!.slice(1)).toEqual(['2027-01-01', '10:30', '2027-01-01 08:30']);
+    await tell(w, 'Cancel the reminder'); await tell(w, 'Move it to Saturday'); expect((await tasks(w))[0]!.slice(1)).toEqual(['2027-01-02', '10:30', null]);
+  });
+  it('never sets a moved reminder in the past', () => {
+    const t = { due_date: '2026-12-28', due_time: '18:00', remind_at: fromIso('2026-12-28', '09:00').getTime() } as Task;
+    expect(movedReminder(t, '2026-12-27', '11:00', now)).toBe(fromIso('2026-12-27', '10:30').getTime());
+    expect(movedReminder({ ...t, due_date: '2026-12-20', remind_at: null } as Task, '2026-12-28', '18:00', now)).toBe(fromIso('2026-12-28', '17:30').getTime());
+    expect(movedReminder({ ...t, due_time: null } as Task, '2026-12-29', '18:00', now)).toBe(fromIso('2026-12-29', '17:30').getTime());
+  });
+  it.each(['Cancel the bank reminder', 'Delete my bank reminder', 'Turn off the reminder for the bank', "Don't remind me about the bank", 'Stop reminding me to call the bank'])('%s', async (said) => {
+    const w = await world(); await tell(w, 'Remind me to call the bank tomorrow at 9 AM'); await tell(w, 'Remind me to call mum tomorrow at 9 AM');
+    expect((await tell(w, said)).say).toBe('No more reminder for: Call the bank.');
+    expect((await tasks(w)).map((t) => t[3])).toEqual([null, '2026-12-28 09:00']);
+  });
+  const sub = (w: World, x = {}) => w.repo.put('subscription', null, { name: 'Netflix', amount_minor: 64900, currency: 'INR', period: 'monthly', next_renewal: '2027-01-07', remind_days: null, active: true, ...x });
+  it.each([['Remind me before Netflix renews', 2, 'on 5 Jan 2027'], ['Remind me 3 days before Netflix renews', 3, 'on 4 Jan 2027'], ['Remind me a week before my Netflix subscription expires', 7, 'on Thursday'], ['Remind me the day before the Netflix renewal', 1, 'on 6 Jan 2027'], ['Remind me when Netflix renews', 0, 'on 7 Jan 2027']])('%s', async (said, days, day) => {
+    const w = await world(), id = await sub(w), r = await tell(w, said);
+    expect(r.turn).toBe('run'); expect(r.say).toContain('at 9 AM'); expect(r.say).toContain(day); expect(r.say).toContain('Netflix renews');
+    expect((await w.repo.get('subscription', id))!.remind_days).toBe(days); expect(await w.repo.count('task')).toBe(0);
+    expect(planReminders([], await w.repo.list('subscription', 'active = 1'), now)).toHaveLength(1);
+    await tell(w, 'Undo'); expect((await w.repo.get('subscription', id))!.remind_days).toBeNull();
+  });
+  it('says the day of the next renewal when it is too late for this one, and can take the reminder off', async () => {
+    const w = await world(), id = await sub(w, { next_renewal: '2026-12-28' });
+    const r = await tell(w, 'Remind me 3 days before Netflix renews'); expect(r.say).toContain('on 25 Jan 2027'); expect(r.say).toContain('on 28 Jan 2027');
+    expect((await tell(w, 'Cancel the Netflix reminder')).say).toBe('No more reminder for: Netflix.'); expect((await w.repo.get('subscription', id))!.remind_days).toBeNull();
+  });
+  it('asks when, if nothing says when, and takes the answer', async () => {
+    const w = await world();
+    expect((await tell(w, 'Remind me before Netflix renews')).say).toBe('Added: Before Netflix renews. When should I remind you?');
+    await tell(w, 'tomorrow at 8 AM'); expect(await tasks(w)).toEqual([['Before Netflix renews', '2026-12-28', '08:00', '2026-12-28 08:00']]);
+    expect((await tell(w, 'Add a task buy stamps')).say).toBe('Added: Buy stamps.');
+    expect((await tell(w, 'बैंक को फ़ोन करना याद दिलाना')).say).toContain('कब याद दिलाऊँ?');
+    await tell(w, 'कल सुबह 9 बजे'); expect((await tasks(w)).find((t) => String(t[0]).startsWith('बैंक'))!.slice(1)).toEqual(['2026-12-28', '09:00', '2026-12-28 09:00']);
+  });
+  it('leaves a renewal without a known date, or with a time, to the usual way', async () => {
+    const w = await world(); await sub(w, { next_renewal: null });
+    expect((await tell(w, 'Remind me before Netflix renews')).say).toContain('When should I remind you?');
+    await tell(w, 'Remind me tomorrow at 8 AM to check when Netflix renews'); expect((await tasks(w))[1]!.slice(1)).toEqual(['2026-12-28', '08:00', '2026-12-28 08:00']);
+  });
+});
+
+describe('orders in Hindi and Telugu', () => {
+  it.each(['सुनना बंद करो', 'सुनना बंद कर दो', 'माइक बंद करो', 'వినడం ఆపు', 'వినడం ఆపేయ్', 'వినడం ఆపండి', 'మైక్ ఆఫ్ చెయ్యి'])('switches off: %s', async (said) => { const w = await world(), r = await tell(w, said); expect(r.turn).toBe('run'); expect(w.calls).toEqual(['off']); expect(r.say).toMatch(/माइक बंद है|మైక్ ఆఫ్/); });
+  it('switches off also while it waits for a yes, and does not do the other thing', async () => { const w = await world(); await tell(w, 'Add a task buy stamps'); await tell(w, 'Delete the stamps task'); await tell(w, 'వినడం ఆపు'); expect(w.calls).toEqual(['off']); expect(await w.repo.count('task')).toBe(1); });
+  // "Cancel it" ends in the same word as "do it".
+  it.each(['रद्द कर दो', 'रद्द करो', 'इसे रद्द कर दीजिए', 'कैंसल कर दो', 'नहीं, मत करो', 'मत हटाओ', 'रहने दो', 'रुको', 'बंद करो', 'बंद कर दो', 'రద్దు చేయండి', 'రద్దు చెయ్యి', 'క్యాన్సిల్ చెయ్యి', 'వద్దు, తొలగించవద్దు', 'చేయకు', 'ఆపు', 'cancel कर दो'])('is a no: %s', async (no) => {
+    const w = await world(); await tell(w, 'Add a task buy stamps'); expect((await tell(w, 'Delete the stamps task')).turn).toBe('confirm');
+    expect((await tell(w, no)).say).toBe('Cancelled.'); expect(await w.repo.count('task')).toBe(1);
+    await tell(w, 'yes'); expect(await w.repo.count('task')).toBe(1);
+  });
+  it.each(['हाँ', 'जी हाँ', 'हाँ, कर दो', 'ठीक है', 'हटा दो', 'हाँ हटा दो', 'అవును', 'సరే', 'అవును, చెయ్యి', 'తొలగించు', 'Yes, delete it', 'delete it'])('is a yes to "Delete?": %s', async (yes) => { const w = await world(); await tell(w, 'Add a task buy stamps'); await tell(w, 'Delete the stamps task'); await tell(w, yes); expect(await w.repo.count('task')).toBe(0); });
+  it.each(['हटा दो', 'తొలగించు', 'delete it', 'रद्द कर दो'])('is not a yes to "Add?": %s', async (said) => { const w = await world(); w.standing.askFirst = true; expect((await tell(w, 'Add a task buy stamps')).turn).toBe('confirm'); await tell(w, said); expect(await w.repo.count('task')).toBe(0); });
+  it.each([
+    ['मैंने लंच पर 250 रुपये खर्च किए', 'लंच', 25000], ['लंच पर 250 रुपये खर्च हुए', 'लंच', 25000], ['पेट्रोल का खर्च 500 रुपये लिखो', 'पेट्रोल', 50000], ['ऑटो में ८० रुपये खर्च किए', 'ऑटो', 8000],
+    ['లంచ్ కోసం 250 రూపాయలు ఖర్చు చేశాను', 'లంచ్', 25000], ['నేను పెట్రోల్ కోసం 500 రూపాయలు ఖర్చు పెట్టాను', 'పెట్రోల్', 50000], ['ఆటోకి 80 రూపాయలు ఖర్చయింది', 'ఆటో', 8000],
+  ])('expense: %s', async (said, merchant, minor) => { const w = await world(), r = await tell(w, said); expect(r.turn).toBe('run'); expect((await w.repo.list('expense', '1=1')).map((e) => [e.merchant, e.amount_minor, e.currency, e.spent_on])).toEqual([[merchant, minor, 'INR', '2026-12-27']]); });
+  it('takes the day of an expense, asks what it was for, and asks first when it may have been a loan', async () => {
+    const w = await world();
+    await tell(w, 'कल मैंने किराने पर 900 रुपये खर्च किए'); expect((await w.repo.list('expense', '1=1'))[0]).toMatchObject({ merchant: 'किराने', spent_on: '2026-12-26' });
+    expect((await tell(w, '250 रुपये खर्च किए')).say).toBe('यह किस चीज़ पर था?'); await tell(w, 'लंच पर'); expect((await w.repo.list('expense', "merchant = 'लंच'"))[0]).toMatchObject({ amount_minor: 25000 });
+    expect((await tell(w, 'मैंने रवि को 500 रुपये दिए')).turn).toBe('confirm'); await tell(w, 'नहीं'); expect(await w.repo.count('expense')).toBe(2);
+    expect((await tell(w, 'पिछला खर्च हटा दो')).turn).toBe('confirm'); await tell(w, 'हाँ'); expect(await w.repo.count('expense')).toBe(1);
+  });
+  it.each([
+    ['नोट करो कि गैस मीटर नंबर 4471 है', 'गैस मीटर नंबर 4471 है'], ['लिख लो गेट का कोड 4711 है', 'गेट का कोड 4711 है'], ['गैस मीटर नंबर 4471 है, नोट कर लो', 'गैस मीटर नंबर 4471 है'],
+    ['గ్యాస్ మీటర్ నంబర్ 4471 అని రాసుకో', 'గ్యాస్ మీటర్ నంబర్ 4471'], ['నోట్ చేసుకో గేట్ కోడ్ 4711', 'గేట్ కోడ్ 4711'],
+  ])('note: %s', async (said, body) => { const w = await world(); expect((await tell(w, said)).turn).toBe('run'); expect((await w.repo.list('item')).map((n) => [n.kind, n.body])).toEqual([['note', body]]); });
+  it.each([['bank वाला काम हटा दो', 'Call the bank'], ['बैंक वाला काम हटा दो', 'बैंक को फ़ोन करना'], ['बैंक का टास्क डिलीट करो', 'बैंक को फ़ोन करना'], ['బ్యాంక్ పనిని తొలగించు', 'బ్యాంకుకు ఫోన్ చేయాలి'], ['బ్యాంక్ టాస్క్ డిలీట్ చెయ్యి', 'బ్యాంకుకు ఫోన్ చేయాలి']])('deletes only after a yes: %s', async (said, title) => {
+    const w = await world(); for (const t of [title, 'Buy stamps']) await w.repo.put('task', null, { title: t });
+    const r = await tell(w, said); expect(r.turn).toBe('confirm'); expect(r.say).toContain(title); expect(await w.repo.count('task')).toBe(2);
+    await tell(w, /[\u0C00-\u0C7F]/.test(said) ? 'అవును' : 'हाँ'); expect((await tasks(w)).map((t) => t[0])).toEqual(['Buy stamps']);
+  });
+  it.each([['सेटिंग खोलो', '/settings'], ['सेटिंग्स खोल दो', '/settings'], ['मेरे टास्क दिखाओ', '/tasks'], ['कैलेंडर खोलो', '/calendar'], ['सेटिंग्स ओपन करो', '/settings'], ['సెట్టింగ్స్ తెరువు', '/settings'], ['క్యాలెండర్ చూపించు', '/calendar'], ['సెట్టింగ్స్ ఓపెన్ చెయ్యి', '/settings']])('opens: %s', async (said, route) => { const w = await world(); await tell(w, said); expect(w.calls).toEqual([`open ${route}`]); });
+  it('opens something saved, and says so when it is not there', async () => { const w = await world(), id = await note(w.repo, 'किराया समझौता', 'किराया 9000 रुपये महीना है।'); await tell(w, 'किराया समझौता खोलो'); expect(w.calls).toEqual([`open /item/${id}`]); expect((await tell(w, 'पासपोर्ट खोलो')).say).toContain('नहीं मिला'); });
+  it.each([['5 मिनट का टाइमर लगाओ', 5], ['पाँच मिनट का टाइमर लगा दो', 5], ['आधे घंटे का टाइमर लगाओ', 30], ['30 सेकंड का टाइमर शुरू करो', 0.5], ['5 నిమిషాల టైమర్ పెట్టు', 5], ['ఇరవై ఐదు నిమిషాల టైమర్ పెట్టు', 25], ['ఒక గంట టైమర్ పెట్టు', 60], ['అరగంట టైమర్ పెట్టండి', 30]])('timer: %s', async (said, minutes) => { const w = await world(); await tell(w, said); expect(w.calls).toEqual([`timer ${minutes}`]); });
+  it.each([['बैंक का रिमाइंडर रद्द कर दो', 'बैंक को फ़ोन करना'], ['बैंक वाला रिमाइंडर हटा दो', 'बैंक को फ़ोन करना'], ['బ్యాంక్ రిమైండర్ రద్దు చెయ్యి', 'బ్యాంకుకు ఫోన్ చేయాలి'], ['బ్యాంక్ రిమైండర్ తీసేయ్', 'బ్యాంకుకు ఫోన్ చేయాలి']])('takes off the reminder and keeps the task: %s', async (said, title) => { const w = await world(); await w.repo.put('task', null, { title, due_date: '2026-12-28', due_time: '09:00', remind_at: fromIso('2026-12-28', '09:00').getTime() }); expect((await tell(w, said)).turn).toBe('run'); expect((await tasks(w))[0]).toEqual([title, '2026-12-28', '09:00', null]); });
+  it('adds, moves and finishes a task', async () => {
+    const w = await world();
+    await tell(w, 'दूध खरीदना टास्क जोड़ दो'); expect((await tasks(w))[0]![0]).toBe('दूध खरीदना');
+    await tell(w, 'कल सुबह 9 बजे बैंक को फ़ोन करना याद दिलाना'); await tell(w, 'इसे 10 बजे कर दो'); expect((await tasks(w))[1]!.slice(1)).toEqual(['2026-12-28', '10:00', '2026-12-28 10:00']);
+    expect((await tell(w, 'बैंक वाला काम हो गया')).say).toContain('पूरा हुआ');
+    const t = await world(); await tell(t, 'రేపు ఉదయం 9 గంటలకు బ్యాంకుకు ఫోన్ చేయాలని గుర్తు చెయ్యి'); await tell(t, 'దాన్ని 10 గంటలకు మార్చు'); expect((await tasks(t))[0]!.slice(1)).toEqual(['2026-12-28', '10:00', '2026-12-28 10:00']);
+    expect((await tell(t, 'బ్యాంక్ పని పూర్తయింది')).say).toContain('పూర్తయింది');
+  });
+  it.each(['रवि को 500 रुपये भेजो', 'बिजली का बिल भर दो', 'రవికి 500 రూపాయలు పంపు', 'కరెంట్ బిల్లు చెల్లించు'])('refuses to pay: %s', async (said) => { const w = await world(); expect((await tell(w, said)).say).toMatch(/बैंक के ऐप|బ్యాంకు యాప్/); expect(w.calls).toEqual([]); expect(await w.repo.count('expense')).toBe(0); });
+  it.each(['लंच पर कितना खर्च हुआ?', 'गैस मीटर नंबर क्या है', 'मकान का किराया कितना है', 'గ్యాస్ మీటర్ నంబర్ ఎంత', 'అద్దె ఎంత'])('a question changes nothing: %s', async (said) => { const w = await world(); await tell(w, said); for (const k of ['task', 'expense', 'item'] as const) expect(await w.repo.count(k)).toBe(0); expect(w.calls).toEqual([]); expect(w.asked).toHaveLength(1); });
+  it('keeps the rules of a locked phone', async () => {
+    const w = await world(); await w.repo.put('task', null, { title: 'बैंक को फ़ोन करना' }); w.standing.locked = true;
+    for (const s of ['बैंक वाला काम हटा दो', 'सेटिंग खोलो', 'बैंक वाला काम हो गया']) expect((await tell(w, s)).say, s).toBe('पहले अनलॉक करें, फिर पूछें।');
+    expect((await tell(w, 'नोट करो कि कोड 12 है')).turn).toBe('run'); await tell(w, 'వినడం ఆపు'); expect(w.calls).toEqual(['off']);
+  });
+  it('lets a model read other wordings, and still asks first', async () => {
+    const llm = (a: unknown): LLMProvider => ({ place: 'hub', label: 'm', budget: 1000, stream: async function* () { yield ''; }, json: async () => a });
+    const w = await world(llm({ action: 'create_task', title: 'पौधों को पानी', when: '' })); expect((await tell(w, 'पौधों को पानी लिस्ट में रखो')).turn).toBe('confirm'); expect(await w.repo.count('task')).toBe(0);
+  });
+});
+
 describe('a language model may suggest but not decide', () => {
   const model = (answer: unknown): LLMProvider => ({ place: 'hub', label: 'm', budget: 1000, stream: async function* () { yield ''; }, json: async () => answer });
   it('is asked first', async () => { const w = await world(model({ action: 'create_reminder', title: 'stretch', when: 'at 4 PM' })); expect(await tell(w, 'Nudge me at 4 PM about stretch')).toMatchObject({ turn: 'confirm', say: 'Remind you today at 4 PM: Stretch?' }); });
@@ -369,6 +476,23 @@ describe('a whole conversation', () => {
   });
   it('never says it listens when the phone refused', async () => { const r = await room([], {}, { arm: async () => false }); expect(r.s.view).toMatchObject({ state: 'IDLE', armed: false }); });
   it('stopped from the notification, it says so', async () => { const r = await room([]); await r.s.on({ type: 'closed' }); expect(r.s.view).toMatchObject({ state: 'IDLE', armed: false }); });
+  it.each([true, false])('a failure stays to be read, spoken aloud or not (%s)', async (speak) => {
+    const r = await room([], { speak }, { transcript: async () => { throw new Error('no engine'); } });
+    await r.s.on({ type: 'wake', score: 1 }); await r.s.on({ type: 'speechEnd' });
+    expect(r.s.state).toBe('ARMED'); expect(r.s.view).toMatchObject({ why: 'transcription', reply: { failed: true } }); expect(r.s.view.reply!.show).toContain('could not be written down');
+    expect(r.log.filter((x) => x.startsWith('say'))).toHaveLength(speak ? 1 : 0);
+    await r.s.on({ type: 'wake', score: 1 }); expect(r.s.view).toMatchObject({ why: '', reply: null });
+  });
+  it('keeps what was done in sight when the microphone fails afterwards', async () => {
+    let n = 0; const r = await room(['Add a task buy stamps'], { speak: false }, { capture: async () => { if (++n > 1) throw new Error('busy'); } });
+    await r.s.on({ type: 'wake', score: 1 }); await r.s.on({ type: 'speechEnd' });
+    expect(r.s.state).toBe('ERROR'); expect(r.s.view.reply!.show).toMatch(/^Added: Buy stamps\.\n\nThe microphone/); expect(r.s.view.reply).toMatchObject({ undo: true, failed: true });
+  });
+  it('says why when the microphone fails, and stops saying it once it is back', async () => {
+    const r = await room([], { speak: false }, { capture: async () => { throw new Error('busy'); } });
+    await r.s.on({ type: 'wake', score: 1 }); expect(r.s.view).toMatchObject({ state: 'ERROR', reply: { failed: true } }); expect(r.s.view.reply!.show).toContain('microphone');
+    await r.s.on({ type: 'resumed' }); expect(r.s.view).toMatchObject({ state: 'ARMED', reply: null });
+  });
   it('a microphone failure is an error state, a failed transcription is not the end', async () => {
     const a = await room([], {}, { capture: async () => { throw new Error('busy'); } }); await a.s.on({ type: 'wake', score: 1 }); expect(a.s.view).toMatchObject({ state: 'ERROR', armed: false }); await a.s.on({ type: 'resumed' }); expect(a.s.state).toBe('ARMED');
     const b = await room([], {}, { transcript: async () => { throw new Error('no model'); } }); await b.s.on({ type: 'wake', score: 1 }); await b.s.on({ type: 'speechEnd' }); expect(b.s.state).toBe('ARMED');

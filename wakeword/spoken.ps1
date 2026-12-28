@@ -21,7 +21,7 @@ foreach ($v in $voices) {
   foreach ($n in 'hey siri', 'hey Olivia', 'hey Oliver', 'hey Henry', 'hey Rory', 'a river', 'hey or even', 'hey everybody', 'hey honey', 'okay Google', 'hey Ivy', 'hey Audrey', 'hey Corey', 'hey very good', 'the ivory tower', 'hey worry not') { $k++; Save-Speech $v "neg_v${i}_$k" $n }
 }
 $english = $voices | Where-Object { $_ -match 'Zira|David|Mark|Heera|Ravi' } | Select-Object -First 1
-$requests = @{ task = 'remind me to call the bank tomorrow at nine A M'; rent = 'how much is the rent for Hill Street'; invoice = 'open the Brightwell invoice'; del = 'delete the bank task'; yes = 'yes'; cancel = 'cancel'; thanks = 'thank you'; expense = 'I spent two hundred and fifty rupees on lunch'; open = 'open my tasks'; stop = 'stop listening' }
+$requests = @{ task = 'remind me to call the bank tomorrow at nine A M'; rent = 'how much is the rent for Hill Street'; invoice = 'open the Brightwell invoice'; del = 'delete the bank task'; move = 'change it to ten A M'; unremind = 'cancel the bank reminder'; yes = 'yes'; cancel = 'cancel'; thanks = 'thank you'; expense = 'I spent two hundred and fifty rupees on lunch'; open = 'open my tasks'; stop = 'stop listening' }
 foreach ($k in $requests.Keys) { Save-Speech $english "say_$k" $requests[$k]; Save-Speech $english "hey_$k" "Hey Oh rivvy <break time='250ms'/> $($requests[$k])" }
 $s.Dispose()
 "$((Get-ChildItem $Folder).Count) recordings"

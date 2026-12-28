@@ -6,15 +6,17 @@ import type { LLMProvider } from '../ai';
 import type { Answer } from '../assistant';
 import { briefing } from '../briefing';
 import { compareItems } from '../compare';
-import { isoDate, sayDate } from '../dates';
+import { addDays, fromIso, isoDate, sayDate } from '../dates';
 import type { ReadEvents } from '../events';
 import { forSpeech, languageOf, type Language } from '../language';
 import { expenseTopic, formatMoney } from '../money';
 import { indexText } from '../pipeline';
 import type { Repo } from '../repo';
+import type { Task } from '../schema';
 import { completeTask, defaultReminder, planReminders, reopenTask } from '../tasks';
 import { checkAction, SCREENS, specOf, type VoiceAction } from './actions';
-import { choose, noContext, read, smallTalk, type Choice, type Context, type Plan, type Reading } from './intent';
+import { choose, cleanHeard, noContext, read, smallTalk, type Choice, type Context, type Plan, type Reading } from './intent';
+import { affirms } from './orders';
 import { forEar, phrase, sayWhen } from './phrases';
 import { judge } from './policy';
 
@@ -40,6 +42,17 @@ export interface BrainDeps {
 export interface Reply { say: string; show: string; lang: Language; /** Whether a follow-up makes sense. */ more: boolean; citations?: Answer['citations']; /** Can be taken back with "undo". */ undo?: boolean; failed?: boolean; done?: VoiceAction['action'][] }
 export type Turn = { type: 'reply'; reply: Reply } | { type: 'confirm'; question: string; lang: Language; plan: Plan } | { type: 'run'; plan: Plan } | { type: 'choose'; question: string; lang: Language };
 
+/** A task that moves takes its reminder along: one for the very moment stays at the moment, one an hour before stays an hour before. */
+export function movedReminder(t: Task, due: string, time: string | null, now: Date): number | null {
+  const usual = defaultReminder(due, time, now);
+  if (!t.due_date || !!t.due_time !== !!time) return usual;
+  const old = fromIso(t.due_date, t.due_time ?? '09:00').getTime();
+  // Without a reminder although there was still time for one: it was taken off, and moving the task does not bring it back.
+  if (t.remind_at === null) return old > now.getTime() ? null : usual;
+  const at = fromIso(due, time ?? '09:00').getTime() - (old - t.remind_at);
+  return at > now.getTime() ? at : usual;
+}
+
 export class Brain {
   private ctx: Context = noContext();
   private waiting: { plan: Plan; until: number } | null = null;
@@ -63,7 +76,7 @@ export class Brain {
     const waiting = this.waiting, choice = this.choice, lang = waiting?.plan.lang ?? choice?.lang ?? languageOf(text);
     this.waiting = null; this.choice = null;
     const small = smallTalk(text);
-    if (waiting && small === 'yes') return this.now.getTime() > waiting.until ? this.reply(phrase('cancelled', lang), lang) : this.vet(waiting.plan) ?? { type: 'run', plan: waiting.plan };
+    if (waiting && (small === 'yes' || (waiting.plan.actions.length === 1 && affirms(cleanHeard(text), waiting.plan.actions[0]!.action)))) return this.now.getTime() > waiting.until ? this.reply(phrase('cancelled', lang), lang) : this.vet(waiting.plan) ?? { type: 'run', plan: waiting.plan };
     if ((waiting || choice) && (small === 'no' || small === 'end' || small === 'undo')) return this.reply(phrase('cancelled', lang), lang);
     if (choice) { const p = choose(text, choice); if (p) return this.settle(p, { locked, askFirst }); }
 
@@ -124,6 +137,7 @@ export class Brain {
     const said: Reply[] = [], undo: (() => Promise<void>)[] = [];
     try {
       for (const a of p.actions) { if (signal.aborted && !undo.length) break; const r = await this.act(a, p.lang, signal, undo); said.push(r); }
+      if (p.untimed && said[0]) { const q = ` ${phrase('when', p.lang)}`; said[0] = { ...said[0], say: said[0].say + q, show: said[0].show + q }; }
       if (undo.length) this.back = undo;
       const r: Reply = { say: said.map((x) => x.say).join(' '), show: said.map((x) => x.show).join('\n\n'), lang: said[0]?.lang ?? p.lang, more: said.every((x) => x.more), undo: undo.length > 0, done: p.actions.map((a) => a.action), ...(said[0]?.citations ? { citations: said[0].citations } : {}) };
       this.last = r;
@@ -170,9 +184,21 @@ export class Brain {
         undo.push(async () => { await repo.put('task', t.id, { remind_at: t.remind_at }); }); this.ctx.task = t.id;
         return ok(phrase('unreminded', lang, { t: t.title }));
       }
+      case 'renewal_reminder': {
+        const { id, days } = a.parameters, sub = await repo.get('subscription', id);
+        if (!sub) throw new Error('This subscription no longer exists.');
+        const next = days === null ? null : planReminders([], [{ ...sub, remind_days: days }], now)[0];
+        if (days !== null && !next) throw new Error('No date is known for the renewal.');
+        await repo.put('subscription', id, { remind_days: days });
+        undo.push(async () => { await repo.put('subscription', id, { remind_days: sub.remind_days }); });
+        if (days === null) return ok(phrase('unreminded', lang, { t: sub.name }));
+        // The day is said, because the reminder for this renewal may be too late already, and then it is the one for the next.
+        const day = isoDate(new Date(next!.at));
+        return ok(phrase('reminder', lang, { w: when(day, '09:00'), t: phrase('renews', lang, { t: sub.name, w: when(addDays(day, days), null) }) }));
+      }
       case 'reschedule_task': {
         const t = await taskOf(a.parameters.id), { due_date } = a.parameters, due_time = a.parameters.due_time ?? t.due_time;
-        await repo.put('task', t.id, { due_date, due_time, remind_at: defaultReminder(due_date, due_time, now) });
+        await repo.put('task', t.id, { due_date, due_time, remind_at: movedReminder(t, due_date, due_time, now) });
         undo.push(async () => { await repo.put('task', t.id, { due_date: t.due_date, due_time: t.due_time, remind_at: t.remind_at }); }); this.ctx.task = t.id;
         return ok(phrase('moved', lang, { t: t.title, w: this.to(due_date, due_time, today, lang) }));
       }

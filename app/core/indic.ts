@@ -37,7 +37,7 @@ export const NUMBER = `(\\d{1,3}|${Object.keys(NUMBERS).join('|')})`;
 export const numberOf = (s: string): number => NUMBERS[s] ?? Number(s);
 
 /** Hindi has one word for tomorrow and yesterday. The verb tells which: without one that looks back, plans are the usual case. */
-export const looksBack = (sentence: string): boolean => word('था|थी|थे|गया|गयी|गई|गए|किया|की थी|हुआ|हुई|हुए|मिला|मिली|दिया|दी|लिया|ली|आया|आई|कहा|बताया|बोला|खरीदा|ख़रीदा').test(sentence);
+export const looksBack = (sentence: string): boolean => word('था|थी|थे|गया|गयी|गई|गए|किया|किए|किये|की थी|हुआ|हुई|हुए|मिला|मिली|दिया|दी|लिया|ली|आया|आई|कहा|बताया|बोला|खरीदा|ख़रीदा').test(sentence);
 
 const PART: [RegExp, (h: number) => number][] = [
   [/^(?:सुबह|सवेरे|ఉదయం|పొద్దున)$/u, (h) => h % 12], [/^(?:दोपहर|మధ్యాహ్నం)$/u, (h) => (h >= 11 ? h : h + 12)],

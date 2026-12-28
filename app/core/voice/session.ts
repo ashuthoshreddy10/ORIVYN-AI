@@ -4,9 +4,9 @@
  */
 import type { Brain, Reply, Turn } from './brain';
 import type { Plan } from './intent';
-import { phrase } from './phrases';
+import { phrase, type Phrase } from './phrases';
 import { isActive, next, type VoiceEvent, type VoiceState } from './states';
-import type { Language } from '../language';
+import { languageOf, type Language } from '../language';
 
 export type EarEvent =
   | { type: 'wake'; score: number } | { type: 'activate' } | { type: 'speechStart' } | { type: 'speechEnd' } | { type: 'silence' } | { type: 'partial'; text: string }
@@ -26,6 +26,7 @@ export interface Options { wake: boolean; speak: boolean; followUpMs: number }
 
 /** No way is set up yet to turn speech into words. */
 export class NoEngine extends Error {}
+const FAULT: Record<string, Phrase> = { microphone: 'noMic', transcription: 'noWords', understanding: 'tryAgain', action: 'tooLong' };
 const WAIT_FIRST = 8000, WAIT_ANSWER = 9000, SLOW = 90_000;
 
 export class VoiceSession {
@@ -102,7 +103,7 @@ export class VoiceSession {
     if (e.type === 'speechEnd') { if (this.state === 'ACTIVATION_FEEDBACK' || this.state === 'WAKE_WORD_DETECTED') { this.early = true; return; } if (this.state === 'LISTENING' || this.state === 'AWAITING_CONFIRMATION') await this.heard(); return; }
     if (e.type === 'silence') { if (next(this.state, 'SILENCE')) { this.leave(); this.go('SILENCE', { question: '' }); await this.ears.drop(); void this.ears.chime('end').catch(() => undefined); await this.rest(); } return; }
     if (e.type === 'interrupted') { this.leave(); this.go('INTERRUPT', { why: e.why, armed: false, question: '' }); await this.ears.drop().catch(() => undefined); return; }
-    if (e.type === 'resumed') { if (this.state === 'INTERRUPTED' || this.state === 'ERROR') { this.go(this.state === 'ERROR' ? 'RECOVER' : 'RESUME', { why: '' }); await this.rest(); } return; }
+    if (e.type === 'resumed') { if (this.state === 'INTERRUPTED' || this.state === 'ERROR') { this.go(this.state === 'ERROR' ? 'RECOVER' : 'RESUME', { why: '', ...(this.state === 'ERROR' ? { reply: null } : {}) }); await this.rest(); } return; }
     // Closed from the notification: the microphone is off, and the screen must not claim otherwise.
     if (e.type === 'closed') { this.leave(); this.go('STOP'); this.go('DISARM'); this.set({ armed: false }); return; }
     await this.fail(new Error(e.why), 'microphone');
@@ -167,10 +168,13 @@ export class VoiceSession {
   private async fail(e: unknown, where: string): Promise<void> {
     this.trouble(`voice, ${where}`, e);
     this.leave();
-    this.go('FAIL', { why: where, armed: false, question: '' });
+    const lang = languageOf(this.view.heard), say = phrase(e instanceof NoEngine ? 'noEngine' : FAULT[where] ?? 'failed', lang), was = where === 'microphone' && !this.view.reply?.failed ? this.view.reply : null;
+    // The reason stays to be read after the listening has gone on. Without this it was gone before anyone could see it.
+    this.go('FAIL', { why: where, armed: false, question: '', // What was just answered or done stays above it, or it would seem as if that had failed.
+      reply: { ...was, say, show: was?.show ? `${was.show}\n\n${say}` : say, lang, more: false, failed: true } });
     await this.ears.drop().catch(() => undefined);
     const turn = this.turn;
-    if (this.options().speak && where !== 'microphone') await this.mouth.say(phrase(e instanceof NoEngine ? 'noEngine' : 'failed', 'en'), 'en').catch(() => undefined);
+    if (this.options().speak && where !== 'microphone') await this.mouth.say(say, lang).catch(() => undefined);
     // One failed request does not end the listening. When the microphone itself failed it waits for the phone to give it back.
     if (turn === this.turn && where !== 'microphone' && this.go('RECOVER')) await this.rest();
   }

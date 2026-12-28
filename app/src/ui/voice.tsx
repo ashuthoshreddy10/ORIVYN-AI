@@ -35,7 +35,8 @@ export async function askToTalk(): Promise<void> {
 export function VoicePanel() {
   const t = useTheme(), inset = useSafeAreaInsets(), router = useRouter(), view = useVoice((v) => v.view);
   const active = isActive(view.state), open = active || !!view.reply?.show || view.state === 'ERROR';
-  const passing = !active && !!view.reply?.show && view.state !== 'ERROR' && !view.reply.citations?.length && view.reply.show.length < 160;
+  const failed = !active && (view.state === 'ERROR' || !!view.reply?.failed);
+  const passing = !active && !!view.reply?.show && !failed && !view.reply.citations?.length && view.reply.show.length < 160;
   useEffect(() => {
     if (!passing) return;
     let gone = false;
@@ -48,13 +49,13 @@ export function VoicePanel() {
   return (
     <Rise style={{ position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: t.raised, borderTopLeftRadius: radius.l, borderTopRightRadius: radius.l, borderTopWidth: 1, borderColor: t.line, paddingBottom: inset.bottom + space.m, paddingTop: space.s, elevation: 12, boxShadow: '0 -4px 24px rgba(0,0,0,0.14)' }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: space.l + 4, paddingRight: space.s }}>
-        <T testID="voice-state" as="title" accessibilityLiveRegion="polite" style={{ flex: 1 }}>{active || state === 'ERROR' ? TITLE[state] : 'Orivy'}</T>
+        <T testID="voice-state" as="title" accessibilityLiveRegion="polite" style={{ flex: 1 }}>{failed ? TITLE.ERROR : active ? TITLE[state] : 'Orivy'}</T>
         <IconButton icon={X} label={active ? 'Stop' : 'Close'} onPress={close} />
       </View>
       <ScrollView style={{ maxHeight: 340 }} contentContainerStyle={{ paddingHorizontal: space.l + 4, gap: space.m, paddingBottom: space.s }}>
         {!!view.heard && <T testID="voice-heard" tone="soft">“{view.heard}”</T>}
         {asks ? <T testID="voice-question" as="lead" accessibilityLiveRegion="assertive">{view.question}</T>
-          : state === 'ERROR' ? <T tone="bad">{WHY[view.why] ?? 'Please try again.'}</T>
+          : state === 'ERROR' && !reply?.show ? <T testID="voice-error" tone="bad">{WHY[view.why] ?? 'Please try again.'}</T>
             : !!reply?.show && !WORKS.has(state) && state !== 'LISTENING' && <View testID="voice-reply" accessibilityLiveRegion="polite"><Rich text={reply.show} citations={(reply.citations ?? []).filter((c) => c.kind !== 'suggestion')} /></View>}
         {asks && <View style={{ flexDirection: 'row', gap: space.s }}><Button title="Yes" icon={Check} onPress={() => tellVoice('yes')} style={{ flex: 1 }} /><Button title="No" kind="quiet" onPress={() => tellVoice('no')} style={{ flex: 1 }} /></View>}
       </ScrollView>
@@ -62,7 +63,7 @@ export function VoicePanel() {
       {!active && (
         <View style={{ flexDirection: 'row', gap: space.s, paddingHorizontal: space.l + 4, paddingTop: space.s }}>
           <Button title="Talk" icon={Mic} onPress={() => void askToTalk()} style={{ flex: 1 }} />
-          {state === 'ERROR' && <Button title="Voice settings" kind="quiet" onPress={() => { close(); router.push('/settings/voice'); }} style={{ flex: 1 }} />}
+          {(state === 'ERROR' || (reply?.failed && view.why === 'transcription')) && <Button title="Voice settings" kind="quiet" onPress={() => { close(); router.push('/settings/voice'); }} style={{ flex: 1 }} />}
           {reply?.undo && <Button title="Undo" kind="quiet" onPress={() => { void undo(); }} style={{ flex: 1 }} />}
         </View>
       )}

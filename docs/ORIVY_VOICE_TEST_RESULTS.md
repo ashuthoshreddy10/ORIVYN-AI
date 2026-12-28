@@ -87,7 +87,13 @@ Android 16, the finished release build, requests spoken by a Windows voice into 
 | The microphone is switched off in quick settings | It says so within seconds and recovers |
 | The phone restarts | The notification says that it does not listen, about a minute after the start. Opening ORIVYN brings it back |
 | ORIVYN as the phone's assistant | Android accepts it, the panel opens over the home screen |
+| "Change it to ten AM" after a reminder for nine (28 December) | Passed: Android's alarm moves from 09:00 to 10:00 |
+| "Cancel the bank reminder" | Passed: Android holds no alarm for it any more |
+| No way to turn speech into words | Passed: the reason is still on the screen 15 seconds later, and it listens for the phrase again |
+| The rules for Hindi and Telugu on the phone's JavaScript engine | 135 written sentences, each with the same result as in the unit tests |
 | Waiting | 1.3 to 1.6 % of one core of the computer, 162 to 166 MB for the whole app |
+
+In the run of 28 December three checks failed at first (the spoken task, the question before deleting, a request in the background). The emulator had lost sound, at least in the first two, and "at nine" was missing. Repeated on a fresh app, all passed.
 
 **How far to trust this.** The emulator's sound driver at times replaces up to several seconds of sound with silence. The script counts the gaps and says a request again when more than half a second was lost. While the computer was busy with something else, one phrase in the run was not heard. On the way the run found real faults, all corrected: amounts in words, "rupees" kept as the currency, a reason that was wrong when the microphone was switched off, and an empty strip on the assistant's panel.
 
@@ -104,5 +110,5 @@ The whole older run (`journeys.py`, 17 parts, with a separate test hub): 56 of 5
 - **A real phone and a real person's voice, beyond the first use above.** Distance, noise, a pocket, a car, Bluetooth.
 - **Battery use.** An emulator cannot tell.
 - What Samsung's power saving does to the listening after hours. ORIVYN's settings say how to exempt it.
-- Spoken requests in Hindi and Telugu through the whole app. The rules have unit tests, and the words were measured above.
-- **iPhone:** the app builds with it (run 52191041590 on GitHub, 28 December), starts in the simulator, and the phrase engine gives the numbers of the training on a Mac. Nobody has spoken to it. In that unoptimised test the engine needed 5.8 s for 2 s of sound; the test now measures an optimised build and fails if the engine cannot keep up.
+- Spoken requests in Hindi and Telugu through the whole app. The rules have unit tests, and the words were measured above. Nobody who speaks these languages has checked the rules, and everyday wordings will be missing. A task written in English letters is not found by its name in Hindi or Telugu letters ("Call the bank" by "बैंक").
+- **iPhone:** the app builds with it (run 52191041590 on GitHub, 28 December), starts in the simulator, and the phrase engine gives the numbers of the training on a Mac. Nobody has spoken to it. An optimised build of the engine needs 51 ms for 2.5 s of sound on that Mac (run 52305996999), and the test fails if it cannot keep up.

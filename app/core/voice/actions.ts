@@ -7,7 +7,7 @@ import { CURRENCIES } from '../money';
 
 /** A reads. B changes something that can be undone. C deletes, or leaves the app. D would move money, and is never done. */
 export type Risk = 'A' | 'B' | 'C' | 'D';
-type Field = 'text' | 'date' | 'time' | 'moment' | 'id' | 'amount' | 'currency' | 'screen' | 'number' | 'phone' | 'minutes' | 'route';
+type Field = 'text' | 'date' | 'time' | 'moment' | 'id' | 'amount' | 'currency' | 'screen' | 'number' | 'phone' | 'minutes' | 'route' | 'days';
 interface Spec { risk: Risk; /** Shows or says saved things, so it waits while the phone is locked. */ personal: boolean; undo: boolean; about: string; fields: Record<string, { type: Field; optional?: boolean }> }
 
 const text = { type: 'text' } as const, maybe = <T extends Field>(type: T) => ({ type, optional: true }) as const;
@@ -22,6 +22,7 @@ export const ACTIONS = {
   create_reminder: { risk: 'B', personal: false, undo: true, about: 'Add a task that reminds', fields: { title: text, due_date: { type: 'date' }, due_time: { type: 'time' }, at: { type: 'moment' } } },
   set_reminder: { risk: 'B', personal: true, undo: true, about: 'Set or move the reminder of a task', fields: { id: { type: 'id' }, title: text, at: { type: 'moment' }, due_date: maybe('date'), due_time: maybe('time') } },
   cancel_reminder: { risk: 'B', personal: true, undo: true, about: 'Take the reminder off a task', fields: { id: { type: 'id' }, title: text } },
+  renewal_reminder: { risk: 'B', personal: true, undo: true, about: 'Set how many days before it renews a subscription is reminded of, or take that reminder off', fields: { id: { type: 'id' }, title: text, days: maybe('days') } },
   reschedule_task: { risk: 'B', personal: true, undo: true, about: 'Move a task to another day or time', fields: { id: { type: 'id' }, title: text, due_date: { type: 'date' }, due_time: maybe('time') } },
   rename_task: { risk: 'B', personal: true, undo: true, about: 'Change what a task says', fields: { id: { type: 'id' }, title: text, to: text } },
   complete_task: { risk: 'B', personal: true, undo: true, about: 'Mark a task as done', fields: { id: { type: 'id' }, title: text } },
@@ -40,7 +41,7 @@ export const ACTIONS = {
 export type ActionName = keyof typeof ACTIONS;
 export const specOf = (a: ActionName): Spec => ACTIONS[a];
 
-type ValueOf<F extends Field> = F extends 'amount' | 'moment' | 'number' | 'minutes' ? number : string;
+type ValueOf<F extends Field> = F extends 'amount' | 'moment' | 'number' | 'minutes' | 'days' ? number : string;
 type FieldsOf<A extends ActionName> = (typeof ACTIONS)[A]['fields'];
 type Params<A extends ActionName> = { [K in keyof FieldsOf<A>]: FieldsOf<A>[K] extends { type: infer T extends Field; optional: true } ? ValueOf<T> | null : FieldsOf<A>[K] extends { type: infer T extends Field } ? ValueOf<T> : never };
 export type VoiceAction = { [A in ActionName]: { action: A; parameters: Params<A> } }[ActionName];
@@ -57,7 +58,7 @@ const CHECK: Record<Field, (v: unknown) => boolean> = {
   amount: (v) => typeof v === 'number' && Number.isInteger(v) && v > 0 && v < 1e13,
   currency: (v) => typeof v === 'string' && CURRENCIES.includes(v), screen: (v) => typeof v === 'string' && Object.hasOwn(SCREENS, v),
   number: (v) => typeof v === 'number' && Number.isFinite(v), minutes: (v) => typeof v === 'number' && v > 0 && v <= 1440,
-  phone: (v) => typeof v === 'string' && /^\+?\d{3,15}$/.test(v), route: (v) => typeof v === 'string' && /^\/[a-z]+\/[\w-]+$/.test(v),
+  phone: (v) => typeof v === 'string' && /^\+?\d{3,15}$/.test(v), route: (v) => typeof v === 'string' && /^\/[a-z]+\/[\w-]+$/.test(v), days: (v) => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 90,
 };
 /** The action exactly as described above, or the reason why not. Fields nobody asked for are refused, not dropped. */
 export function checkAction(raw: unknown, now = Date.now()): { ok: true; action: VoiceAction } | { ok: false; why: string } {

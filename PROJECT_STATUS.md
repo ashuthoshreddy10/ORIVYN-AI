@@ -37,7 +37,7 @@ The runs need a quiet computer, because the emulator's microphone drops sound un
 
 | Area | How it was tested |
 |---|---|
-| Records, sync, search, dates, money, task and reminder rules, the features added on 24 December, and voice | 368 unit tests. One needs a running hub and is skipped without it |
+| Records, sync, search, dates, money, task and reminder rules, the features added on 24 December, and voice | 479 unit tests. One needs a running hub and is skipped without it |
 | Hub: accounts, separation of users, sync, files, limits, deletion | 52 tests against a real PostgreSQL |
 | App core and hub together, with real models | 6 live tests, against the hub from source and in Docker |
 | The six journeys above | Emulator, release build |
@@ -99,11 +99,14 @@ Say "Hey Orivy" and then what you want. Off until you turn it on in *Settings, O
 | Listening while ORIVYN is open, in the background and with the screen off | Android 16 emulator |
 | Stops, and says so, for a call, a withdrawn permission, a switched-off microphone and after a restart | Emulator |
 | ORIVYN as the phone's assistant | Emulator: Android accepts it, and the panel opens over other apps |
-| Tasks, reminders, notes, expenses, finding, opening and answers by voice; follow-ups, undo, "cancel", questions before anything is deleted; never a payment | 125 unit tests; the main ones by voice on the emulator |
+| Tasks, reminders, notes, expenses, finding, opening and answers by voice; follow-ups, undo, "cancel", questions before anything is deleted; never a payment | 236 unit tests; the main ones by voice on the emulator |
+| The same in Hindi and Telugu: adding, moving, finishing and deleting tasks, taking off reminders, expenses, notes, timers, opening, switching the listening off | Unit tests with written sentences. Not yet spoken through the whole app |
 | Words: the phone's own recogniser, else Whisper, else the hub if you allow it | Emulator for the first two, hub tests for the third |
-| iPhone: "Hey Orivy" while ORIVYN is open, Siri, Action button | **Builds. The phrase engine gives the numbers of the training on a Mac. Never tried on a real iPhone; its speed is not known yet** |
+| iPhone: "Hey Orivy" while ORIVYN is open, Siri, Action button | **Builds. The phrase engine gives the numbers of the training on a Mac. It needs 51 ms for 2.5 s of sound there. Never tried on a real iPhone** |
 
 A hub from before 27 December cannot write down spoken requests. The app then does it itself. Update the hub as in [Deployment](docs/DEPLOYMENT.md).
+
+**Corrected on 28 December, after an audit:** in Hindi and Telugu, everyday words for "cancel it" ("रद्द कर दो", "రద్దు చేయండి") counted as a yes, so a task was deleted that should have been kept. A moved task kept no exact reminder and could ring half an hour early. "Remind me before Netflix renews" made a task that never reminded; it now sets the reminder of the subscription, or asks when. "Cancel the bank reminder" is understood. Errors stay on the screen until they are closed.
 
 **Found on the way:** on phones, amounts with the currency as a word ("250 rupees") kept that word as the currency, so an expense from typed text could be refused by the hub. Corrected, also in what was saved before.
 
