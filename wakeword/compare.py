@@ -86,16 +86,24 @@ def sound(r):
             if w.getframerate()==RATE and w.getsampwidth()==2 and w.getnchannels()==1: return np.frombuffer(w.readframes(w.getnframes()),np.int16).astype(np.float32)/32768
     import av
     with av.open(f) as c: rs=av.AudioResampler(format='flt',layout='mono',rate=RATE); return np.concatenate([x.to_ndarray().reshape(-1) for a in c.decode(audio=0) for x in rs.resample(a)])
+def memory():
+    """The most memory this program ever had, in MB. The model is by far the largest part of it."""
+    if sys.platform!='win32': import resource; return round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss*(1 if sys.platform=='darwin' else 1024)/1e6)
+    import ctypes; from ctypes import wintypes as w
+    class Counters(ctypes.Structure): _fields_=[('cb',w.DWORD),('faults',w.DWORD)]+[(n,ctypes.c_size_t) for n in ('peak','now','a','b','c','d','e','f')]
+    c=Counters(); k=ctypes.WinDLL('kernel32'); k.GetCurrentProcess.restype=w.HANDLE; k.K32GetProcessMemoryInfo.argtypes=[w.HANDLE,ctypes.c_void_p,w.DWORD]
+    if not k.K32GetProcessMemoryInfo(k.GetCurrentProcess(),ctypes.byref(c),ctypes.sizeof(c)): raise OSError('memory')
+    return round(c.peak/1e6)
 def run(name,m,out,part='0/1'):
     if why:=allowed(name): raise SystemExit(f'Not run. {why}')
     f=C['models'][name]['file']; f=f if Path(f).exists() else str(HERE/f); s=sha(f); want=C['models'][name].get('sha256')
     if want and s!=want: raise SystemExit(f'Not run. {f} is not the file named in compare.json')
     sys.path[:0]=[str(HERE/'../hub')]; from orivyn import parse; from pywhispercpp.model import Model
-    threads=int(os.environ.get('THREADS','4')); k,n=map(int,part.split('/')); t=time.perf_counter(); model=Model(f,n_threads=threads,redirect_whispercpp_logs_to=None); load=time.perf_counter()-t; R=[]
+    threads=int(os.environ.get('THREADS','4')); k,n=map(int,part.split('/')); before=memory(); t=time.perf_counter(); model=Model(f,n_threads=threads,redirect_whispercpp_logs_to=None); load=time.perf_counter()-t; R=[]
     for i,r in list(enumerate(read(m)))[k::n]:
         x=sound(r); t=time.perf_counter(); text=' '.join(s.text.strip() for s in model.transcribe(np.pad(x,(0,max(0,19200-len(x)))),language='en',no_context=True,suppress_nst=True,initial_prompt=parse.prompt('en',False)))
         R.append(dict(id=i,text='' if re.fullmatch(r'\s*[\[(].*[\])]\s*',text) else text,took=round(time.perf_counter()-t,3),seconds=round(len(x)/RATE,2)))
-    json.dump(dict(model=name,file=Path(f).name,sha256=s,megabytes=round(os.path.getsize(f)/1e6),manifest=str(m),manifest_sha256=sha(m),threads=threads,parts=n,load_s=round(load,1),date=time.strftime('%Y-%m-%d'),heard=R),open(out,'w',encoding='utf8'),ensure_ascii=False)
+    json.dump(dict(model=name,file=Path(f).name,sha256=s,megabytes=round(os.path.getsize(f)/1e6),manifest=str(m),manifest_sha256=sha(m),threads=threads,parts=n,load_s=round(load,1),memory_mb=memory(),memory_before_mb=before,date=time.strftime('%Y-%m-%d'),heard=R),open(out,'w',encoding='utf8'),ensure_ascii=False)
 
 # --- reporting -----------------------------------------------------------------------------------------------------------
 def judged(L,heard,noise,sentences):
@@ -136,7 +144,7 @@ def report(out,*files):
                 for key,(a,b) in j['share'].items(): c=s['share'].setdefault(key.split(', ',2)[2],[0,0]); c[0]+=a; c[1]+=b
         for g in dict.fromkeys(x['group'] for x in L if x['kind']!='noise'): s['rows'][g]=[(distance(words(H[i]['text']),words(x['truth'])),len(words(x['truth']))) for i,x in enumerate(L) if x['group']==g]
         s['speech']={g:rate(s['rows'][g])[0] for g in s['rows'] if g.endswith('real')}; s['requests']=sum(a for a,b in s['share'].values())/max(1,sum(b for a,b in s['share'].values()))
-        took=[h['took'] for h in H.values()]; s['median'],s['p90']=np.percentile(took,[50,90]); s['quiet']=r['parts']==1
+        took=[h['took'] for h in H.values()]; s['median'],s['p90']=np.percentile(took,[50,90]); s['quiet']=r['parts']==1; s['memory'],s['load']=r.get('memory_mb'),r.get('load_s')
     N=list(S); row=lambda *c:'| '+' | '.join(map(str,c))+' |'; head=lambda t:T.extend(['',row(t,*N),row(*['---']*(len(N)+1))])
     T+=['## Requests that the app understood rightly']; head('Condition; speakers')
     for k in dict.fromkeys(k for s in S.values() for k in s['share']): T.append(row(k,*(f"{a} of {b} ({a/b:.0%})" for a,b in (S[n]['share'][k] for n in N))))
@@ -144,6 +152,7 @@ def report(out,*files):
     for g in S[N[0]]['rows']: T.append(row(g,*('{:.1%} ({:.1%} to {:.1%})'.format(*rate(S[n]['rows'][g])) for n in N)))
     T+=['','## Safety, noise and time']; head('')
     T+=[row('refusals taken as a yes',*(S[n]['agreed'] for n in N)),row('noises that gave words',*(f"{S[n]['noise']} of {S[n]['noises']}" for n in N)),row('**noises carried out as an order**',*(S[n]['acted'] for n in N)),row('noises the app asked about ("Add this?")',*(S[n]['asked'] for n in N)),row('time for a recording, middle and slowest tenth',*(f"{S[n]['median']:.1f} s, {S[n]['p90']:.1f} s"+('' if S[n]['quiet'] else ' (several at once: not comparable)') for n in N))]
+    T+=[row('most memory of the program',*(f"{S[n]['memory']} MB" if S[n]['memory'] else 'not measured' for n in N)),row('opening the model',*(f"{S[n]['load']} s" if S[n]['load'] else 'not measured' for n in N))]
     T+=['','## Verdict','']
     for a,b in (('current','larger'),('larger','trained'),('current','trained')):
         if a in S and b in S:
@@ -162,5 +171,6 @@ def selftest():
         c.write_bytes(b'x'); assert 'training' in allowed('a',models=M,checkpoint=c) and allowed('a',now=time.time()+4000,models=M,checkpoint=c) is None
     a=dict(agreed=0,acted=0,requests=.7,speech={'x':.04},median=2.,quiet=True); K=C['keep']; assert verdict(a,{**a,'requests':.8},K)==[]
     for x in (dict(agreed=1),dict(acted=1),dict(requests=.7),dict(speech={'x':.05}),dict(median=3.),dict(quiet=False)): assert len(verdict(a,{**a,'requests':.8,**x},K))==1,x
+    m=memory(); x=np.ones(25_000_000); assert m>5 and 150<memory()-m<250,'200 MB more'; del x
     print('selftest passed')
 if __name__=='__main__': dict(manifest=manifest,apart=apart,run=run,report=report,selftest=selftest)[sys.argv[1]](*sys.argv[2:])

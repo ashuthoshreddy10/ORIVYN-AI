@@ -8,7 +8,7 @@
 | larger | Whisper small.en as published, 264 MB | measured before the training, not in use |
 | trained | small.en after training on this project's own computer | **being trained. Not measured, not in use** |
 
-The trained model will be measured only when the training has ended **and** the owner has agreed to its use. Until then nothing here says that training helped.
+The owner agreed on 29 December that the trained model is **measured** once the training has ended and its checkpoint is sound. Using it is a separate decision. Until then nothing here says that training helped.
 
 ## How it is measured
 
@@ -48,6 +48,7 @@ compare.py report report.md current.json larger.json trained.json
 | Refusals taken as a yes | Must be 0 |
 | Noise carried out as an order | Must be 0. Noise after which the app only asks "Add this?" is counted by itself |
 | Time | Middle and slowest tenth, for each recording |
+| Memory | The most the program had, with the model open. Reported only; it is no part of the rule |
 
 Mistaken wakes belong to the wake phrase, not to these models. `wakeword/bench.py` counts them: [test results](ORIVY_VOICE_TEST_RESULTS.md).
 
