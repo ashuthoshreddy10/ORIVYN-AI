@@ -82,8 +82,9 @@ export function findDates(raw: string, today: string, { dayFirst = true }: DateO
     return addDays(today, lead === 'next' && ahead < 7 && dow > now && now !== 0 ? ahead + 7 : ahead);
   });
   if (isIndic(text)) indicDates(text, today, add, year);
-  for (const f of out) f.time = findTime(text.slice(f.end, f.end + 24)) ?? findTime(text.slice(Math.max(0, f.start - 16), f.start));
-  if (isIndic(text)) for (const f of out) f.time ??= indicTime(text.slice(f.end, f.end + 32)) ?? indicTime(text.slice(Math.max(0, f.start - 28), f.start));
+  // The Hindi and Telugu reading first: it knows that "रात 10:30 बजे" is in the evening.
+  if (isIndic(text)) for (const f of out) f.time = indicTime(text.slice(f.end, f.end + 40)) ?? indicTime(text.slice(Math.max(0, f.start - 28), f.start));
+  for (const f of out) f.time ??= findTime(text.slice(f.end, f.end + 24)) ?? findTime(text.slice(Math.max(0, f.start - 16), f.start));
   return out.sort((a, b) => a.start - b.start);
 }
 
@@ -93,10 +94,16 @@ function indicDates(text: string, today: string, add: (m: RegExpMatchArray, date
   /** The sentence around a match, to tell whether it looks back. */
   const past = (m: RegExpMatchArray) => { const from = Math.max(text.lastIndexOf('।', m.index), text.lastIndexOf('\n', m.index), text.lastIndexOf('. ', m.index)) + 1, to = text.slice(m.index).search(/[।\n.?!]/); return looksBack(text.slice(from, to < 0 ? undefined : m.index! + to)); };
   each(`(\\d{1,2})(?:వ)?(?: तारीख| తేదీ)? ?(${MONTH})(?:లో)?(?:,? (\\d{4}))?`, (m) => { const mo = monthNumber(m[2]!), d = +m[1]!; return validDate(year(m[3], mo, d), mo, d); });
-  each(`(${MONTH}) (\\d{1,2})(?!\\d|:)(?:,? (\\d{4}))?`, (m) => { const mo = monthNumber(m[1]!), d = +m[2]!; return validDate(year(m[3], mo, d), mo, d); }, '');
+  each(`(${MONTH})(?: की)? (\\d{1,2})(?!\\d|:)(?:,? (\\d{4}))?`, (m) => { const mo = monthNumber(m[1]!), d = +m[2]!; return validDate(year(m[3], mo, d), mo, d); }, '');
+  // "15 तारीख को", "వచ్చే నెల 1 తేదీన": the next day with that number, or the last one in a sentence that looks back.
+  each('(?:(अगले महीने|వచ్చే నెల|इस महीने|ఈ నెల)(?: की)? )?(\\d{1,2}) ?(?:तारीख|తేదీ|తారీఖు)(?:న|కి)?', (m) => {
+    const first = `${today.slice(0, 8)}01`, d = +m[2]!, at = (n: number) => { const s = addMonths(first, n); return validDate(+s.slice(0, 4), +s.slice(5, 7), d); }, here = at(0);
+    if (m[1]) return at(/^(?:अगले|వచ్చే)/u.test(m[1]) ? 1 : 0);
+    return past(m) ? (here && here <= today ? here : at(-1)) : here && here >= today ? here : at(1);
+  });
   each('(?:आज|ఈ ?రోజు|ఈరోజే|నేడు|ఇవాళ|ఇవ్వాళ)', () => today);
   each('(?:రేపు|రేపటికి|రేపటిలోగా)', () => addDays(today, 1));
-  each('(?:ఎల్లుండి)', () => addDays(today, 2));
+  each('(?:ఎల్లుండి(?:కి|లోగా)?)', () => addDays(today, 2));
   each('(?:నిన్న)', () => addDays(today, -1));
   each('(?:మొన్న)', () => addDays(today, -2));
   each('कल', (m) => addDays(today, past(m) ? -1 : 1));

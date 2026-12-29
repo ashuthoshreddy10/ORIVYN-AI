@@ -1,0 +1,19 @@
+{
+ "about": "What compare.py measures, fixed on 29 December 2026 before the trained model existed. Change it only before a model is measured, never after looking at its results.",
+ "models": {
+  "current": {"file": "../.local/models/ggml-base-q5_1.bin", "about": "Whisper base, 8-bit parts of 5 bits: what the hub uses today"},
+  "larger": {"file": "asr/dl/ggml-small.en-q8_0.bin", "sha256": "67a179f608ea6114bd3fdb9060e762b588a3fb3bd00c4387971be4d177958067", "about": "Whisper small.en as published, untrained"},
+  "trained": {"file": "asr/small-trained-q8_0.bin", "permission": false, "about": "small.en after training on this computer. permission becomes true only when the owner of the project has said so"}
+ },
+ "training": {"checkpoint": "asr/small.pt", "texts": ["asr/syn_*.json", "asr/real_in.json", "asr/real_en.json"], "speakers": ["aup", "gka", "slp"], "folders": ["LibriSpeech/dev-clean"]},
+ "sets": {
+  "requests-fourth": {"kind": "requests", "sentences": "fourth.json", "folder": "spoken_fourth"},
+  "requests-unseen": {"kind": "requests", "sentences": "unseen.json", "folder": "spoken_unseen"},
+  "real-indian": {"kind": "speech", "speakers": ["axb", "ksp"], "folder": "arctic", "each": 40, "group": "Indian English, real"},
+  "real-other": {"kind": "speech", "folder": "LibriSpeech/test-clean", "count": 60, "group": "other English, real"},
+  "nobody-speaks": {"kind": "noise", "file": "noise60.npy", "conditions": ["television", "music", "noise", "quiet"]}
+ },
+ "groups": {"libritts7": "American English, synthetic", "libritts23": "American English, synthetic", "libritts250": "American English, synthetic", "libritts612": "American English, synthetic", "vctk40": "British English, synthetic", "vctk77": "British English, synthetic", "vctk11": "British English, synthetic", "indian-rohan": "Indian English, synthetic", "indian-meera": "Indian English, synthetic"},
+ "missing": ["the owner's own voice", "real people speaking requests", "children and older people", "a phone's microphone at arm's length", "a Bluetooth headset", "real Hindi and Telugu requests"],
+ "keep": {"requests_at_least": 0.0, "real_words_worse_by_at_most": 0.005, "slower_by_at_most": 1.1}
+}

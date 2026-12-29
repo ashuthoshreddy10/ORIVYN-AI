@@ -20,6 +20,7 @@ There are two. A small one listens all the time and lets much through. Whenever 
 | `sapitest.py <small> <check>` | the same on Windows' own voices, a synthesiser that is not in the training at all |
 | `spoken.ps1 <folder>` | makes the recordings with Windows' voices, for `sapitest.py` and for `scripts/device/orivy.py` |
 | `words.py <en, en-in, hi or te> <count> [given] [hint]` | measures the speech recognition of the hub on recordings of many people |
+| `compare.py manifest, apart, run, report` | compares speech recognisers on the same recordings, by the rule in `compare.json`: [evaluation](../docs/ORIVY_VOICE_EVALUATION.md) |
 | `export.py <small> <check> <model> <vectors>` | writes the model for the apps, and test vectors |
 
 The weights of the networks in the app are in `weights/`: `small.pt` and `check.pt`. Go on from them, not from the beginning.

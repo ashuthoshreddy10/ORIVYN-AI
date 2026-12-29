@@ -37,8 +37,8 @@ The runs need a quiet computer, because the emulator's microphone drops sound un
 
 | Area | How it was tested |
 |---|---|
-| Records, sync, search, dates, money, task and reminder rules, the features added on 24 December, and voice | 674 unit tests. One needs a running hub and is skipped without it |
-| Hub: accounts, separation of users, sync, files, limits, deletion | 53 tests against a real PostgreSQL |
+| Records, sync, search, dates, money, task and reminder rules, the features added on 24 December, and voice | 832 unit tests, run on 29 December. One needs a running hub and is skipped without it |
+| Hub: accounts, separation of users, sync, files, limits, deletion | 53 tests against a real PostgreSQL, and 3 new ones for choosing a speech model, which need none |
 | App core and hub together, with real models | 6 live tests, against the hub from source and in Docker |
 | The six journeys above | Emulator, release build |
 | Reading a Word file and a receipt photo with no hub | Emulator, by hand, airplane mode |
@@ -96,13 +96,26 @@ Say "Hey Orivy" and then what you want. Off until you turn it on in *Settings, O
 | Part | State |
 |---|---|
 | The phrase, heard on the phone by two small networks of our own | Measured on computer voices that were neither in the training nor used for any decision: **86 % found in a quiet room, 68 % with a quiet television, 52 % with a louder one**. 0.9 false wakes per hour of talk without a pause. A retrained version found more beside a television but woke more often by mistake, and was not taken. The 96 % given here before came from a kinder measurement of the same networks |
-| Listening while ORIVYN is open, in the background, with the screen off and in deep sleep; pauses for the battery saver | Android 16 emulator, up to ten minutes. Hours on a real phone are open ([plan](docs/ORIVY_VOICE_RELIABILITY.md)) |
+| Listening while ORIVYN is open, in the background, with the screen off and in deep sleep; pauses for the battery saver | Android 16 emulator, up to ten minutes. Hours on a real phone are open ([plan](docs/ORIVY_VOICE_DEVICE_TEST_PLAN.md)) |
 | Stops, and says so, for a call, a withdrawn permission, a switched-off microphone and after a restart | Emulator |
 | ORIVYN as the phone's assistant | Emulator: Android accepts it, and the panel opens over other apps |
-| Tasks, reminders, notes, expenses, finding, opening and answers by voice; follow-ups, undo, "cancel", questions before anything is deleted; never a payment | 430 unit tests, 137 of them for safety; the main ones by voice on the emulator |
+| Tasks, reminders, notes, expenses, finding, opening and answers by voice; follow-ups, undo, "cancel", questions before anything is deleted; never a payment | 588 unit tests, 189 of them for safety; the main ones by voice on the emulator |
 | The same in Hindi and Telugu: adding, moving, finishing and deleting tasks, taking off reminders, expenses, notes, timers, opening, switching the listening off | Spoken by computer voices to the hub's recogniser: of requests nobody had tuned the rules for, 70 % in Hindi, 78 % in Telugu and 54 % in English were done entirely right. 340 refusals, none taken for a yes. **Not finished: no speaker of Hindi or Telugu has checked it** ([evaluation](docs/ORIVY_VOICE_LANGUAGE_EVALUATION.md)). It needs Android's recogniser or a hub; the small models on the phone are not enough |
 | Words: the phone's own recogniser, else Whisper, else the hub if you allow it | Emulator for the first two, hub tests for the third |
 | iPhone: "Hey Orivy" while ORIVYN is open, Siri, Action button | **Builds. The phrase engine gives the numbers of the training on a Mac. It needs 51 ms for 2.5 s of sound there. Never tried on a real iPhone** |
+
+**Added on 29 December, while an English speech model was being trained. Tested by unit tests only; not yet in any APK, and not seen on a screen:**
+
+| Added | State |
+|---|---|
+| Voice panel: microphone badge that moves only while the microphone is really open, your words as they come, names to choose from, "Delete" in place of "Yes", what to do after an interruption. The start screen shows the same state | Unit tests for what the screen is told. **The drawing itself has not been seen**: that needs a build, after the training |
+| Hindi and Telugu: more numbers, dates and clock times, renaming, moving by an hour, finding a task that was written in another language, answers in the language of the request, and both languages in English letters | Unit tests. **No speaker has checked it.** "For ten minutes more" is not understood; names of screens and comparisons stay English |
+| 189 safety tests. Three faults found and corrected: words written down after a tap on No were still carried out | [Safety tests](docs/ORIVY_VOICE_SAFETY_TESTS.md) |
+| A fixed way to compare speech recognisers, with the rule for keeping one written down beforehand | Works, tried with words written down before the training. The larger model without training: 69 % of the requests done right against 55 %, but slower ([evaluation](docs/ORIVY_VOICE_EVALUATION.md)) |
+| Choosing another model for spoken requests on the hub, with checks and a way back | Tested with made-up files. No new model is in use ([guide](docs/ORIVY_MODEL_DEPLOYMENT.md)) |
+| Test plan for the Galaxy A13 | Written, **nothing in it done** ([plan](docs/ORIVY_VOICE_DEVICE_TEST_PLAN.md)) |
+
+Waiting for the trained model: its evaluation, its speed, and the owner's decision about using it. Waiting for the phone: battery, distance, noise, Bluetooth, interruptions, delay.
 
 A hub from before 27 December cannot write down spoken requests. The app then does it itself. Update the hub as in [Deployment](docs/DEPLOYMENT.md).
 
@@ -124,7 +137,7 @@ A hub from before 27 December cannot write down spoken requests. The app then do
 ## Partly done
 
 - **iPhone.** The native part (text recognition, PDF pages, scanning, photo and audio conversion) is written, and the app is set up for iOS. On 24 December 2026 it was built on GitHub's Macs: the conversions passed their tests, and in a simulator the app started, showed its first screen, encrypted its database and kept its data out of iCloud backups. **It has never run on a real iPhone.** Beyond the first screen nothing was tried on iOS: not the six journeys, a hub connection, the scanner, recording or reminders. The features added on 24 December are in the [build of commit 73328ef](https://github.com/ashuthoshreddy10/ORIVYN-AI/actions/runs/51570862344) (25 MB, unsigned), but none of them was tried on iOS, including playing a recording while the iPhone is switched to silent.
-- **Languages.** English, Telugu and Hindi. Speech, photos and search by meaning in Telugu and Hindi need a hub; on the phone alone, search goes by words. The app's own texts are in English. Nobody who speaks them has checked the rules yet. Telugu or Hindi written in English letters is not understood.
+- **Languages.** English, Telugu and Hindi. Speech, photos and search by meaning in Telugu and Hindi need a hub; on the phone alone, search goes by words. The app's own texts are in English. Nobody who speaks them has checked the rules yet. Telugu or Hindi written in English letters is understood only for common voice requests.
 - **Reminders without permission for exact alarms** can come up to an hour late. The app says so.
 
 ## Blocked from outside

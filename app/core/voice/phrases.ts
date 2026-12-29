@@ -1,6 +1,7 @@
 /** What Orivy says, in the language it was spoken to in. Short, because it is heard and not read. */
 import { addDays, fromIso, sayDate } from '../dates';
 import type { Language } from '../language';
+import { specOf, type ActionName } from './actions';
 import { sayTime } from './when';
 
 export function sayWhen(date: string | null, time: string | null, today: string, lang: Language): string {
@@ -25,6 +26,10 @@ const P = {
   completed: { en: 'Done: {t}.', hi: 'पूरा हुआ: {t}।', te: 'పూర్తయింది: {t}.' },
   unreminded: { en: 'No more reminder for: {t}.', hi: 'अब याद नहीं दिलाऊँगा: {t}।', te: 'ఇక గుర్తు చేయను: {t}.' },
   renews: { en: '{t} renews{w}', hi: '{t} का नवीनीकरण{w}', te: '{t} రెన్యూవల్{w}' },
+  dayFree: { en: 'Nothing is due today.', hi: 'आज कोई काम बाकी नहीं है।', te: 'ఈ రోజు పనులేమీ లేవు.' },
+  dayDue: { en: 'Due today: {t}.', hi: 'आज के काम: {t}।', te: 'ఈ రోజు పనులు: {t}.' },
+  dayLate: { en: 'Overdue: {t}.', hi: 'देर हो चुकी है: {t}।', te: 'ఆలస్యమైనవి: {t}.' },
+  dayEvents: { en: 'Calendar: {t}.', hi: 'कैलेंडर में: {t}।', te: 'క్యాలెండర్‌లో: {t}.' },
   noted: { en: 'Noted.', hi: 'लिख लिया।', te: 'రాసుకున్నాను.' },
   spent: { en: 'Recorded {t}.', hi: 'खर्च लिख लिया: {t}।', te: 'ఖర్చు రాశాను: {t}.' },
   deleted: { en: 'Deleted: {t}.', hi: 'हटा दिया: {t}।', te: 'తొలగించాను: {t}.' },
@@ -71,6 +76,18 @@ const P = {
   nothingToRepeat: { en: "I haven't said anything yet.", hi: 'मैंने अभी कुछ नहीं कहा।', te: 'నేను ఇంకా ఏమీ చెప్పలేదు.' },
 } satisfies Record<string, Say>;
 export type Phrase = keyof typeof P;
+/** What is about to happen, for "Shall I?". A question that is not understood cannot be answered, so it is in the person's own language. */
+const ABOUT: Partial<Record<ActionName, Record<Exclude<Language, 'en'>, string>>> = {
+  cancel_reminder: { hi: 'यह रिमाइंडर हटाना है', te: 'ఈ రిమైండర్ తీసేయాలి' }, renewal_reminder: { hi: 'नवीनीकरण की याद दिलाना बदलना है', te: 'రెన్యూవల్ రిమైండర్ మార్చాలి' }, rename_task: { hi: 'काम का नाम बदलना है', te: 'పని పేరు మార్చాలి' },
+  complete_task: { hi: 'यह काम पूरा हुआ लिखना है', te: 'ఈ పని పూర్తయిందని రాయాలి' }, save_note: { hi: 'यह नोट लिखना है', te: 'ఈ నోట్ రాయాలి' }, set_timer: { hi: 'टाइमर लगाना है', te: 'టైమర్ పెట్టాలి' }, start_recording: { hi: 'रिकॉर्डिंग शुरू करनी है', te: 'రికార్డింగ్ మొదలుపెట్టాలి' },
+  dial: { hi: 'यह नंबर डायलर में खोलना है, कॉल आप दबाएँगे', te: 'ఈ నంబర్ డయలర్‌లో తెరవాలి, కాల్ మీరే నొక్కాలి' }, write_message: { hi: 'यह संदेश तैयार करना है, भेजेंगे आप', te: 'ఈ సందేశం సిద్ధం చేయాలి, పంపేది మీరే' }, share_item: { hi: 'यह शेयर करना है, किसे भेजना है आप चुनेंगे', te: 'ఇది షేర్ చేయాలి, ఎవరికో మీరే ఎంచుకుంటారు' },
+};
+export const about = (a: ActionName, lang: Language): string => (lang === 'en' ? null : ABOUT[a]?.[lang]) ?? specOf(a).about;
+/** "90 min" for the voice of each language. */
+export function sayMinutes(m: number, lang: Language): string {
+  const [n, u] = m >= 60 && m % 60 === 0 ? [m / 60, 0] : m < 1 ? [Math.round(m * 60), 2] : [Math.round(m * 10) / 10, 1];
+  return `${n} ${{ en: [n === 1 ? 'hour' : 'hours', n === 1 ? 'minute' : 'minutes', 'seconds'], hi: [n === 1 ? 'घंटा' : 'घंटे', 'मिनट', 'सेकंड'], te: [n === 1 ? 'గంట' : 'గంటలు', n === 1 ? 'నిమిషం' : 'నిమిషాలు', 'సెకన్లు'] }[lang][u]}`;
+}
 /** Fills in a phrase. `w` is a time and gets a space before it when there is one. */
 export const phrase = (key: Phrase, lang: Language, fill: { t?: string; w?: string } = {}): string =>
   P[key][lang].replace('{t}', () => fill.t ?? '').replace('{w}', () => (fill.w ? ` ${fill.w}` : '')).replace(/\s+/g, ' ').trim();

@@ -14,11 +14,11 @@ import { indexText } from '../pipeline';
 import type { Repo } from '../repo';
 import type { Task } from '../schema';
 import { completeTask, defaultReminder, planReminders, reopenTask } from '../tasks';
-import { checkAction, SCREENS, specOf, type VoiceAction } from './actions';
+import { checkAction, SCREENS, type VoiceAction } from './actions';
 import { afterNo, afterYes, agrees, answerTo, refuses } from './answers';
 import { choose, cleanHeard, noContext, read, smallTalk, stopsListening, type Choice, type Context, type Plan, type Reading } from './intent';
 import { affirms } from './orders';
-import { forEar, phrase, sayWhen } from './phrases';
+import { about, forEar, phrase, sayMinutes, sayWhen } from './phrases';
 import { judge } from './policy';
 
 /** What the phone does for an action. Each resolves only when the phone has taken it on, and throws when it has not. False: it waits in a notification, because Android lets no app open a screen by itself from the background. */
@@ -41,7 +41,7 @@ export interface BrainDeps {
   standing(): Promise<{ locked: boolean; askFirst: boolean; currency: string; name: string }>;
 }
 export interface Reply { say: string; show: string; lang: Language; /** Whether a follow-up makes sense. */ more: boolean; citations?: Answer['citations']; /** Can be taken back with "undo". */ undo?: boolean; failed?: boolean; done?: VoiceAction['action'][] }
-export type Turn = { type: 'reply'; reply: Reply } | { type: 'confirm'; question: string; lang: Language; plan: Plan } | { type: 'run'; plan: Plan } | { type: 'choose'; question: string; lang: Language };
+export type Turn = { type: 'reply'; reply: Reply } | { type: 'confirm'; question: string; lang: Language; plan: Plan } | { type: 'run'; plan: Plan } | { type: 'choose'; question: string; options: string[]; lang: Language };
 
 /** A task that moves takes its reminder along: one for the very moment stays at the moment, one an hour before stays an hour before. */
 export function movedReminder(t: Task, due: string, time: string | null, now: Date): number | null {
@@ -97,7 +97,7 @@ export class Brain {
       // Yes and no in one breath, or a doubt: nothing runs on that. It is asked once more, and then given up.
       if (a === 'unclear' && this.doubts++ < 1) {
         if (waiting) { this.waiting = { ...waiting, until: this.now.getTime() + 60_000 }; return { type: 'confirm', question: `${phrase('yesOrNo', lang)} ${waiting.question}`, lang, plan: waiting.plan }; }
-        this.choice = choice; return { type: 'choose', question: phrase('which', lang, { t: names(choice!) }), lang };
+        this.choice = choice; return { type: 'choose', question: phrase('which', lang, { t: names(choice!) }), options: choice!.options.map((o) => o.label), lang };
       }
       if (a === 'unclear') return this.reply(phrase('cancelled', lang), lang);
       if (choice) { const p = choose(text, choice); if (p) return this.settle(p, { locked, askFirst }); }
@@ -115,7 +115,7 @@ export class Brain {
       if (locked) return this.reply(phrase('unlock', r.choice.lang), r.choice.lang, { more: false });
       this.choice = r.choice;
       this.doubts = 0;
-      return { type: 'choose', question: phrase('which', r.choice.lang, { t: names(r.choice) }), lang: r.choice.lang };
+      return { type: 'choose', question: phrase('which', r.choice.lang, { t: names(r.choice) }), options: r.choice.options.map((o) => o.label), lang: r.choice.lang };
     }
     if (r.type === 'say') { if (r.need) this.ctx.pending = r.need; return this.reply(phrase(r.key, r.lang), r.lang); }
     if (r.type === 'thanks') return this.reply(phrase('welcome', r.lang), r.lang, { more: false });
@@ -152,7 +152,9 @@ export class Brain {
       case 'reschedule_task': return phrase('askMove', lang, { t: a.parameters.title, w: this.to(a.parameters.due_date, a.parameters.due_time, today, lang) });
       case 'delete_task': case 'delete_expense': return phrase('askDelete', lang, { t: a.parameters.title });
       case 'record_expense': return phrase('askExpense', lang, { t: `${formatMoney(a.parameters.amount_minor, a.parameters.currency)}, ${a.parameters.merchant}` });
-      default: return phrase('askOther', lang, { t: `${specOf(a.action).about}${'title' in a.parameters ? `: ${a.parameters.title}` : 'body' in a.parameters ? `: “${a.parameters.body.slice(0, 120)}”` : 'phone' in a.parameters ? `: ${a.parameters.phone}` : ''}.` });
+      case 'set_reminder': { const at = new Date(a.parameters.at); return phrase('askReminder', lang, { t: a.parameters.title, w: when(isoDate(at), `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`) }); }
+      case 'set_timer': return phrase('askOther', lang, { t: `${about(a.action, lang)}: ${sayMinutes(a.parameters.minutes, lang)}.` });
+      default: return phrase('askOther', lang, { t: `${about(a.action, lang)}${'to' in a.parameters ? `: ${a.parameters.title} → ${a.parameters.to}` : 'title' in a.parameters ? `: ${a.parameters.title}` : 'body' in a.parameters ? `: “${a.parameters.body.slice(0, 120)}”` : 'phone' in a.parameters ? `: ${a.parameters.phone}` : ''}.` });
     }
   }
   private to(d: string | null, t: string | null, today: string, lang: Language): string { const w = sayWhen(d, t, today, lang); return lang === 'en' ? `to ${w.replace(/^on /, '')}` : w; }
@@ -273,6 +275,10 @@ export class Brain {
       }
       case 'briefing': {
         const { name } = await this.d.standing(), b = await briefing(repo, now, name, (await this.d.events()?.(today, today)) ?? []);
+        if (lang !== 'en') {
+          const list = (x: string[]) => x.slice(0, 3).join(', '), parts = [b.events.length ? phrase('dayEvents', lang, { t: list(b.events.map((e) => e.title)) }) : '', b.today.length ? phrase('dayDue', lang, { t: list(b.today.map((t) => `${t.title}${t.due_time ? ` ${sayWhen(null, t.due_time, today, lang)}` : ''}`)) }) : phrase('dayFree', lang), b.overdue.length ? phrase('dayLate', lang, { t: list(b.overdue.map((t) => t.title)) }) : ''].filter(Boolean);
+          return ok(parts.join(' '), { show: parts.join('\n') });
+        }
         const first = [...b.overdue.slice(0, 2).map((t) => `Overdue: ${t.title}.`), ...b.today.slice(0, 3).map((t) => `Today: ${t.title}${t.due_time ? ` at ${sayWhen(null, t.due_time, today, 'en').replace('at ', '')}` : ''}.`), ...b.events.slice(0, 2).map((e) => `Calendar: ${e.title}.`)];
         return ok([`${b.greeting}.`, b.line, ...first].join(' '), { lang: 'en', show: [`${b.greeting}.`, b.line, ...first.map((x) => `- ${x}`)].join('\n') });
       }
@@ -299,7 +305,7 @@ export class Brain {
         return ok(phrase(shown ? 'opening' : 'tap', lang, { t: title }));
       }
       case 'start_recording': return ok((await outside.record()) ? '' : phrase('tap', lang), { more: false });
-      case 'set_timer': { const m = a.parameters.minutes; await outside.timer(m); return ok(phrase('timer', lang, { t: m >= 60 && m % 60 === 0 ? `${m / 60} h` : m < 1 ? `${Math.round(m * 60)} s` : `${m} min` }), { more: false }); }
+      case 'set_timer': { const m = a.parameters.minutes; await outside.timer(m); return ok(phrase('timer', lang, { t: sayMinutes(m, lang) }), { more: false }); }
       case 'dial': return ok(phrase((await outside.dial(a.parameters.phone)) ? 'dialling' : 'tap', lang), { more: false });
       case 'write_message': return ok(phrase((await outside.message(a.parameters.body)) ? 'message' : 'tap', lang), { more: false });
       case 'share_item': return ok(phrase((await outside.share(a.parameters.id)) ? 'share' : 'tap', lang), { more: false });

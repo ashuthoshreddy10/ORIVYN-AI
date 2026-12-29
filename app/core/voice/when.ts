@@ -5,7 +5,7 @@ import { isIndic } from '../language';
 
 const ONES: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19 };
 const TENS: Record<string, number> = { twenty: 20, thirty: 30, forty: 40, fourty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
-const W = `(?:${Object.keys(TENS).join('|')})(?:[ -](?:${Object.keys(ONES).slice(0, 9).join('|')}))?|${Object.keys(ONES).join('|')}`;
+export const W = `(?:${Object.keys(TENS).join('|')})(?:[ -](?:${Object.keys(ONES).slice(0, 9).join('|')}))?|${Object.keys(ONES).join('|')}`;
 /** "twenty five" is 25. */
 export const spokenNumber = (s: string): number => { const t = s.toLowerCase().trim(); return /^\d/.test(t) ? Number(t.replace(',', '.')) : t.split(/[ -]/).reduce((n, w) => n + (TENS[w] ?? ONES[w] ?? 0), 0) || (/^(?:an?|one)$/.test(t) ? 1 : NaN); };
 
@@ -52,7 +52,7 @@ const minutes = (s: string | undefined): number => (s ? spokenNumber(s.replace(/
 const PARTS: [RegExp, string][] = [[/\b(?:(?:in|this|the|early in) )*(?:the )?(?:tomorrow )?morning\b/i, '09:00'], [/\b(?:in the |at )?(?:noon|midday)\b/i, '12:00'], [/\b(?:in the |this )?afternoon\b/i, '15:00'], [/\b(?:in the |this )?evening\b/i, '18:00'], [/\b(?:tonight|at night)\b/i, '20:00'], [/\bat midnight\b/i, '00:00']];
 
 /** "20 मिनट बाद", "आधे घंटे में", "20 నిమిషాల తర్వాత", "గంటలో". Number words are digits by then (numbers.ts). */
-const INDIC_SOON = /(?<![\p{L}\p{M}])(?:(\d{1,3}(?:\.\d)?) ?|(आधे ?|आधा ?|అర ?)|एक |ఒక )?(?:(?:मिनटों|मिनट|मिनिट|घंटों|घंटे|घंटा|घण्टे)(?: के)? (?:बाद|में)|(?:నిమిషాల|నిముషాల|గంటల|గంట|నిమిషం|నిమిషాలు|గంటలు) ?(?:తర్వాత|తరువాత|లో|ల్లో)|(?:నిమిషాల్లో|నిముషాల్లో|గంటల్లో|గంటలో))(?![\p{L}\p{M}])/u;
+const INDIC_SOON = /(?<![\p{L}\p{M}])(?:(\d{1,3}(?:\.\d{1,2})?) ?|(आधे ?|आधा ?|అర ?)|एक |ఒక )?(?:(?:मिनटों|मिनट|मिनिट|घंटों|घंटे|घंटा|घण्टे)(?: के)? (?:बाद|में)|(?:నిమిషాల|నిముషాల|గంటల|గంట|నిమిషం|నిమిషాలు|గంటలు) ?(?:తర్వాత|తరువాత|లో|ల్లో)|(?:నిమిషాల్లో|నిముషాల్లో|గంటల్లో|గంటలో))(?![\p{L}\p{M}])/u;
 const INDIC_PART = /सुबह|सवेरे|दोपहर|शाम|रात|ఉదయం|పొద్దున|మధ్యాహ్నం|సాయంత్రం|రాత్రి/u;
 
 /** `now` anchors relative words. With `next`, an hour without am or pm is the next one that comes; otherwise the likelier one of a day. */

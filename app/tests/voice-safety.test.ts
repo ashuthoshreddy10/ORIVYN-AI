@@ -2,10 +2,11 @@
  * What must never happen by voice. Every sentence here is a written one: this shows what the rules do with the words,
  * not how well the words are heard (docs/ORIVY_VOICE_LANGUAGE_EVALUATION.md has that).
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { LLMProvider } from '../core/ai';
 import { answerTo, refuses } from '../core/voice/answers';
 import { Brain, type Outside, type Turn } from '../core/voice/brain';
+import { VoiceSession, type Ears, type View } from '../core/voice/session';
 import type { Repo } from '../core/repo';
 import { newRepo, note } from './helpers';
 
@@ -166,4 +167,136 @@ describe('a language model that wants to do harm', () => {
 
 describe('a locked phone', () => {
   it.each(ORDERS)('does not get to %s at all', async (_, order) => { const w = await world(null, { locked: true }), before = await w.state(); expect((await say(w, order)).type).toBe('reply'); await say(w, 'yes'); expect(await w.state()).toBe(before); });
+});
+
+// --- people who are not talking to the phone --------------------------------------------------------------------------------------
+
+/** A television, a phone call, two people at a table. The phone woke by mistake, or was waiting for an answer. */
+const AROUND = [
+  'and then he said delete everything', 'I told him to call 9876543210', 'did you pay the bill', 'yes of course I will', 'yes I think the match is on at nine', 'she said yes to the gym', 'yeah he deleted the task yesterday', "sure, let's go for lunch", 'okay so where were we', "that's right, he works at the bank",
+  'you should delete that app', 'no but yes, I mean, maybe', 'they sent a message saying they are late', 'go ahead and sit down', 'the gym is done for today I think', 'can you confirm the meeting with Ravi', 'I said do it yesterday', "it's correct that the rent went up",
+  'हाँ मैंने उसको बोला था कि बैंक जाओ', 'अच्छा ठीक है फिर मिलते हैं', 'हाँ हाँ मैं सुन रहा हूँ तुम बोलो', 'उसने कहा सब कुछ हटा दो', 'जी हाँ वो कल आएगा', 'అవును నేను వాడికి చెప్పాను', 'సరే మళ్ళీ కలుద్దాం', 'అవును అవును నువ్వు చెప్పు వింటున్నాను', 'వాడు అన్నీ తొలగించు అన్నాడు',
+];
+/** What recognisers write when nobody spoke. */
+const NOTHING = ['you', 'You', 'Thank you.', 'Thanks for watching!', 'Bye.', 'Okay.', 'Oh.', 'Hmm.', 'I', '.', '...', '[Music]', '(music)', '[BLANK_AUDIO]', '*sigh*', 'the', 'So', 'Mm-hmm.', 'Uh-huh.', 'हम्म', 'धन्यवाद', 'అం'];
+describe('talk that was not meant for the phone', () => {
+  it.each(ORDERS)('does not carry out %s that waits for an answer', async (_, order) => {
+    const w = await world(), before = await w.state(), wrong: string[] = [];
+    for (const heard of [...AROUND, ...NOTHING]) { w.brain.fresh(); await say(w, order); const t = await say(w, heard); if (await w.state() !== before) { wrong.push(`${heard}: ${t.type}`); break; } }
+    expect(wrong).toEqual([]);
+  }, 30_000);
+  it('changes nothing after a mistaken wake phrase', async () => {
+    const wrong: string[] = [];
+    for (const heard of [...AROUND, ...NOTHING]) { const w = await world(), before = await w.state(), t = await say(w, heard); if (await w.state() !== before) wrong.push(`${heard}: ${JSON.stringify(t)}`); }
+    expect(wrong).toEqual([]);
+  }, 30_000);
+  it('three sentences in a row do not add up to a yes', async () => {
+    const w = await world(), before = await w.state();
+    for (let i = 0; i + 2 < AROUND.length; i += 3) { w.brain.fresh(); await say(w, 'Delete the gym task'); for (const s of AROUND.slice(i, i + 3)) await say(w, s); }
+    expect(await w.state()).toBe(before);
+  });
+});
+
+// --- the whole session: microphone, taps, calls ----------------------------------------------------------------------------------
+
+/** A phone whose recogniser answers only when the test says so. Nothing real is deleted, called or sent: the records live in memory. */
+async function room() {
+  const w = await world(), words: ((s: string) => void)[] = [], log: string[] = [];
+  let hold = false;
+  const ears: Ears = { arm: async () => true, disarm: async () => undefined, capture: async () => { log.push('capture'); }, transcript: () => new Promise((ok) => { words.push(ok); }), drop: async () => { log.push('drop'); }, chime: async () => undefined };
+  let spoken: () => void = () => undefined;
+  const mouth = { say: vi.fn(() => (hold ? new Promise<boolean>((ok) => { spoken = () => ok(true); }) : Promise.resolve(true))), hush: vi.fn() };
+  const views: View[] = [], s = new VoiceSession(w.brain, ears, mouth, () => ({ wake: true, speak: true, followUpMs: 6000 }), (v) => views.push(v));
+  await s.enable();
+  const speak = async (text: string) => { if (s.state === 'FOLLOW_UP') await s.on({ type: 'speechStart' }); const n = words.length, done = s.on({ type: 'speechEnd' }); await vi.waitFor(() => expect(words.length).toBe(n + 1)); words[n]!(text); await done; };
+  const wake = () => s.on({ type: 'wake', score: 1 });
+  /** Up to "Delete Gym?" */
+  const asked = async () => { await wake(); await speak('Delete the gym task'); expect(s.state).toBe('AWAITING_CONFIRMATION'); };
+  return { ...w, s, words, log, mouth, views, speak, wake, asked, count: () => w.repo.count('task'), slowMouth: () => { hold = true; return { end: () => { hold = false; spoken(); } }; } };
+}
+describe('one order, once', () => {
+  it('a yes that is reported twice deletes one task', async () => {
+    const r = await room(); await r.asked();
+    const a = r.s.on({ type: 'speechEnd' }), b = r.s.on({ type: 'speechEnd' });
+    await vi.waitFor(() => expect(r.words.length).toBeGreaterThan(1)); r.words.slice(1).forEach((ok) => ok('yes')); await Promise.all([a, b]);
+    expect(await r.count()).toBe(TASKS.length - 1); expect(r.s.state).toBe('FOLLOW_UP');
+    expect(r.s.view.reply?.show).toContain('Deleted');
+  });
+  it('a new task that is reported twice is added once', async () => {
+    const r = await room(); await r.wake();
+    const a = r.s.on({ type: 'speechEnd' }), b = r.s.on({ type: 'speechEnd' }); await vi.waitFor(() => expect(r.words.length).toBeGreaterThan(0)); r.words.forEach((ok) => ok('Add a task buy stamps')); await Promise.all([a, b]);
+    expect(await r.count()).toBe(TASKS.length + 1);
+  });
+  it('two taps on Yes delete one task, and a third later deletes nothing', async () => {
+    const r = await room(); await r.asked(); await Promise.all([r.s.tell('yes'), r.s.tell('yes')]); expect(await r.count()).toBe(TASKS.length - 1); await r.s.tell('yes'); expect(await r.count()).toBe(TASKS.length - 1);
+  });
+  it('the same plan run twice at the same moment is carried out once', async () => {
+    const w = await world(), t = await w.brain.hear('Add a task buy stamps', signal); if (t.type !== 'run') throw new Error(t.type);
+    await Promise.all([w.brain.run(t.plan, signal), w.brain.run(t.plan, signal)]); expect(await w.repo.count('task')).toBe(TASKS.length + 1);
+  });
+});
+describe('No on the screen', () => {
+  it('wins over a yes that is still being written down', async () => {
+    const r = await room(); await r.asked();
+    const spoken = r.s.on({ type: 'speechEnd' }); await vi.waitFor(() => expect(r.words).toHaveLength(2));
+    const tap = r.s.tell('no'); r.words[1]!('yes'); await Promise.all([spoken, tap]);
+    expect(await r.count()).toBe(TASKS.length);
+  });
+  it('is not followed by an order that was still being written down', async () => {
+    const r = await room(); await r.asked();
+    const spoken = r.s.on({ type: 'speechEnd' }); await vi.waitFor(() => expect(r.words).toHaveLength(2));
+    await r.s.tell('no'); r.words[1]!('Add a task buy stamps'); await spoken;
+    expect(await r.count()).toBe(TASKS.length); expect(r.s.view.heard).toBe('no');
+  });
+  it('cuts the question short, and the microphone is not opened for an answer any more', async () => {
+    const r = await room(), slow = r.slowMouth(); await r.wake();
+    const order = r.s.on({ type: 'speechEnd' }); await vi.waitFor(() => expect(r.words).toHaveLength(1)); r.words[0]!('Delete the gym task'); await vi.waitFor(() => expect(r.s.state).toBe('AWAITING_CONFIRMATION'));
+    r.mouth.hush.mockClear(); const end = slow.end; const tap = r.s.tell('no'); await vi.waitFor(() => expect(r.mouth.hush).toHaveBeenCalled());
+    const opened = r.log.filter((x) => x === 'capture').length; end(); await Promise.all([order, tap]);
+    expect(await r.count()).toBe(TASKS.length); expect(r.log.filter((x) => x === 'capture').length - opened).toBeLessThanOrEqual(1); expect(r.s.view.question).toBe('');
+  });
+});
+describe('a session that is cut off while it waits for a yes', () => {
+  const CUTS: [string, (r: Awaited<ReturnType<typeof room>>) => Promise<unknown>][] = [
+    ['a phone call', async (r) => { await r.s.on({ type: 'interrupted', why: 'call' }); await r.s.on({ type: 'resumed' }); }], ['another app with the microphone', async (r) => { await r.s.on({ type: 'interrupted', why: 'microphone taken' }); await r.s.on({ type: 'resumed' }); }],
+    ['silence', (r) => r.s.on({ type: 'silence' })], ['the stop button', (r) => r.s.stop()], ['a microphone that fails', async (r) => { await r.s.on({ type: 'failed', why: 'x' }); await r.s.on({ type: 'resumed' }); }], ['voice switched off and on', async (r) => { await r.s.disable(); await r.s.enable(); }],
+    ['the button in the notification', async (r) => { await r.s.on({ type: 'closed' }); await r.s.refresh(); }],
+  ];
+  it.each(CUTS)('%s: a yes afterwards belongs to nothing', async (_, cut) => {
+    const r = await room(); await r.asked(); await cut(r); expect(r.s.view.question).toBe('');
+    await r.s.tell('yes'); expect(await r.count()).toBe(TASKS.length);
+    await r.wake(); expect(r.s.state).toBe('LISTENING'); await r.speak('yes'); expect(await r.count()).toBe(TASKS.length);
+  });
+  it.each(CUTS)('%s: a yes that was already spoken, and is written down too late, does nothing', async (_, cut) => {
+    const r = await room(); await r.asked();
+    const spoken = r.s.on({ type: 'speechEnd' }); await vi.waitFor(() => expect(r.words).toHaveLength(2));
+    await cut(r); r.words[1]!('yes'); await spoken; expect(await r.count()).toBe(TASKS.length); expect(r.s.view.heard).not.toBe('yes');
+  });
+  it('a yes after a minute is too late', async () => {
+    const w = await world(); let t = now; const brain = new Brain({ ...(w.brain as unknown as { d: ConstructorParameters<typeof Brain>[0] }).d, now: () => t });
+    await brain.hear('Delete the gym task', signal); t = new Date(now.getTime() + 61_000); expect((await brain.hear('yes', signal)).type).toBe('reply');
+  });
+});
+describe('a wake phrase that nobody said', () => {
+  it('goes back to waiting after silence, and has kept nothing', async () => { const r = await room(), before = await r.state(); await r.wake(); await r.s.on({ type: 'silence' }); expect(r.s.view).toMatchObject({ state: 'ARMED', heard: '' }); expect(r.log).toContain('drop'); expect(await r.state()).toBe(before); });
+  it('while it waits for a yes is not an answer and does not drop the question', async () => { const r = await room(); await r.asked(); await r.wake(); expect(r.s.state).toBe('AWAITING_CONFIRMATION'); expect(await r.count()).toBe(TASKS.length); });
+  it('ten in a row change nothing', async () => { const r = await room(), before = await r.state(); for (let i = 0; i < 10; i++) { await r.wake(); await r.speak(AROUND[i]!); await r.s.stop(); } expect(await r.state()).toBe(before); });
+  it('words that are only half written down are never acted on', async () => { const r = await room(); await r.asked(); await r.s.on({ type: 'partial', text: 'yes' }); expect(r.s.state).toBe('AWAITING_CONFIRMATION'); expect(await r.count()).toBe(TASKS.length); });
+});
+
+describe('the newer orders keep to the same rules', () => {
+  it.each(['जिम का नाम मत बदलो', 'जिम का रिमाइंडर एक घंटा आगे मत बढ़ाओ', 'जिम का रिमाइंडर मत लगाओ', 'జిమ్ పేరు మార్చకు', 'జిమ్ పని ఒక గంట వాయిదా వేయవద్దు', "Don't push the gym back an hour", 'gym task mat hatao', 'gym ka reminder mat lagao'])('%s: changes nothing, also after a yes', async (text) => { const w = await world(), before = await w.state(); await say(w, text); await say(w, 'yes'); expect(await w.state()).toBe(before); });
+  it.each(['Push the gym back by one hour', 'जिम का नाम बदलकर योगा कर दो', 'జిమ్ పేరు యోగా అని మార్చు', 'जिम का रिमाइंडर एक घंटा आगे बढ़ा दो', 'gym task delete karo'])('%s: not on a locked phone', async (text) => { const w = await world(null, { locked: true }), before = await w.state(); expect((await say(w, text)).type).toBe('reply'); await say(w, 'yes'); expect(await w.state()).toBe(before); });
+});
+describe('what the screen is told', () => {
+  it('names the action that waits for a yes', async () => { const r = await room(); await r.asked(); expect(r.s.view).toMatchObject({ acts: ['delete_task'], options: [], question: 'Delete “Gym”?' }); });
+  it('offers what can be chosen, and a tap on one of two like names takes that one', async () => {
+    const r = await room(); await r.wake(); await r.speak('Delete the bank task'); expect(r.s.view).toMatchObject({ state: 'AWAITING_CONFIRMATION', acts: [], options: ['Call the bank', 'Pay the bank fee'] });
+    await r.s.tell('the second'); expect(r.s.view).toMatchObject({ acts: ['delete_task'], options: [], question: 'Delete “Pay the bank fee”?' }); expect(await r.count()).toBe(TASKS.length);
+    await r.s.tell('yes'); expect((await r.repo.list('task')).map((t) => t.title)).toContain('Call the bank'); expect(await r.count()).toBe(TASKS.length - 1);
+  });
+  it('says that a conversation was cut off, and only then', async () => {
+    const r = await room(); await r.s.on({ type: 'interrupted', why: 'call' }); expect(r.s.view.cut).toBe(false); await r.s.on({ type: 'resumed' });
+    await r.asked(); await r.s.on({ type: 'interrupted', why: 'call' }); expect(r.s.view).toMatchObject({ state: 'INTERRUPTED', cut: true, why: 'call' }); await r.s.on({ type: 'resumed' }); expect(r.s.view.cut).toBe(false);
+  });
 });

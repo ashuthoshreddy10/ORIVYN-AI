@@ -10,6 +10,7 @@ models); only pages without a usable text layer are rendered and read by the
 PP-OCR models. Office files and HTML go through Docling. No page is read twice.
 """
 import json
+import logging
 import os
 import sys
 from pathlib import Path
@@ -258,11 +259,20 @@ def transcribe(audio, model_path, load=load_whisper, lang=None, hint=False):
     """Words of 16 kHz sound with the time marks, and the language. `load` gives the model for a file. `hint`: a short request to the app is expected."""
     if not lang:
         lang = detect_language(audio, load(model_path))
+    from .speech_model import for_request
+    m = None
+    if hint and (chosen := for_request(model_path, lang)):
+        try:
+            m = load(chosen[0])
+        except Exception:  # noqa: BLE001 - a model that cannot be opened must not cost anybody their request
+            logging.getLogger("orivyn").exception("speech model %s could not be opened, the usual one is used", chosen[0].name)
+        if m and chosen[1]:
+            return transcribe_plain(audio, lang, m, hint), lang
     own = Path(model_path).with_name(f"whisper-small-{lang}-q8_0.bin")
-    if own.is_file():
+    if not m and own.is_file():
         return transcribe_plain(audio, lang, load(own), hint), lang
     out = []
-    for s in load(model_path).transcribe(audio, language=lang, extract_probability=True, no_context=True, suppress_nst=True,
+    for s in (m or load(model_path)).transcribe(audio, language=lang, extract_probability=True, no_context=True, suppress_nst=True,
                                           initial_prompt=prompt(lang, hint)):
         t = s.text.strip()
         if not t or (t[0] in "[(" and t[-1] in "])"):  # "[BLANK_AUDIO]", "(music)"

@@ -7,7 +7,7 @@ import { AppState, Platform } from 'react-native';
 import { converse, startConversation } from '@core/assistant';
 import type { Language } from '@core/language';
 import { Brain, type Outside } from '@core/voice/brain';
-import { NoEngine, VoiceSession, type EarEvent, type Ears, type Interruption, type View } from '@core/voice/session';
+import { NoEngine, START, VoiceSession, type EarEvent, type Ears, type Interruption, type View } from '@core/voice/session';
 import { isActive } from '@core/voice/states';
 import native from '@native';
 import { chatModel, embedder, getHub, getRepo, getState, originalUri, saveSettings, start, timed, trouble, type VoiceSettings } from './app';
@@ -20,7 +20,7 @@ import { askRecord } from './quick';
 export const THRESHOLD = { calm: 0.7, normal: 0.5, keen: 0.3 } as const;
 const TAG: Record<Language, string> = { en: 'en-US', hi: 'hi-IN', te: 'te-IN' };
 export interface Live { view: View; level: number; /** The phone's voice is heard at this moment. */ speaking: boolean; /** What the phone reports, not what was asked for. */ status: ReturnType<typeof native.voiceStatus> }
-let live: Live = { view: { state: 'DISABLED', heard: '', reply: null, question: '', why: '', armed: false, hears: false }, level: 0, speaking: false, status: native.voiceStatus() };
+let live: Live = { view: START, level: 0, speaking: false, status: native.voiceStatus() };
 const listeners = new Set<() => void>();
 const set = (x: Partial<Live>) => { live = { ...live, ...x }; listeners.forEach((l) => l()); };
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
@@ -149,7 +149,8 @@ function theSession(): VoiceSession {
     say: (text, lang) => native.speak(text, lang, mine().names[lang] ?? null, mine().rate),
     hush: () => native.stopSpeaking(),
   }, () => ({ wake: mine().on, speak: mine().speak, followUpMs: mine().followUp * 1000 }), (view) => {
-    set({ view, ...(isActive(view.state) ? {} : { level: 0, status: native.voiceStatus() }) });
+    // Words that come in live change the view many times a second; the phone is asked about its microphone only when the state changes.
+    set({ view, ...(view.state === live.view.state ? {} : { status: native.voiceStatus() }), ...(isActive(view.state) ? {} : { level: 0 }) });
     // The phone's own panel calls whatever is left at the end "Done", which a failure is not.
     native.voiceShow(!isActive(view.state) && view.reply?.failed ? 'ERROR' : view.state, view.heard, view.reply?.show ?? '', view.question);
   }, trouble);

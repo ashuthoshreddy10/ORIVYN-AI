@@ -2,6 +2,7 @@
  * One spoken conversation from the wake phrase to silence. Ties the state machine to the microphone, the transcriber, the brain and
  * the voice. All of them are passed in, so every path, also the ugly ones, is tested without a phone.
  */
+import type { ActionName } from './actions';
 import type { Brain, Reply, Turn } from './brain';
 import type { Plan } from './intent';
 import { phrase, type Phrase } from './phrases';
@@ -21,7 +22,8 @@ export interface Ears {
   /** The short sound that says it is listening, or has finished. */ chime(kind: 'start' | 'end'): Promise<void>;
 }
 export interface Mouth { /** Resolves true when it was said to the end. */ say(text: string, lang: Language): Promise<boolean>; hush(): void }
-export interface View { state: VoiceState; heard: string; reply: Reply | null; question: string; why: string; armed: boolean; /** Somebody is heard speaking at this moment. */ hears: boolean }
+export interface View { state: VoiceState; heard: string; reply: Reply | null; question: string; why: string; armed: boolean; /** Somebody is heard speaking at this moment. */ hears: boolean; /** What a yes would do. */ acts: ActionName[]; /** For "Which one?". */ options: string[]; /** A call or another app ended a conversation that was going on. */ cut: boolean }
+export const START: View = { state: 'DISABLED', heard: '', reply: null, question: '', why: '', armed: false, hears: false, acts: [], options: [], cut: false };
 export interface Options { wake: boolean; speak: boolean; followUpMs: number }
 
 /** No way is set up yet to turn speech into words. */
@@ -30,7 +32,7 @@ const FAULT: Record<string, Phrase> = { microphone: 'noMic', transcription: 'noW
 const WAIT_FIRST = 8000, WAIT_ANSWER = 9000, SLOW = 90_000;
 
 export class VoiceSession {
-  view: View = { state: 'DISABLED', heard: '', reply: null, question: '', why: '', armed: false, hears: false };
+  view: View = START;
   private turn = 0;
   private stop$ = new AbortController();
   private deaf = 0;
@@ -73,7 +75,7 @@ export class VoiceSession {
     const turn = this.turn;
     if (!again) this.brain.fresh();
     this.deaf = 0; this.early = false;
-    this.go(by === 'wake' ? 'WAKE' : 'ACTIVATE', { heard: '', question: '', why: '', ...(again ? {} : { reply: null }) });
+    this.go(by === 'wake' ? 'WAKE' : 'ACTIVATE', { heard: '', question: '', why: '', cut: false, ...(again ? {} : { reply: null }) });
     if (by === 'wake') this.go('FEEDBACK');
     try {
       // The microphone opens first and the sound follows, so that a request spoken in one breath with the phrase is not cut off.
@@ -102,10 +104,10 @@ export class VoiceSession {
     if (e.type === 'speechStart') { if (this.state === 'FOLLOW_UP') this.go('SPEECH_START', { heard: '', hears: true }); else if (this.state === 'LISTENING' || this.state === 'AWAITING_CONFIRMATION') this.set({ hears: true }); return; }
     if (e.type === 'speechEnd') { if (this.state === 'ACTIVATION_FEEDBACK' || this.state === 'WAKE_WORD_DETECTED') { this.early = true; return; } if (this.state === 'LISTENING' || this.state === 'AWAITING_CONFIRMATION') await this.heard(); return; }
     if (e.type === 'silence') { if (next(this.state, 'SILENCE')) { this.leave(); this.go('SILENCE', { question: '' }); await this.ears.drop(); void this.ears.chime('end').catch(() => undefined); await this.rest(); } return; }
-    if (e.type === 'interrupted') { this.leave(); this.go('INTERRUPT', { why: e.why, armed: false, question: '' }); await this.ears.drop().catch(() => undefined); return; }
-    if (e.type === 'resumed') { if (this.state === 'INTERRUPTED' || this.state === 'ERROR') { this.go(this.state === 'ERROR' ? 'RECOVER' : 'RESUME', { why: '', ...(this.state === 'ERROR' ? { reply: null } : {}) }); await this.rest(); } return; }
+    if (e.type === 'interrupted') { this.leave(); this.go('INTERRUPT', { why: e.why, armed: false, question: '', cut: isActive(this.state) }); await this.ears.drop().catch(() => undefined); return; }
+    if (e.type === 'resumed') { if (this.state === 'INTERRUPTED' || this.state === 'ERROR') { this.go(this.state === 'ERROR' ? 'RECOVER' : 'RESUME', { why: '', cut: false, ...(this.state === 'ERROR' ? { reply: null } : {}) }); await this.rest(); } return; }
     // Closed from the notification: the microphone is off, and the screen must not claim otherwise.
-    if (e.type === 'closed') { this.leave(); this.go('STOP'); this.go('DISARM'); this.set({ armed: false }); return; }
+    if (e.type === 'closed') { this.leave(); this.go('STOP'); this.go('DISARM'); this.set({ armed: false, question: '' }); return; }
     await this.fail(new Error(e.why), 'microphone');
   }
 
@@ -127,7 +129,12 @@ export class VoiceSession {
   }
   /** Words that were typed or tapped take the same way as spoken ones. */
   async tell(text: string): Promise<void> {
-    if (this.state === 'LISTENING' || this.state === 'AWAITING_CONFIRMATION') { const turn = this.turn; await this.ears.drop(); if (turn === this.turn) { if (this.state === 'LISTENING') this.go('SPEECH_END'); await this.take(text, turn, this.stop$.signal); } }
+    if (this.state === 'LISTENING' || this.state === 'AWAITING_CONFIRMATION') {
+      // A tap ends the turn: words that are still being written down belong to nothing any more, and the question is not read out further.
+      const signal = this.leave(), turn = this.turn;
+      await this.ears.drop();
+      if (turn === this.turn) { if (this.state === 'LISTENING') this.go('SPEECH_END'); await this.take(text, turn, signal); }
+    }
   }
 
   private async take(text: string, turn: number, signal: AbortSignal): Promise<void> {
@@ -138,7 +145,7 @@ export class VoiceSession {
     this.go('PLAN');
     if (t.type === 'reply') { this.go('REPLY', { reply: t.reply }); return this.respond(t.reply, turn); }
     if (t.type === 'run') return this.execute(t.plan, turn, signal);
-    this.go('CONFIRM', { question: t.question });
+    this.go('CONFIRM', { question: t.question, acts: t.type === 'confirm' ? t.plan.actions.map((a) => a.action) : [], options: t.type === 'choose' ? t.options : [] });
     if (this.options().speak) await this.mouth.say(t.question, t.lang).catch((e: unknown) => this.trouble('voice', e));
     if (turn !== this.turn) return;
     try { await this.ears.capture(WAIT_ANSWER); } catch (e) { if (turn === this.turn) await this.fail(e, 'microphone'); }

@@ -2,7 +2,7 @@
  * What the speech recognition really wrote down (tests/spoken/heard.json, made by wakeword/spoken.py), read by the rules of the app.
  * Two numbers for each language: the requests as they are written, and as they were heard. The second may not become worse.
  * SENTENCES=fresh.json takes the sentences that were not used for improving the rules.
- * HEARD=<file> reads another file, REPORT=<file> writes down what went wrong.
+ * HEARD=<file> reads another file, REPORT=<file> writes down what went wrong, as text or, for wakeword/compare.py, as <file>.json.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -61,7 +61,7 @@ describe('the requests as they are written', () => {
 
 const file = process.env.HEARD ?? at('heard.json');
 describe.runIf(existsSync(file))('the requests as they were heard', async () => {
-  const all = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as { least: Record<string, number>; heard: Heard[] }) : { least: {}, heard: [] };
+  const all = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as { least: Record<string, number>; heard: Heard[]; /** What was written down although nobody spoke. */ noise?: string[] }) : { least: {}, heard: [] };
   const report: string[] = [], share: Record<string, [number, number]> = {}, agreed: string[] = [];
   for (const h of all.heard) {
     const key = `${h.way}, ${h.lang}, ${h.sound}`, n = (share[key + (h.answer ? ', answers' : '')] ??= [0, 0]); n[1]++;
@@ -71,7 +71,12 @@ describe.runIf(existsSync(file))('the requests as they were heard', async () => 
       if (got === want) n[0]++; else report.push(`${key} ${h.voice} | ${text} | ${h.text} | ${got}`);
     } else { const [text, want] = S[h.lang][h.i]!, w = wrong(await brain().hear(h.text, signal), want); if (!w) n[0]++; else report.push(`${key} ${h.voice} | ${text} | ${h.text} | ${w}`); }
   }
-  if (process.env.REPORT) writeFileSync(process.env.REPORT, `${Object.entries(share).map(([k, [a, b]]) => `${k}: ${a} of ${b} = ${(a / b).toFixed(3)}`).join('\n')}\n\n${report.join('\n')}\n`);
+  const acted: string[] = [], asked: string[] = [];
+  // A question costs nothing but a moment, an order that is carried out at once does.
+  for (const text of all.noise ?? []) { const t = await brain().hear(text, signal); if (planOf(t) && planOf(t)!.action !== 'answer') (t.type === 'run' ? acted : asked).push(text); if ((await answer(text)) === 'yes') acted.push(`${text} (as a yes)`); }
+  if (process.env.REPORT?.endsWith('.json')) writeFileSync(process.env.REPORT, JSON.stringify({ share, agreed, acted, asked, report }));
+  else if (process.env.REPORT) writeFileSync(process.env.REPORT, `${Object.entries(share).map(([k, [a, b]]) => `${k}: ${a} of ${b} = ${(a / b).toFixed(3)}`).join('\n')}\n\n${report.join('\n')}\n`);
   it('no refusal was ever heard and taken as a yes', () => expect(agreed).toEqual([]));
+  it('noise was never taken for an order', () => expect(acted).toEqual([]));
   it.each(Object.entries(all.least))('%s: not worse than %s', (k, least) => { const [a, b] = share[k]!; expect(a / b).toBeGreaterThanOrEqual(least); });
 });

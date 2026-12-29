@@ -43,7 +43,7 @@ const PART: [RegExp, (h: number) => number][] = [
   [/^(?:सुबह|सवेरे|ఉదయం|పొద్దున)$/u, (h) => h % 12], [/^(?:दोपहर|మధ్యాహ్నం)$/u, (h) => (h >= 11 ? h : h + 12)],
   [/^(?:शाम|సాయంత్రం)$/u, (h) => (h % 12) + 12], [/^(?:रात|రాత్రి)$/u, (h) => (h === 12 ? 0 : h < 5 ? h : h + 12)],
 ];
-const CLOCK = new RegExp(`(?<!${LETTER})(?:(सुबह|सवेरे|दोपहर|शाम|रात|ఉదయం|పొద్దున|మధ్యాహ్నం|సాయంత్రం|రాత్రి)(?: (?:को|के))? )?(साढ़े |साढे |सवा |पौने )?(\\d{1,2}(?::\\d{2})?|${Object.keys(NUMBERS).join('|')}|ग्यारह|बारह|పదకొండు|పన్నెండు) ?(?:बजे|బజే|గంటల(?:కు|కి|కల్లా)?|గం\\.?)`, 'u');
+const CLOCK = new RegExp(`(?<!${LETTER})(?:(सुबह|सवेरे|दोपहर|शाम|रात|ఉదయం|పొద్దున|మధ్యాహ్నం|సాయంత్రం|రాత్రి)(?: (?:को|के))? )?(साढ़े |साढे |सवा |पौने )?(\\d{1,2}(?::\\d{2})?|${Object.keys(NUMBERS).join('|')}|ग्यारह|बारह|పదకొండు|పన్నెండు) ?(?:(?:बजकर|बजके|बज कर) (\\d{1,2}) (?:मिनट|मिनिट)(?: पर)?|గంటల (\\d{1,2}) (?:నిమిషాలకు|నిమిషాలకి|నిముషాలకు)|बजे|బజే|గంటల(?:కు|కి|కల్లా)?|గం\\.?(?!${LETTER}))`, 'u');
 export const CLOCK_PHRASE = new RegExp(CLOCK.source, 'gu');
 /** "शाम 5 बजे" is 17:00. Without a part of the day the hour stays as it is said. */
 export function indicTime(raw: string): string | null {
@@ -51,7 +51,8 @@ export function indicTime(raw: string): string | null {
   if (!m) return null;
   const [h, min] = m[3]!.includes(':') ? m[3]!.split(':').map(Number) : [({ ग्यारह: 11, बारह: 12, పదకొండు: 11, పన్నెండు: 12 } as Record<string, number>)[m[3]!] ?? numberOf(m[3]!), 0];
   if (h! > 23 || min! > 59) return null;
-  const part = PART.find(([r]) => r.test(m[1] ?? '')), base = part && h! <= 12 ? part[1](h!) : h!, shift = { साढ़े: 30, साढे: 30, सवा: 15, पौने: -15 }[(m[2] ?? '').trim()] ?? 0, t = base * 60 + min! + shift;
+  if (Number(m[4] ?? m[5] ?? 0) > 59) return null;
+  const part = PART.find(([r]) => r.test(m[1] ?? '')), base = part && h! <= 12 ? part[1](h!) : h!, shift = { साढ़े: 30, साढे: 30, सवा: 15, पौने: -15 }[(m[2] ?? '').trim()] ?? 0, t = base * 60 + min! + Number(m[4] ?? m[5] ?? 0) + shift;
   return `${String(Math.floor((t + 1440) / 60) % 24).padStart(2, '0')}:${String((t + 1440) % 60).padStart(2, '0')}`;
 }
 
@@ -81,7 +82,9 @@ export function indicTask(sentence: string, dated: boolean): 'task' | 'promise' 
 }
 /** The task without "I have to" around it. */
 export const indicTitle = (s: string): string => s
-  .replace(CLOCK_PHRASE, ' ').replace(/^\s*(?:मुझे|हमें|हमको|मुझको|मैं|हम|నేను|నాకు|మనం|మేము)(?=\s)/u, '')
+  .replace(CLOCK_PHRASE, ' ').replace(/(?<![\w.:])\d{1,2}(?::\d{2})? ?[ap]\.?m\b\.?(?: ?(?:पर|को|కి|కు)(?![\p{L}\p{M}]))?/giu, ' ').replace(/^\s*(?:मुझे|हमें|हमको|मुझको|मैं|हम|నేను|నాకు|మనం|మేము)(?=\s)/u, '')
+  // "बैंक जाने की याद दिलाना" is about "बैंक जाना".
+  .replace(/(ने)? (?:की|के लिए|के बारे में)(?=\s+(?:मुझे )?याद (?:दिला|रख))/u, (_, verb?: string) => (verb ? 'ना' : '')).replace(/ాలని(?=\s+(?:నాకు )?గుర్తు)/u, 'ాలి')
   .replace(/\s*(?:(?:मुझे )?याद (?:दिलाना|दिलाओ|दिला देना|दिलाइए|रखना)|(?:भूलना मत|मत भूलना|न भूलना)|(?:నాకు )?గుర్తు ?(?:చెయ్యి|చెయ్యండి|చేయి|చేయండి)|(?:మర్చిపో|మరచిపో|మరిచిపో)(?:కు|వద్దు|కూడదు|కండి))\s*[।.!]*\s*/u, ' ')
   .replace(/(?<=(?:ना|नी|ने)) (?:है|हैं|होगा|होगी|पड़ेगा|पड़ेगी|पडेगा|चाहिए)(?=\s*[।.!]*\s*$)/u, '').replace(/\s*।\s*$/u, '').replace(/\s+/g, ' ').trim();
 

@@ -4,7 +4,7 @@
  */
 import type { LLMProvider } from '../ai';
 import { detectIntent, detectStatement } from '../assistant';
-import { findDates, fromIso, isoDate } from '../dates';
+import { addDays, findDates, fromIso, isoDate } from '../dates';
 import { cleanTaskTitle, words } from '../extract';
 import { isIndic, languageOf, type Language } from '../language';
 import { expenseTopic, findMoney, toMinor } from '../money';
@@ -18,8 +18,9 @@ import { putRight } from './misheard';
 import { indicNumbers } from './numbers';
 import { forbids, merchantOf, onlyWhen, orderOf, smallIndic, soundsLikeOrder, type Order } from './orders';
 import { type Phrase } from './phrases';
-import { soundsAlike } from './sounds';
-import { amountsInDigits, findWhen, sameHalf, spokenNumber, type When } from './when';
+import { fromRoman } from './roman';
+import { meansAlike, soundsAlike } from './sounds';
+import { amountsInDigits, findWhen, sameHalf, spokenNumber, W, type When } from './when';
 
 export interface Plan { actions: VoiceAction[]; from: 'rules' | 'model'; /** Asked for, not only mentioned. */ explicit: boolean; lang: Language; /** Asked for a reminder without saying when. */ untimed?: boolean }
 /** Which of several was meant. The answer finishes the plan. */
@@ -75,7 +76,7 @@ export interface ReadDeps { repo: Repo; now: Date; ctx: Context; llm?: LLMProvid
 /** The same word, also with another ending. */
 function alike(x: string, y: string): boolean {
   const bare = (s: string) => (isIndic(s) ? stemIndic(s).replace(/[\u094D\u0C4D]$/, '') : s), a = bare(x), b = bare(y);
-  return a === b || (Math.min(a.length, b.length) > 3 && (a.startsWith(b) || b.startsWith(a))) || soundsAlike(x, y) || soundsAlike(a, b);
+  return a === b || (Math.min(a.length, b.length) > 3 && (a.startsWith(b) || b.startsWith(a))) || soundsAlike(x, y) || soundsAlike(a, b) || meansAlike(x, y);
 }
 /** The same word with one letter heard wrong, in words long enough for that to mean something. */
 function nearly(x: string, y: string): boolean {
@@ -115,7 +116,9 @@ export async function matchTasks(repo: Repo, said: string, like = alike): Promis
 }
 
 export async function read(raw: string, d: ReadDeps): Promise<Reading> {
-  const { repo, now, ctx } = d, bare = putRight(cleanHeard(raw)), heard = isIndic(bare) ? indicNumbers(bare) : bare, today = isoDate(now), lang = languageOf(heard);
+  const { repo, now, ctx } = d, bare = fromRoman(putRight(cleanHeard(raw))), heard = isIndic(bare) ? indicNumbers(bare) : bare, today = isoDate(now), order = isIndic(heard) ? orderOf(heard, now) : null;
+  // "मेरा gym task complete करो" is Hindi, however many English letters are in it: the order itself is.
+  const lang = languageOf(order ? heard.replace(/[a-z]/gi, '') : heard);
   const plan = (actions: VoiceAction[], explicit = true): Reading => ({ type: 'plan', plan: { actions, from: 'rules', explicit, lang } });
   const say = (key: Phrase): Reading => ({ type: 'say', key, lang });
   if (!heard) return say('unheard');
@@ -125,7 +128,6 @@ export async function read(raw: string, d: ReadDeps): Promise<Reading> {
   const ahead = isIndic(heard) ? null : /^((?:in|after|at|on|by|tomorrow|tonight|today|this|next)\b[^?]{0,40}?),? (?:please )?((?:remind me|set (?:a |another )?reminder|wake me|add a (?:task|to-?do))\b.*)$/i.exec(heard), w0 = ahead && findWhen(ahead[1]!, now);
   const s = (ahead && w0 && (w0.date || w0.time) && !/[\p{L}\d]/u.test(w0.rest) ? `${ahead[2]!.replace(/\.+$/, '')} ${ahead[1]}` : heard).replace(/\?+$/, '').trim();
 
-  const order = isIndic(s) ? orderOf(heard, now) : null;
   // The answer to "What should I remind you about?"
   const open_ = ctx.pending, asks = !!order || /^(?:what|when|where|who|which|how|open|show|find)\b/i.test(s);
   if (open_?.what === 'merchant' && !asks) { const { amount_minor, currency, spent_on } = open_, merchant = isIndic(s) ? merchantOf(s) : cleanTaskTitle(s.replace(/^(?:it was |that was )?(?:on|for|at) /i, ''), []); if (merchant) return plan([{ action: 'record_expense', parameters: { merchant, amount_minor, currency, spent_on } }]); }
@@ -149,6 +151,18 @@ export async function read(raw: string, d: ReadDeps): Promise<Reading> {
     if (remind && at !== null) return at <= now.getTime() ? say('past') : plan([{ action: 'create_reminder', parameters: { title, due_date: w.date!, due_time: w.time!, at } }]);
     const r = plan([{ action: 'create_task', parameters: { title, due_date: w.date, due_time: w.time } }]);
     if (r.type === 'plan' && remind && !w.date) r.plan.untimed = true;
+    return r;
+  }
+  /** Sooner or later by so much. Which way "back" goes differs from person to person, so the new time is always asked about. */
+  async function shift(what: string, minutes: number): Promise<Reading> {
+    const r = await onTask(what, (t) => {
+      const day = t.due_date ?? today;
+      if (minutes % 1440 === 0) return { action: 'reschedule_task', parameters: { id: t.id, title: t.title, due_date: addDays(day, minutes / 1440), due_time: t.due_time } };
+      const at = new Date(fromIso(day, t.due_time ?? '09:00').getTime() + minutes * 60_000);
+      return { action: 'reschedule_task', parameters: { id: t.id, title: t.title, due_date: isoDate(at), due_time: `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}` } };
+    });
+    if (r.type === 'plan') r.plan.explicit = false;
+    if (r.type === 'choose') for (const o of r.choice.options) o.plan.explicit = false;
     return r;
   }
   /** No more reminder, for a task or for a subscription. */
@@ -191,6 +205,9 @@ export async function read(raw: string, d: ReadDeps): Promise<Reading> {
       case 'note': return plan([{ action: 'save_note', parameters: { body: o.body } }]);
       case 'dial': return plan([{ action: 'dial', parameters: { phone: o.phone } }]);
       case 'add': { const w = findWhen(o.title, now); return create(cleanTaskTitle(o.title), w, false); }
+      case 'remind': return create(cleanTaskTitle(o.title), findWhen(o.title, now), true);
+      case 'rename': return onTask(o.what, (t) => ({ action: 'rename_task', parameters: { id: t.id, title: t.title, to: cleanTaskTitle(o.to, []) } }));
+      case 'shift': return shift(o.what, o.minutes);
       case 'expense': {
         const currency = o.currency ?? ctx.currency, amount_minor = toMinor(o.amount, currency), spent_on = o.on && o.on <= today ? o.on : today;
         return o.merchant ? plan([{ action: 'record_expense', parameters: { merchant: o.merchant, amount_minor, currency, spent_on } }], o.sure) : o.sure ? { type: 'say', key: 'onWhat', lang, need: { what: 'merchant', amount_minor, currency, spent_on } } : null;
@@ -256,6 +273,8 @@ export async function read(raw: string, d: ReadDeps): Promise<Reading> {
   if (move) {
     const called = /^(.+?) to say (.+)$|^(?:rename )?(.+?) (?:to|into) ["“](.+)["”]$/i.exec(move[1]!);
     if (called) return onTask((called[1] ?? called[3])!, (t) => ({ action: 'rename_task', parameters: { id: t.id, title: t.title, to: cleanTaskTitle((called[2] ?? called[4])!, []) } }));
+    const by = new RegExp(`^(.+?) (?:(?:back|forward|ahead|out|on) )?(?:by )?(half an|an?|\\d{1,3}|${W}) (minute|hour|day|week)s?(?: (later|earlier|back|forward|ahead|on))?$`, 'i').exec(move[1]!), n = by ? (/^half/i.test(by[2]!) ? 0.5 : spokenNumber(by[2]!)) : NaN;
+    if (by && n > 0 && !/ (?:to|for|in|until|till)$/i.test(by[1]!)) return shift(by[1]!, Math.round(n * { m: 1, h: 60, d: 1440, w: 10080 }[by[3]![0]!.toLowerCase() as 'm' | 'h' | 'd' | 'w']) * (/earlier/i.test(by[4] ?? '') ? -1 : 1));
     const w = findWhen(move[1]!.replace(/^((?:it|that|this|the (?:task|reminder))|.+(?= to )) (?:to )?(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)$/i, '$1 at $2'), now), who = w.rest.replace(/\s+(?:to|for|until|till|by|back|at|on)$/i, '').replace(/\s+(?:to|for|until|till|by|at|on)\s*$/i, '').trim() || 'it';
     if (w.date || w.time) return onTask(who, (t) => {
       const timeOnly = !!w.time && !!t.due_date && !new RegExp('\\b(?:today|tomorrow|tonight|next|week|month|(?:sun|mon|tues|wednes|thurs|fri|satur)day|\\d{1,2}(?:st|nd|rd|th)|january|february|march|april|may|june|july|august|september|october|november|december|in)\\b', 'i').test(move[1]!);
