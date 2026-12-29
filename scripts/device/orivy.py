@@ -1,7 +1,7 @@
 """Orivy Voice on a running app: the wake phrase, a spoken task, a confirmation, and every way the listening has to stop.
 
 Before: as for journeys.py, and a folder with spoken requests, made on Windows by wakeword/spoken.ps1: SPOKEN=<folder>.
-Usage:  python scripts/device/orivy.py [broken prepare app change question document background traffic cost sleep silent call saver doze interrupt killed long assistant restart]
+Usage:  python scripts/device/orivy.py [broken prepare app change question document background traffic cost sleep silent call saver doze interrupt killed long assistant panel restart]
 MINUTES=<n> for "long", 10 otherwise.
 """
 import os
@@ -501,10 +501,70 @@ def assistant():
     sh(f"cmd role remove-role-holder android.app.role.ASSISTANT {APP}")
 
 
+def panel():
+    """The panel over other apps: "Which one?" offers the names and no Yes, and deleting says what the button does. Taps, so that a misheard answer decides nothing."""
+    prepare()
+    tab("Tasks")
+    for t in ("Call the bank", "Visit the bank"):
+        type_text(t, "#quick-task")
+        tap("Add task")
+        wait(t)
+    turn_on()  # Android asks for the microphone here
+    tap("~^Answer to “Hey Orivy”")  # from here on only the assistant button opens it
+    sh(f"cmd role add-role-holder android.app.role.ASSISTANT {APP}")
+
+    def texts(ns):
+        return [n.text for n in ns if n.text]
+
+    def ask():
+        """The panel as it stands with its question. It waits nine seconds for an answer and one look takes two, so everything is read off one look."""
+        for _ in range(6):
+            sh("input keyevent 3; input keyevent 219")
+            time.sleep(4)
+            hear("say_del")
+            if ns := until(lambda: (ns := nodes()) and see("~^1\\. ", ns) and ns, 25):
+                return ns
+            print(f"note  asked again, the screen said {texts(nodes())[:6]}", flush=True)
+            sh("input keyevent 4")
+            time.sleep(1)
+        raise AssertionError("the panel never asked which one")
+
+    def left():
+        time.sleep(3)
+        sh("input keyevent 4")
+        launch_keep()
+        tab("Tasks")
+        time.sleep(2)
+        ns = nodes()
+        return [t for t in both if see(t, ns)]
+
+    def bank():
+        tap(see("~^[12]\\. Call the bank", ask()))
+        return until(lambda: (ns := nodes()) and see("#orivy_yes", ns) and ns, 15) or []
+
+    both = ["Call the bank", "Visit the bank"]
+    ns = ask()
+    tap(see("None of them", ns))
+    check("“delete the bank task” with two of them asks which one, over the home screen", any("Which one" in t for t in texts(ns)), str(texts(ns)))
+    check("it offers both names and “None of them”, but no Yes and no Delete", all(see(f"~^[12]\\. {t}", ns) for t in both) and see("#orivy_yes", ns) is None)
+    check("“None of them” deletes nothing", left() == both)
+    ns = bank()
+    shot("orivy-panel-delete")
+    if n := see("No", ns):
+        tap(n)
+    check("choosing a name does not delete, it asks", any("Delete" in t and "Call the bank" in t for t in texts(ns)), str(texts(ns)))
+    check("one button says Delete, the other No", bool(ns) and see("#orivy_yes", ns).text == "Delete" and n is not None and see("~^1\\. ", ns) is None)
+    check("No keeps the task", left() == both)
+    ns = bank()
+    tap(see("#orivy_yes", ns))
+    check("Delete deletes the chosen one, and only that", left() == ["Visit the bank"])
+    sh(f"cmd role remove-role-holder android.app.role.ASSISTANT {APP}")
+
+
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     import journeys
-    steps = {f.__name__: f for f in (broken, prepare, app, change, question, document, background, traffic, cost, sleep, silent, call, saver, doze, interrupt, killed, long, assistant, restart)}
+    steps = {f.__name__: f for f in (broken, prepare, app, change, question, document, background, traffic, cost, sleep, silent, call, saver, doze, interrupt, killed, long, assistant, panel, restart)}
     for name in sys.argv[1:] or steps:
         print(f"-- {name}", flush=True)
         try:

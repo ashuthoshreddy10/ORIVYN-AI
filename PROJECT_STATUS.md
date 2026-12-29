@@ -104,20 +104,20 @@ Say "Hey Orivy" and then what you want. Off until you turn it on in *Settings, O
 | Words: the phone's own recogniser, else Whisper, else the hub if you allow it | Emulator for the first two, hub tests for the third |
 | iPhone: "Hey Orivy" while ORIVYN is open, Siri, Action button | **Builds. The phrase engine gives the numbers of the training on a Mac. It needs 51 ms for 2.5 s of sound there. Never tried on a real iPhone** |
 
-**Added on 29 December, while an English speech model was being trained. Tested by unit tests only; not yet in any APK, and not seen on a screen:**
+**Added on 29 December, while an English speech model was being trained. In a build since the evening and tried on an emulator, not on a phone:**
 
 | Added | State |
 |---|---|
-| Voice panel: microphone badge that moves only while the microphone is really open, your words as they come, names to choose from, "Delete" in place of "Yes", what to do after an interruption. The start screen shows the same state | Unit tests for what the screen is told. **The drawing itself has not been seen**: that needs a build, after the training |
+| Voice panel: microphone badge that moves only while the microphone is really open, your words as they come, names to choose from, "Delete" in place of "Yes", what to do after an interruption. The start screen shows the same state | Unit tests, and on the emulator voice requests 14 of 14 |
 | Hindi and Telugu: more numbers, dates and clock times, renaming, moving by an hour, finding a task that was written in another language, answers in the language of the request, and both languages in English letters | Unit tests. **No speaker has checked it.** "For ten minutes more" is not understood; names of screens and comparisons stay English |
 | 189 safety tests. Three faults found and corrected: words written down after a tap on No were still carried out | [Safety tests](docs/ORIVY_VOICE_SAFETY_TESTS.md) |
-| A fixed way to compare speech recognisers, with the rule for keeping one written down beforehand | Works, tried with words written down before the training. The larger model without training: 69 % of the requests done right against 55 %, but slower ([evaluation](docs/ORIVY_VOICE_EVALUATION.md)) |
+| A fixed way to compare speech recognisers, with the rule for keeping one written down beforehand | Works, tried with words written down before the training. **Done: neither larger model meets the rule, so the current one stays.** Without training: 69 % of the requests (computer voices) right against 56 %, but 2.7 times as slow. After training here: 90 %, just as slow, and it acted on 5 of 180 pieces of background talk ([final benchmark](docs/ORIVYN_FINAL_MODEL_BENCHMARK.md)) |
 | Choosing another model for spoken requests on the hub, with checks and a way back | Tested with made-up files. No new model is in use ([guide](docs/ORIVY_MODEL_DEPLOYMENT.md)) |
 | Test plan for the Galaxy A13 | Written, **nothing in it done** ([plan](docs/ORIVY_VOICE_DEVICE_TEST_PLAN.md)) |
 
-The panel that opens over other apps offers the names too since the afternoon. That part is Android code and **not compiled yet**.
+The panel that opens over other apps offers the names too since the afternoon. That works on the emulator, 8 of 8: a name only leads to "Delete …?", and only Delete deletes. It closes by itself nine seconds after the question.
 
-All of it, stage by stage, with evidence: [engineering report](docs/ENGINEERING_REPORT_2026-12-29.md). Waiting for people who speak Hindi or Telugu: the [evaluation with them](docs/eval/voice-native-protocol.md). Waiting for the trained model: its evaluation, its speed, and the owner's decision about using it. Waiting for the phone: battery, distance, noise, Bluetooth, interruptions, delay.
+All of it, stage by stage, with evidence: [engineering report](docs/ENGINEERING_REPORT_2026-12-29.md). Waiting for people who speak Hindi or Telugu: the [evaluation with them](docs/eval/voice-native-protocol.md). Waiting for the phone: battery, distance, noise, Bluetooth, interruptions, delay.
 
 A hub from before 27 December cannot write down spoken requests. The app then does it itself. Update the hub as in [Deployment](docs/DEPLOYMENT.md).
 

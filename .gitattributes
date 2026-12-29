@@ -1,2 +1,4 @@
 # These run in Linux containers, also when checked out on Windows.
 *.sh text eol=lf
+# Their checksums are named in the benchmark.
+docs/eval/speech-models-2026-12-29/* -text

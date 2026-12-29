@@ -4,15 +4,15 @@
 
 | Name | Model | State |
 |---|---|---|
-| current | Whisper base, 60 MB | in use |
-| larger | Whisper small.en as published, 264 MB | measured before the training, not in use |
-| trained | small.en after training on this project's own computer | **being trained. Not measured, not in use** |
+| current | Whisper base, 60 MB | in use, and stays |
+| larger | Whisper small.en as published, 264 MB | measured, not in use: too slow for the rule |
+| trained | small.en after training on this project's own computer | measured, **rejected**: it acted on background talk, and is too slow |
 
-The owner agreed on 29 December that the trained model is **measured** once the training has ended and its checkpoint is sound. Using it is a separate decision. Until then nothing here says that training helped.
+**All three were measured on 29 December. Neither larger model meets the rule, and the current one stays.** The results: [final benchmark](ORIVYN_FINAL_MODEL_BENCHMARK.md). This page says how it is measured.
 
 ## How it is measured
 
-[`wakeword/compare.py`](../wakeword/compare.py) does it, [`wakeword/compare.json`](../wakeword/compare.json) says what and by which rule. The rule was written before the trained model existed, so that it cannot be bent to fit that one. The results of the other two were known.
+[`wakeword/compare.py`](../wakeword/compare.py) does it, [`wakeword/compare.json`](../wakeword/compare.json) says what and by which rule. The rule was written before the trained model existed, so that it cannot be bent to fit that one. The results of the other two were known then.
 
 ```bash
 # in the data folder (wakeword/README.md), with the hub's Python
@@ -74,7 +74,9 @@ Mistaken wakes belong to the wake phrase, not to these models. `wakeword/bench.p
 
 On 29 December the owner made two of these stricter, before the trained model was measured: refusals may not be understood less often than now, and ordinary talk counts like noise. Nothing was made easier. **A better recognition of words alone does not decide.** Even a "yes" here only says that a model may be used; the owner decides whether it is.
 
-## Results so far
+## Results before the training
+
+The final results for all three models are in the [final benchmark](ORIVYN_FINAL_MODEL_BENCHMARK.md). This is the older measurement of two of them.
 
 Written down on the morning of 29 December, before the training began, and put into this report without running any model again.
 
@@ -109,14 +111,12 @@ Written down on the morning of 29 December, before the training began, and put i
 | **noises carried out as an order** | 0 | 0 |
 | noises the app asked about ("Add this?") | 1 | 2 |
 
-The larger model is better everywhere, on real people too: for Indian English 4.1 points fewer wrong words (between 1.7 and 6.5), for other English 1.6 points (0.5 to 3.0). **The verdict is still "no", because it is slower**: 16.7 s against 9.9 s for each recording, with three programs side by side. Its time on a quiet computer is not known, and the rule of a tenth will most likely not be met. Then the owner has to decide whether better words are worth the wait.
+The larger model is better everywhere, on real people too: for Indian English 4.1 points fewer wrong words (between 1.7 and 6.5), for other English 1.6 points (0.5 to 3.0). **The verdict is still "no", because it is slower**: 16.7 s against 9.9 s for each recording, with three programs side by side. On a quiet computer it later took 3.5 s against 1.3 s.
 
 The synthetic Indian voices are much harder than the two real people. Part of that is the voice and not the accent, so these rows compare models and do not say how well ORIVYN understands Indian English.
 
 ## Not measured
 
-- The trained model: all of it.
-- Time on a quiet computer: all three.
 - The owner's own voice, real people speaking requests, children and older people.
 - A phone's microphone from a distance, a Bluetooth headset: [device test plan](ORIVY_VOICE_DEVICE_TEST_PLAN.md).
 - Real Hindi and Telugu requests: [language evaluation](ORIVY_VOICE_LANGUAGE_EVALUATION.md).
