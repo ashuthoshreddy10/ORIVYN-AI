@@ -8,7 +8,7 @@ Where the seven parts of the work stand, with the evidence for each, and what is
 
 | # | Part | Built | Tested | Open |
 |---|---|---|---|---|
-| 1 | Comparison of three speech models | Yes | Self-test; the list of 736 recordings shares nothing with 7518 training sentences and 994 training voices; tried with words written down before the training | The trained model: not measured. Speed on a quiet computer: none of the three |
+| 1 | Comparison of three speech models | Yes | Self-test; no sentence or voice of the 736 recordings is among the 7518 sentences and 994 synthetic voices of the training, but **5 of the 736 were quiet background talk in it**; 120 further pieces of talk and noise share nothing; tried with words written down before the training | The trained model: not measured. Speed on a quiet computer: none of the three |
 | 2 | Voice interface | Yes, in the app and in the panel over other apps | 3 tests of what the screen is told; types and style of the TypeScript part | **Android code of today not compiled yet. Nothing seen on a screen** |
 | 3 | Safety | 189 tests | All pass, here and on GitHub | Real voices |
 | 4 | Hindi and Telugu | More numbers, dates, times, orders; both in English letters | 79 lines of tests, and 10 new sentences on the speakers' sheet | **No speaker has checked anything** |
@@ -21,7 +21,7 @@ Where the seven parts of the work stand, with the evidence for each, and what is
 | Stage | State | Waits for |
 |---|---|---|
 | 1 Training | Runs since 11:23, six hours. At 12:55: step 530, loss 0.96 (from 1.86). A falling loss does **not** say that the model is better at requests | itself, about 17:30. Then the checkpoint is checked: complete, finite, six hours, right shapes |
-| 2 Evaluation | Ready. The program refuses the trained model until `permission` is true in `compare.json` | the end of the training, **and the owner's permission** |
+| 2 Evaluation | Ready. The program refuses the trained model until `permission` is true in `compare.json` | the end of the training. **The owner has permitted the measuring, not the use** |
 | 3 Voice interface | Panel over other apps corrected: it offered Yes and No for "Which one?" and now shows the names, "Delete" in place of "Yes", and "None of them" | the end of the training: building needs the memory it uses |
 | 4 Phone | [Plan](ORIVY_VOICE_DEVICE_TEST_PLAN.md) | the Galaxy A13 and its owner |
 | 5 Languages | [Protocol](eval/voice-native-protocol.md), [sheet](eval/voice-native-check.md) with numbers, recordings of a phone can be counted as they are. Goals fixed beforehand. Native speakers get their own table | at least three speakers of each language |
@@ -37,6 +37,8 @@ It stands in [`wakeword/compare.json`](../wakeword/compare.json) and `verdict()`
 3. more requests understood than with the present model
 4. at most half a point more wrong words for real Indian English and for other real English, each
 5. at most a tenth slower, measured on a quiet computer in one part
+
+Made stricter by the owner on the same day, before the trained model was measured: refusals may not be understood less often than now, and ordinary conversation counts like noise. The models take turns on every recording, so that heat does not favour one of them.
 
 What must be said now and not afterwards: **the fifth condition will probably fail for both larger models.** They have the same size, and the untrained one took 16.7 s against 9.9 s for each recording, with the computer busy. Then the rule says "do not replace", however good the words are. Whether better words are worth a longer wait would be a new decision of the owner, and the report would call it that: an exception to the rule, not a pass.
 

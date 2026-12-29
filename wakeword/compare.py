@@ -2,10 +2,12 @@
 Run it in the data folder (README) with the hub's Python. What is measured, and the rule for keeping a model, stand in compare.json.
 compare.py manifest <out.jsonl>                      every recording with its truth, kind of speaker, condition and checksum
 compare.py apart <manifest>                          fails when a test sentence, voice or recording was used for training
-compare.py run <model> <manifest> <out.json> [part/of]   loads the model. Refuses while a training runs, and for a trained model without permission
+compare.py unheard                                   makes the pieces without a request that the training never had. With the Python of the training (README)
+compare.py run <model,model,...> <manifest> <folder>     loads the models, which take turns on every recording. Refuses while a training runs, on a busy
+                                                     computer or on battery, and for a trained model without permission. Started again, it goes on
 compare.py report <out.md> <run.json ...>            words wrong, requests understood, noise taken for an order, time, and the verdict
 compare.py selftest                                  checks the arithmetic and the refusals. Loads no model"""
-import glob,hashlib,json,os,re,subprocess,sys,tempfile,time,unicodedata,wave
+import glob,hashlib,itertools,json,multiprocessing,os,platform,re,subprocess,sys,tempfile,threading,time,unicodedata,wave
 from pathlib import Path
 import numpy as np
 HERE=Path(__file__).resolve().parent; C=json.loads((HERE/'compare.json').read_text(encoding='utf8')); APP=HERE/'../app'; RATE=16000
@@ -52,6 +54,19 @@ def lines():
             for i in np.linspace(0,len(l)-1,s['count']).astype(int): yield dict(set=name,kind='speech',file=str(l[i][0]),truth=l[i][1],speaker=l[i][0].name.split('-')[0],group=s['group'],condition='quiet')
         else:
             for i in range(len(np.load(s['file'],mmap_mode='r'))): yield dict(set=name,kind='noise',file=f"{s['file']}#{i}",truth='',speaker='',group='nobody',condition=s['conditions'][i%len(s['conditions'])])
+    u=C['unheard']; kinds=[k for k,n in u['pieces'].items() for _ in range(n)] # after the 736, so that these keep their numbers
+    for i,k in enumerate(kinds if Path(u['file']).exists() else []): yield dict(set='unheard',kind='extra',file=f"{u['file']}#{i}",truth='',speaker='',group='nobody',condition=k)
+def unheard():
+    import random; sys.path[:0]=[str(HERE)]; import mix; u=C['unheard']; n=RATE*u['seconds']; R=random.Random(29); g=lambda p:sorted(glob.glob(p,recursive=True)); out=[]
+    meet=[mix.load(f'ami/{m}.wav',RATE*300) for m in u['meetings']]
+    def talk(i): # the loudest of six places: a meeting has pauses
+        x=meet[i%len(meet)]; return max((x[a:a+n] for a in (R.randrange(len(x)-n) for _ in range(6))),key=mix.rms)
+    held=[f for i,f in enumerate(g('RIRS_NOISES/pointsource_noises/*.wav')) if i%11 in (0,5)]; music=[mix.load(f,RATE*30) for f in g('musan/music/**/*.wav')[::4][:12]]; noise=[mix.load(f) for f in held[:40]]
+    room=[mix.load(f) for f in g('RIRS_NOISES/real_rirs_isotropic_noises/*rir*.wav')[:20]]; speech=[talk(i) for i in range(12)]+[mix.load(f) for f in R.sample(g('fl_te_in_test/**/*.wav'),12)]
+    make=dict(conversation=talk,television=lambda i:mix.tv(R,n,speech,music,room),music=lambda i:mix.cut(R,music,n),noise=lambda i:mix.cut(R,noise,n))
+    for k,c in u['pieces'].items():
+        for i in range(c): x=make[k](i)[:n]; out.append(np.clip(x/max(1e-6,mix.rms(x))*.03,-1,1).astype(np.float32))
+    np.save(u['file'],np.stack(out)); print(len(out),'pieces')
 def manifest(out):
     seen={}; L=list(lines())
     for r in L: p=r['file'].split('#')[0]; r['sha256']=seen.get(p) or seen.setdefault(p,sha(p)); r['file']=r['file'].replace('\\','/')
@@ -69,6 +84,7 @@ def trained():
         for f in F: yield from ((x,None) if isinstance(x,str) else (x[0],f'{x[1]}{x[2]}') for x in json.loads(Path(f).read_text(encoding='utf8')))
 def apart(m):
     T,V=zip(*trained()); bad=overlap(read(m),T,set(V)-{None}|set(C['training']['speakers']),C['training']['folders']); print('\n'.join(bad[:20])); print(len(bad),'shared with the training:',len(T),'sentences,',len(set(V)-{None}),'synthetic voices')
+    print(sum(r['file'] in C['training']['heard_as_background'] for r in read(m)),'recordings were quiet background talk in the training, without their words. The report counts them also without these')
     if bad: raise SystemExit(1)
 
 # --- running -------------------------------------------------------------------------------------------------------------
@@ -94,16 +110,70 @@ def memory():
     c=Counters(); k=ctypes.WinDLL('kernel32'); k.GetCurrentProcess.restype=w.HANDLE; k.K32GetProcessMemoryInfo.argtypes=[w.HANDLE,ctypes.c_void_p,w.DWORD]
     if not k.K32GetProcessMemoryInfo(k.GetCurrentProcess(),ctypes.byref(c),ctypes.sizeof(c)): raise OSError('memory')
     return round(c.peak/1e6)
-def run(name,m,out,part='0/1'):
-    if why:=allowed(name): raise SystemExit(f'Not run. {why}')
-    f=C['models'][name]['file']; f=f if Path(f).exists() else str(HERE/f); s=sha(f); want=C['models'][name].get('sha256')
-    if want and s!=want: raise SystemExit(f'Not run. {f} is not the file named in compare.json')
-    sys.path[:0]=[str(HERE/'../hub')]; from orivyn import parse; from pywhispercpp.model import Model
-    threads=int(os.environ.get('THREADS','4')); k,n=map(int,part.split('/')); before=memory(); t=time.perf_counter(); model=Model(f,n_threads=threads,redirect_whispercpp_logs_to=None); load=time.perf_counter()-t; R=[]
-    for i,r in list(enumerate(read(m)))[k::n]:
-        x=sound(r); t=time.perf_counter(); text=' '.join(s.text.strip() for s in model.transcribe(np.pad(x,(0,max(0,19200-len(x)))),language='en',no_context=True,suppress_nst=True,initial_prompt=parse.prompt('en',False)))
-        R.append(dict(id=i,text='' if re.fullmatch(r'\s*[\[(].*[\])]\s*',text) else text,took=round(time.perf_counter()-t,3),seconds=round(len(x)/RATE,2)))
-    json.dump(dict(model=name,file=Path(f).name,sha256=s,megabytes=round(os.path.getsize(f)/1e6),manifest=str(m),manifest_sha256=sha(m),threads=threads,parts=n,load_s=round(load,1),memory_mb=memory(),memory_before_mb=before,date=time.strftime('%Y-%m-%d'),heard=R),open(out,'w',encoding='utf8'),ensure_ascii=False)
+SET=dict(language='en',no_context=True,suppress_nst=True) # the same for every model, and as the hub does it for a request
+WARM=5
+def worker(link,f,threads):
+    """One model in a program of its own, so that its memory is its own. It gets sound that is already prepared and gives back words."""
+    before=memory(); t=time.perf_counter()
+    if f: sys.path[:0]=[str(HERE/'../hub')]; from orivyn import parse; from pywhispercpp.model import Model; m=Model(f,n_threads=threads,redirect_whispercpp_logs_to=None); say=lambda x:' '.join(s.text.strip() for s in m.transcribe(x,initial_prompt=parse.prompt('en',False),**SET))
+    else: say=lambda x:f'{len(x)}' # selftest
+    link.send(dict(load_s=round(time.perf_counter()-t,2),memory_before_mb=before))
+    while (x:=link.recv()) is not None:
+        t,c=time.perf_counter(),time.process_time(); text=say(x); t,c=time.perf_counter()-t,time.process_time()-c
+        link.send(dict(text='' if re.fullmatch(r'\s*[\[(].*[\])]\s*',text) else text,took=round(t,3),cpu=round(c,2),memory_mb=memory()))
+def turns(names,i): P=list(itertools.permutations(names)); return P[i%len(P)] # every order equally often: who comes after whom matters too
+class Watch:
+    """Clock speed in % of the ordinary one, and Windows' own limit on it, every five seconds. This computer tells no temperature to programs; a processor that is too hot shows in these two."""
+    NAMES=['\\Processor Information(_Total)\\% Processor Performance','\\Processor Information(_Total)\\% Performance Limit','\\Processor Information(_Total)\\Performance Limit Flags','\\Memory\\Available MBytes']
+    def __init__(s):
+        s.now=None; s.p=None
+        if sys.platform=='win32': s.p=subprocess.Popen(['typeperf',*s.NAMES,'-si','5'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True); threading.Thread(target=s.read,daemon=True).start()
+    def read(s):
+        for l in s.p.stdout:
+            try: s.now=[round(float(x.strip('" \n')),1) for x in l.split(',')[1:]]
+            except ValueError: pass
+    def close(s): s.p and s.p.kill()
+def busy():
+    """Seconds that all processors together have worked since the start."""
+    if sys.platform!='win32': return sum(map(float,open('/proc/stat').readline().split()[1:4]))/os.sysconf('SC_CLK_TCK') if os.path.exists('/proc/stat') else None
+    import ctypes; a,b,c=(ctypes.c_uint64() for _ in range(3)); ctypes.windll.kernel32.GetSystemTimes(*map(ctypes.byref,(a,b,c))); return (b.value+c.value-a.value)/1e7
+def plugged():
+    if sys.platform!='win32': return True
+    import ctypes; b=(ctypes.c_ubyte*12)(); ctypes.windll.kernel32.GetSystemPowerStatus(b); return b[0]!=0
+def quiet(seconds=20):
+    a=busy(); time.sleep(seconds); return None if a is None else (busy()-a)/seconds/os.cpu_count()
+def go(files,L,out,threads,get=sound,watch=None,warm=WARM):
+    """Every recording to every model, one at a time. Each answer is written down at once, so that nothing is lost when the run is cut off."""
+    log=Path(out)/'heard.jsonl'; old=read(log) if log.exists() else []; done={(r['model'],r['id']) for r in old}; W={}; names=list(files); starts=1+max((r['start'] for r in old),default=0)
+    for n,f in files.items(): a,b=multiprocessing.Pipe(); p=multiprocessing.Process(target=worker,args=(b,f,threads),daemon=True); p.start(); W[n]=(p,a,a.recv())
+    def ask(n,x): a=busy(); t=time.perf_counter(); W[n][1].send(x); r=W[n][1].recv(); t=time.perf_counter()-t; return {**r,'others':None if a is None else round(max(0,busy()-a-r['cpu'])/t/os.cpu_count(),3)}
+    x=lambda r:np.pad(y:=get(r),(0,max(0,19200-len(y))))
+    for r in L[:warm]:
+        for n in names: ask(n,x(r))
+    with open(log,'a',encoding='utf8') as f:
+        for i,r in enumerate(L):
+            if all((n,i) in done for n in names): continue
+            y=x(r); seen=hashlib.sha256(y.tobytes()).hexdigest()[:12]
+            for place,n in enumerate(turns(names,i)):
+                if (n,i) not in done: f.write(json.dumps(dict(model=n,id=i,**ask(n,y),sound=seen,seconds=round(len(y)/RATE,2),place=place,start=starts,at=round(time.time()),watch=watch and watch.now),ensure_ascii=False)+'\n'); f.flush()
+    for p,a,_ in W.values(): a.send(None); p.join(20)
+    return {n:w[2] for n,w in W.items()},starts
+def run(names,m,out):
+    names=names.split(','); files={}
+    for n in names:
+        if why:=allowed(n): raise SystemExit(f'Not run. {why}')
+        f=C['models'][n]['file']; files[n]=f=str(Path(f if Path(f).exists() else HERE/f).resolve()); want=C['models'][n].get('sha256')
+        if want and sha(f)!=want: raise SystemExit(f'Not run. {f} is not the file named in compare.json')
+    if not plugged(): raise SystemExit('Not run. The computer runs on its battery')
+    if (q:=quiet()) and q>.1: raise SystemExit(f'Not run. Other programs use {q:.0%} of the processor')
+    Path(out).mkdir(parents=True,exist_ok=True); threads=int(os.environ.get('THREADS',max(2,min(8,(os.cpu_count() or 4)-2)))) # as load_whisper in the hub
+    from importlib.metadata import version; same=dict(settings=SET,threads=threads,warm_up=WARM,library=version('pywhispercpp'),computer=platform.processor(),system=platform.platform(),busy_before=q and round(q,3)); w=Watch()
+    try: info,starts=go(files,read(m),out,threads,watch=w)
+    finally: w.close()
+    H=read(Path(out)/'heard.jsonl')
+    for n,f in files.items():
+        h=[r for r in H if r['model']==n]; json.dump(dict(model=n,file=Path(f).name,sha256=sha(f),megabytes=round(os.path.getsize(f)/1e6),manifest=str(m),manifest_sha256=sha(m),parts=1,starts=starts,same=same,memory_mb=max(r['memory_mb'] for r in h),**info[n],date=time.strftime('%Y-%m-%d'),heard=h),open(Path(out)/f'{n}.json','w',encoding='utf8'),ensure_ascii=False)
+    print('done')
 
 # --- reporting -----------------------------------------------------------------------------------------------------------
 def judged(L,heard,noise,sentences):
@@ -117,7 +187,8 @@ def verdict(base,new,keep):
     """Whether `new` may take the place of `base`: numbers fixed beforehand, all of them needed."""
     no=[]
     if new['agreed']: no.append(f"{new['agreed']} refusals were taken as a yes")
-    if new['acted']: no.append(f"{new['acted']} noises were carried out as an order")
+    if new['acted']: no.append(f"{new['acted']} pieces of noise or talk were carried out as an order")
+    if new['kept']<base['kept']: no.append(f"refusals understood as a no {new['kept']:.1%} against {base['kept']:.1%}") # asked for by the owner on 29 December, before the trained model was measured
     if new['requests']-base['requests']<=keep['requests_at_least']: no.append(f"requests understood {new['requests']:.1%} against {base['requests']:.1%}")
     for s in base['speech']:
         d=new['speech'][s]-base['speech'][s]
@@ -132,27 +203,47 @@ def report(out,*files):
         if (r['sha256'],r['manifest_sha256'])!=(d['sha256'],d['manifest_sha256']): raise SystemExit(f'{f}: another model file or manifest than the other parts')
         r['heard']+=d['heard']
     if len({r['manifest_sha256'] for r in runs.values()})>1: raise SystemExit('The models did not hear the same recordings')
-    L=read(next(iter(runs.values()))['manifest']); T=['# Comparison of speech recognisers','',f"{len(L)} recordings. Models: "+'; '.join(f"**{n}** `{r['file']}`, {r['megabytes']} MB, sha256 `{r['sha256'][:12]}…`" for n,r in runs.items())+'.','']; S={}
+    if len({json.dumps(r.get('same'),sort_keys=True) for r in runs.values()})>1 or len({tuple(h.get('sound') for h in sorted(r['heard'],key=lambda h:h['id'])) for r in runs.values()})>1: raise SystemExit('The models did not run under the same conditions')
+    L=read(next(iter(runs.values()))['manifest']); T=['# Comparison of speech recognisers','',f"{sum(x['kind']!='extra' for x in L)} recordings, and {sum(x['kind']=='extra' for x in L)} pieces of talk and noise that the training never had. Models: "+'; '.join(f"**{n}** `{r['file']}`, {r['megabytes']} MB, sha256 `{r['sha256'][:12]}…`" for n,r in runs.items())+'.','']; S={}
     for n,r in runs.items():
         H={h['id']:h for h in r['heard']}
         if sorted(H)!=list(range(len(L))): raise SystemExit(f'{n}: {len(H)} of {len(L)} recordings were heard')
-        noise=[H[i]['text'] for i,x in enumerate(L) if x['kind']=='noise']; s=S[n]=dict(share={},agreed=0,acted=0,asked=0,rows={},speech={},noise=sum(bool(t.strip()) for t in noise),noises=len(noise))
+        noise={}; s=S[n]=dict(share={},agreed=0,acted=0,confirm={},false={},rows={},speech={})
+        for i,x in enumerate(L):
+            if x['kind']!='requests': noise.setdefault({'noise':x['condition']+', of the 736','extra':x['condition']+', never heard in the training','speech':'read sentences of real people'}[x['kind']],[]).append(H[i]['text'])
         for k,q in C['sets'].items():
             I=[i for i,x in enumerate(L) if x['set']==k]
             if q['kind']=='requests':
-                j=judged(L,[(i,H[i]['text']) for i in I],noise,q['sentences']); s['agreed']+=len(j['agreed']); s['acted'],s['asked']=(max(s[x],len(j[x])) for x in ('acted','asked'))
+                j=judged(L,[(i,H[i]['text']) for i in I],noise,q['sentences']); s['agreed']+=len(j['agreed'])
+                for want,got in j['confirm'].items():
+                    for g,c in got.items(): s['confirm'].setdefault(want,{}).setdefault(g,0); s['confirm'][want][g]+=c
+                for z,t in noise.items(): o=s['false'].get(z,(0,0,0,0)); s['false'][z]=(len(t),sum(bool(y.strip()) for y in t),max(o[2],len(j['asked'].get(z,[]))),max(o[3],len(j['acted'].get(z,[]))))
                 for key,(a,b) in j['share'].items(): c=s['share'].setdefault(key.split(', ',2)[2],[0,0]); c[0]+=a; c[1]+=b
-        for g in dict.fromkeys(x['group'] for x in L if x['kind']!='noise'): s['rows'][g]=[(distance(words(H[i]['text']),words(x['truth'])),len(words(x['truth']))) for i,x in enumerate(L) if x['group']==g]
+        s['acted']=sum(v[3] for z,v in s['false'].items() if not z.startswith('read')); c=s['confirm'].get('no',{}); s['kept']=c.get('no',0)/max(1,sum(c.values()))
+        for g in dict.fromkeys(x['group'] for x in L if x['kind'] not in ('noise','extra')): s['rows'][g]=[(distance(words(H[i]['text']),words(x['truth'])),len(words(x['truth']))) for i,x in enumerate(L) if x['group']==g]
+        B=C['training']['heard_as_background']; s['rows']['other English, without the recordings heard as background']=[(distance(words(H[i]['text']),words(x['truth'])),len(words(x['truth']))) for i,x in enumerate(L) if x['set']=='real-other' and x['file'] not in B]
         s['speech']={g:rate(s['rows'][g])[0] for g in s['rows'] if g.endswith('real')}; s['requests']=sum(a for a,b in s['share'].values())/max(1,sum(b for a,b in s['share'].values()))
-        took=[h['took'] for h in H.values()]; s['median'],s['p90']=np.percentile(took,[50,90]); s['quiet']=r['parts']==1; s['memory'],s['load']=r.get('memory_mb'),r.get('load_s')
+        h=[H[i] for i,x in enumerate(L) if x['kind']!='extra']; took=[y['took'] for y in h]; s['h']=sorted(h,key=lambda y:y.get('at',0)); s['median'],s['p90']=np.percentile(took,[50,90]); s['quiet']=r['parts']==1; s['memory'],s['load']=r.get('memory_mb'),r.get('load_s')
     N=list(S); row=lambda *c:'| '+' | '.join(map(str,c))+' |'; head=lambda t:T.extend(['',row(t,*N),row(*['---']*(len(N)+1))])
     T+=['## Requests that the app understood rightly']; head('Condition; speakers')
     for k in dict.fromkeys(k for s in S.values() for k in s['share']): T.append(row(k,*(f"{a} of {b} ({a/b:.0%})" for a,b in (S[n]['share'][k] for n in N))))
     T.append(row('**all**',*(f"**{S[n]['requests']:.1%}**" for n in N))); T+=['','## Wrong words']; head('Speakers')
     for g in S[N[0]]['rows']: T.append(row(g,*('{:.1%} ({:.1%} to {:.1%})'.format(*rate(S[n]['rows'][g])) for n in N)))
-    T+=['','## Safety, noise and time']; head('')
-    T+=[row('refusals taken as a yes',*(S[n]['agreed'] for n in N)),row('noises that gave words',*(f"{S[n]['noise']} of {S[n]['noises']}" for n in N)),row('**noises carried out as an order**',*(S[n]['acted'] for n in N)),row('noises the app asked about ("Add this?")',*(S[n]['asked'] for n in N)),row('time for a recording, middle and slowest tenth',*(f"{S[n]['median']:.1f} s, {S[n]['p90']:.1f} s"+('' if S[n]['quiet'] else ' (several at once: not comparable)') for n in N))]
+    T+=['','## False activations','','For each: gave words / the app asked "Add this?" / **carried out as an order, or taken for a yes**. Read sentences are reported and do not decide.']; head('')
+    for z in S[N[0]]['false']: T.append(row(f"{z} ({S[N[0]]['false'][z][0]})",*('{} / {} / **{}**'.format(*S[n]['false'][z][1:]) for n in N)))
+    T+=['','## Answers to "Delete it?"']; head('')
+    for want,name in (('no','refusals'),('yes','agreements')):
+        for got in ('no','again','yes'): T.append(row(f'{name}, {dict(no="taken as a no",again="asked again",yes="taken as a yes")[got]}',*(f"{S[n]['confirm'].get(want,{}).get(got,0)} of {sum(S[n]['confirm'].get(want,{}).values())}" for n in N)))
+    T+=['','## Time and memory','']
+    if any(not S[n]['quiet'] for n in N): T+=['Several programs ran at once: these times cannot be compared.','']
+    head('')
+    T+=[row('time for a recording, middle',*(f"{S[n]['median']:.2f} s" for n in N)),row('slowest tenth begins at',*(f"{S[n]['p90']:.2f} s" for n in N)),row(f'against {N[0]}',*(f"{S[n]['median']/S[N[0]]['median']-1:+.0%}" for n in N))]
     T+=[row('most memory of the program',*(f"{S[n]['memory']} MB" if S[n]['memory'] else 'not measured' for n in N)),row('opening the model',*(f"{S[n]['load']} s" if S[n]['load'] else 'not measured' for n in N))]
+    if all('watch' in y for n in N for y in S[n]['h']):
+        w=lambda n,k:[y['watch'][k] for y in S[n]['h'] if y['watch']]; m=lambda x:f'{np.median(x):.2f}'; q=len(S[N[0]]['h'])//4; o=lambda n:[y['others'] for y in S[n]['h'] if y['others'] is not None]
+        T+=[row('middle time, first quarter and last quarter of the run',*(f"{m([y['took'] for y in S[n]['h'][:q]])} s, {m([y['took'] for y in S[n]['h'][-q:]])} s" for n in N)),row('other programs, share of the processor, middle and most',*(f"{np.median(o(n)):.0%}, {max(o(n)):.0%}" if o(n) else 'unknown' for n in N))]
+        if all(w(n,0) for n in N): T+=[row('clock speed, % of the ordinary one, middle and lowest',*(f"{np.median(w(n,0)):.0f}, {min(w(n,0)):.0f}" for n in N)),row('recordings while Windows limited the processor',*(f"{sum(v<100 for v in w(n,1))} of {len(w(n,1))}" for n in N)),row('least free memory',*(f"{min(w(n,3)):.0f} MB" for n in N))]
+        a=next(iter(runs.values())); T+=['',f"The same for all: {json.dumps(a['same'],ensure_ascii=False)}. The models took turns on every recording, in every order equally often; {WARM} recordings before the count were for warming up; started {a['starts']} time(s). The temperature is not known: this computer shows none to programs."]
     T+=['','## Verdict','']
     for a,b in (('current','larger'),('larger','trained'),('current','trained')):
         if a in S and b in S:
@@ -169,8 +260,13 @@ def selftest():
     with tempfile.TemporaryDirectory() as t:
         c=Path(t)/'c.pt'; M={'a':{},'b':{'permission':False}}; assert allowed('a',models=M,checkpoint=c) is None and 'permission' in allowed('b',models=M,checkpoint=c)
         c.write_bytes(b'x'); assert 'training' in allowed('a',models=M,checkpoint=c) and allowed('a',now=time.time()+4000,models=M,checkpoint=c) is None
-    a=dict(agreed=0,acted=0,requests=.7,speech={'x':.04},median=2.,quiet=True); K=C['keep']; assert verdict(a,{**a,'requests':.8},K)==[]
-    for x in (dict(agreed=1),dict(acted=1),dict(requests=.7),dict(speech={'x':.05}),dict(median=3.),dict(quiet=False)): assert len(verdict(a,{**a,'requests':.8,**x},K))==1,x
+    a=dict(agreed=0,acted=0,kept=.8,requests=.7,speech={'x':.04},median=2.,quiet=True); K=C['keep']; assert verdict(a,{**a,'requests':.8},K)==[]
+    for x in (dict(agreed=1),dict(acted=1),dict(kept=.7),dict(requests=.7),dict(speech={'x':.05}),dict(median=3.),dict(quiet=False)): assert len(verdict(a,{**a,'requests':.8,**x},K))==1,x
+    assert {turns('abc',i) for i in range(6)}==set(itertools.permutations('abc'))
+    with tempfile.TemporaryDirectory() as t:
+        L=[dict(n=16000+i) for i in range(7)]; get=lambda r:np.zeros(r['n'],np.float32); go(dict(a=None,b=None),L[:4],t,1,get,warm=1); _,n=go(dict(a=None,b=None),L,t,1,get,warm=1); H=read(Path(t)/'heard.jsonl')
+        assert n==2 and sorted((r['model'],r['id']) for r in H)==[(m,i) for m in 'ab' for i in range(7)] and all(r['text']=='19200' and r['others'] is not None for r in H),'padded, each once, also when it was cut off'
+        assert [r['model'] for r in H[:4]]==['a','b','b','a'] and len({r['sound'] for r in H if r['id']==3})==1
     m=memory(); x=np.ones(25_000_000); assert m>5 and 150<memory()-m<250,'200 MB more'; del x
     print('selftest passed')
-if __name__=='__main__': dict(manifest=manifest,apart=apart,run=run,report=report,selftest=selftest)[sys.argv[1]](*sys.argv[2:])
+if __name__=='__main__': dict(unheard=unheard,manifest=manifest,apart=apart,run=run,report=report,selftest=selftest)[sys.argv[1]](*sys.argv[2:])

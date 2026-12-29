@@ -5,7 +5,8 @@
   "larger": {"file": "asr/dl/ggml-small.en-q8_0.bin", "sha256": "67a179f608ea6114bd3fdb9060e762b588a3fb3bd00c4387971be4d177958067", "about": "Whisper small.en as published, untrained"},
   "trained": {"file": "asr/small-trained-q8_0.bin", "permission": false, "about": "small.en after training on this computer. permission becomes true only when the owner of the project has said so"}
  },
- "training": {"checkpoint": "asr/small.pt", "texts": ["asr/syn_*.json", "asr/real_in.json", "asr/real_en.json"], "speakers": ["aup", "gka", "slp"], "folders": ["LibriSpeech/dev-clean"]},
+ "training": {"checkpoint": "asr/small.pt", "texts": ["asr/syn_*.json", "asr/real_in.json", "asr/real_en.json"], "speakers": ["aup", "gka", "slp"], "folders": ["LibriSpeech/dev-clean"],
+  "heard_as_background": ["LibriSpeech/test-clean/1284/1180/1284-1180-0009.flac", "LibriSpeech/test-clean/260/123288/260-123288-0020.flac", "LibriSpeech/test-clean/3575/170457/3575-170457-0050.flac", "LibriSpeech/test-clean/672/122797/672-122797-0034.flac", "LibriSpeech/test-clean/908/31957/908-31957-0025.flac"]},
  "sets": {
   "requests-fourth": {"kind": "requests", "sentences": "fourth.json", "folder": "spoken_fourth"},
   "requests-unseen": {"kind": "requests", "sentences": "unseen.json", "folder": "spoken_unseen"},
@@ -13,6 +14,7 @@
   "real-other": {"kind": "speech", "folder": "LibriSpeech/test-clean", "count": 60, "group": "other English, real"},
   "nobody-speaks": {"kind": "noise", "file": "noise60.npy", "conditions": ["television", "music", "noise", "quiet"]}
  },
+ "unheard": {"about": "Beside the 736: talk, television, music and noise that the training never had. Only for false activations", "file": "unheard.npy", "seconds": 6, "pieces": {"conversation": 60, "television": 30, "music": 15, "noise": 15}, "meetings": ["EN2002b", "IS1008b", "TS3007b", "ES2011a"]},
  "groups": {"libritts7": "American English, synthetic", "libritts23": "American English, synthetic", "libritts250": "American English, synthetic", "libritts612": "American English, synthetic", "vctk40": "British English, synthetic", "vctk77": "British English, synthetic", "vctk11": "British English, synthetic", "indian-rohan": "Indian English, synthetic", "indian-meera": "Indian English, synthetic"},
  "missing": ["the owner's own voice", "real people speaking requests", "children and older people", "a phone's microphone at arm's length", "a Bluetooth headset", "real Hindi and Telugu requests"],
  "keep": {"requests_at_least": 0.0, "real_words_worse_by_at_most": 0.005, "slower_by_at_most": 1.1}

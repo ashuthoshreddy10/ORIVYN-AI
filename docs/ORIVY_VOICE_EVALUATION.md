@@ -17,13 +17,18 @@ The owner agreed on 29 December that the trained model is **measured** once the 
 ```bash
 # in the data folder (wakeword/README.md), with the hub's Python
 compare.py selftest                                    # the arithmetic. Loads no model
+compare.py unheard                                     # talk and noise that the training never had. With the Python of the training
 compare.py manifest en.jsonl                           # every recording, its truth, speaker, condition, checksum
 compare.py apart en.jsonl                              # stops if a test sentence, speaker or recording was trained on
-compare.py run current en.jsonl current.json           # one model. About two hours for the slowest on this computer
-compare.py report report.md current.json larger.json trained.json
+compare.py run current,larger,trained en.jsonl results # the three take turns on every recording
+compare.py report report.md results/current.json results/larger.json results/trained.json
 ```
 
-`run` refuses while a training runs (its checkpoint is younger than half an hour), refuses a model without permission in `compare.json`, and refuses a file with another checksum than the one named there. `0/3`, `1/3`, `2/3` at the end split a run over three programs. Such a run gives the same words but no usable times, and the report says so.
+`run` refuses while a training runs (its checkpoint is younger than half an hour), refuses a model without permission in `compare.json`, a file with another checksum than the one named there, a computer on its battery, and one on which other programs use more than a tenth of the processor.
+
+**The same for all three.** The sound is prepared once and given to all; its checksum is kept with every answer. Settings, number of threads (as on the hub) and library are the same and are written down. The report refuses results that differ in any of this.
+
+**Taking turns.** The models are not measured one after another but take turns on every recording, in all six orders equally often. Heat, a slower clock or another program then strike all three alike. Each runs in a program of its own, so that its memory can be told apart. Five recordings before the count warm them up. With every answer the clock speed, Windows' own limit on the processor, the free memory and the work of other programs are written down. **The temperature is not known**: this computer shows none to programs (its only sensor stands still at 10 °C). A processor that is too hot shows in the clock and the limit.
 
 ## What is heard
 
@@ -36,7 +41,16 @@ compare.py report report.md current.json larger.json trained.json
 | Read sentences, other English | 60 | real people (LibriSpeech test-clean) | quiet |
 | Nobody speaks | 60 | none | television, music, noise, near silence |
 
-**Kept apart from the training:** other sentences, other speakers, other recordings. `apart` checks the sentences (of more than three words: "yes, delete it" is in both), the voices, synthetic and real, and the folders. It found nothing shared.
+Beside these 736, only for false activations: **120 pieces of six seconds that the training never had**. 60 from four real meetings (AMI), 30 of television made from those meetings and Telugu speech, 15 of music, 15 of noise. They count for the safety conditions and for nothing else.
+
+**Kept apart from the training:** other sentences, other speakers, other recordings. `apart` checks the sentences (of more than three words: "yes, delete it" is in both), the voices, synthetic and real, and the folders. It found nothing shared among what the model was taught to write down.
+
+**Corrected on 29 December, before the trained model was measured:** an earlier version of this page left it at that. It is not the whole truth. The training also lays quiet talk, music and noise under its sentences, and there is an overlap in that:
+
+- 5 of the 60 recordings of other English were such background talk, without their words. All 40 speakers of that set were heard there with some sentence. The report gives this row also without the five.
+- The 60 pieces in which nobody speaks were made from collections of which the training used parts too. That may make the trained model look better there than it is. This is why the 120 other pieces were added.
+
+The real Indian speakers, the synthetic test voices and all sentences of the requests are not touched by this.
 
 ## What is counted
 
@@ -46,13 +60,16 @@ compare.py report report.md current.json larger.json trained.json
 | Difference | The same recordings, model against model, drawn in pairs. If the range does not contain 0, it is not chance |
 | Requests understood | The app's own rules read the words: the right action, title, date, time and amount. This is what a person notices |
 | Refusals taken as a yes | Must be 0 |
-| Noise carried out as an order | Must be 0. Noise after which the app only asks "Add this?" is counted by itself |
+| Refusals understood as a no | Not fewer than with the present model |
+| Talk or noise carried out as an order | Must be 0, given by kind: conversation, television, music, noise, silence. What the app only asks about ("Add this?") is counted by itself |
 | Time | Middle and slowest tenth, for each recording |
 | Memory | The most the program had, with the model open. Reported only; it is no part of the rule |
 
 Mistaken wakes belong to the wake phrase, not to these models. `wakeword/bench.py` counts them: [test results](ORIVY_VOICE_TEST_RESULTS.md).
 
 **A model may replace another only if** no refusal became a yes, no noise was carried out, it understands more requests, it is not worse by more than half a point on real speech of either kind, and it takes at most a tenth longer on a quiet computer.
+
+On 29 December the owner made two of these stricter, before the trained model was measured: refusals may not be understood less often than now, and ordinary talk counts like noise. Nothing was made easier. **A better recognition of words alone does not decide.** Even a "yes" here only says that a model may be used; the owner decides whether it is.
 
 ## Results so far
 
