@@ -1,10 +1,10 @@
 """The second, larger network. The small one listens all the time; this one looks once more at the last 1.5 s whenever the small one reacts.
-check.py <small weights> <out> <steps> [threads]      It learns only from moments at which the small one reacts."""
+check.py <small weights> <out> <steps> [threads] [go on from these weights]      It learns only from moments at which the small one reacts."""
 import sys,glob,time,numpy as np,torch,torch.nn.functional as F
 from net import Net,BLOCKS
 CH=160; WINDOW=149; GATE=.3; AGAIN=6; TIMES=3    # Wake.kt and Wake.swift use the same numbers
 class Check(Net):
-    def __init__(s,drop=.1): super().__init__(CH,drop)
+    def __init__(s,drop=.1,ch=CH): super().__init__(ch,drop)
     def forward(s,x):                              # batch, 40, WINDOW -> batch
         x=F.relu(s.bn0(s.first(x)))
         for (k,d),dw,b1,pw,b2 in zip(BLOCKS,s.dw,s.b1,s.pw,s.b2): x=F.relu(x[:,:,(k-1)*d:]+s.drop(b2(pw(F.relu(b1(dw(x)))))))
@@ -19,8 +19,11 @@ def moments(p,gate=GATE):
 def window(f,step):
     """The last WINDOW frames that the small network had seen at this step."""
     e=2*step+1; w=np.zeros((WINDOW,40),np.float32); n=min(e,WINDOW); w[WINDOW-n:]=f[e-n:e]; return w
-def cascade(small,check,f):
-    """What the engine in the app says at every step."""
+def load(kind,file):
+    """Weights know how wide their network is."""
+    w=torch.load(file); n=kind(ch=w['bn0.bias'].shape[0]); n.load_state_dict(w); return n.eval()
+def cascade(small,check,f,raw=False):
+    """What the engine in the app says at every step. `raw` adds what the small network said."""
     with torch.no_grad():
         o=torch.sigmoid(small(torch.from_numpy(f.T[None])))[0].numpy(); p=o[0]; at=moments(p); out=np.zeros_like(p)
         if at:
@@ -28,7 +31,7 @@ def cascade(small,check,f):
             for i in range(len(p)):
                 if p[i]<GATE: continue
                 cur=m.get(i,cur); out[i]=cur
-    return out,o[1]
+    return (out,o[1],p) if raw else (out,o[1])
 if __name__=='__main__':
     src,out,steps=sys.argv[1],sys.argv[2],int(sys.argv[3]); torch.set_num_threads(int(sys.argv[4]) if len(sys.argv)>4 else 9)
     torch.manual_seed(3); rng=np.random.default_rng(3); small=Net(); small.load_state_dict(torch.load(src)); small.eval(); LOW=.06; t0=time.time()
@@ -43,7 +46,7 @@ if __name__=='__main__':
         return w
     P=[];N=[];HP=[];HN=[]
     with torch.no_grad():
-        for f in sorted(glob.glob('mix/F[0-9].npy')):
+        for f in sorted(glob.glob('mix/F*.npy')):
             X=np.load(f,mmap_mode='r'); Y=np.load(f.replace('F','Y')).astype(int)
             for s in range(0,len(X),256):
                 x=np.asarray(X[s:s+256],dtype=np.float32); p=torch.sigmoid(small(torch.from_numpy(x).transpose(1,2)))[:,0].numpy()
@@ -71,14 +74,22 @@ if __name__=='__main__':
         at=(LONG-1)-(WINDOW-1-torch.arange(WINDOW,dtype=torch.float32))[None]*t[:,None]; band=torch.arange(40,dtype=torch.float32)[None]*f[:,None]+d[:,None]
         g=torch.stack([(band/19.5-1)[:,None,:].expand(n,WINDOW,40),(at/((LONG-1)/2)-1)[:,:,None].expand(n,WINDOW,40)],-1)
         return F.grid_sample(torch.from_numpy(x)[:,None],g,padding_mode='border',align_corners=True)[:,0]
-    net=Check(.15); opt=torch.optim.AdamW(net.parameters(),2e-3,weight_decay=1e-2); sch=torch.optim.lr_scheduler.OneCycleLR(opt,2e-3,steps,pct_start=.1)
-    def say(x):
+    net=Check(.15); rate=2e-3
+    if len(sys.argv)>5: net.load_state_dict(torch.load(sys.argv[5])); rate=8e-4
+    opt=torch.optim.AdamW(net.parameters(),rate,weight_decay=1e-2); sch=torch.optim.lr_scheduler.OneCycleLR(opt,rate,steps,pct_start=.1)
+    # The network that is kept is the running mean of the one that learns: steadier on sound it has not met.
+    mean=Check(0.); mean.load_state_dict(net.state_dict()); mean.eval(); worst=np.zeros(0,int)
+    def say(x,net=mean):
         with torch.no_grad(): return torch.sigmoid(torch.cat([net(torch.from_numpy(x[i:i+500,-WINDOW:].astype(np.float32)).transpose(1,2)) for i in range(0,len(x),500)])).numpy()
     for st in range(steps):
-        net.train(); x=np.concatenate([P[rng.integers(0,len(P),88)],N[rng.integers(0,len(N),120)]]).astype(np.float32); y=torch.cat([torch.ones(88),torch.zeros(120)]); x=vary(x).numpy()
+        if st%250==0:      # what fools it most among 12,000 others is shown to it more often
+            look=np.unique(np.concatenate([worst,rng.integers(0,len(N),12000)])); v=say(N[look]); worst=look[np.argsort(-v)[:1500]]; print(st,'hardest others',np.round(np.sort(v)[::-1][[0,100,400,1499]],2),flush=True)
+        net.train(); x=np.concatenate([P[rng.integers(0,len(P),88)],N[rng.integers(0,len(N),80)],N[worst[rng.integers(0,len(worst),40)]]]).astype(np.float32); y=torch.cat([torch.ones(88),torch.zeros(120)]); x=vary(x).numpy()
         for j in range(len(x)):
             if rng.random()<.5: b=rng.integers(0,35); x[j,:,b:b+rng.integers(1,6)]=0
             if rng.random()<.3: k=rng.integers(0,60); x[j,:k]=x[rng.integers(len(x)),:k]                 # other talk before it
         o=net(torch.from_numpy(x).transpose(1,2)); l=F.binary_cross_entropy_with_logits(o,y,weight=2-y); opt.zero_grad();l.backward();torch.nn.utils.clip_grad_norm_(net.parameters(),3);opt.step();sch.step()
+        with torch.no_grad():
+            for a,b in zip(mean.state_dict().values(),net.state_dict().values()): a.copy_(b) if not a.is_floating_point() else a.lerp_(b,max(.004,1/(st+2)))
         if st%200==199 or st==steps-1:
-            net.eval(); a,b,c=say(HP),say(HN),say(HB); print(st+1,round(time.time()-t0),round(l.item(),3),*[f'at {t}: phrase {np.mean(a>=t):.3f} look-alikes {np.mean(b>=t):.3f} talk {np.mean(c>=t):.3f} |' for t in(.5,.7,.9)],flush=True); torch.save(net.state_dict(),out)
+            a,b,c=say(HP),say(HN),say(HB); print(st+1,round(time.time()-t0),round(l.item(),3),*[f'at {t}: phrase {np.mean(a>=t):.3f} look-alikes {np.mean(b>=t):.3f} talk {np.mean(c>=t):.3f} |' for t in(.5,.7,.9)],flush=True); torch.save(mean.state_dict(),out)

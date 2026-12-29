@@ -19,8 +19,8 @@ import { askRecord } from './quick';
 /** How sure the engine must be. Measured in docs/ORIVY_VOICE_TEST_RESULTS.md. */
 export const THRESHOLD = { calm: 0.7, normal: 0.5, keen: 0.3 } as const;
 const TAG: Record<Language, string> = { en: 'en-US', hi: 'hi-IN', te: 'te-IN' };
-export interface Live { view: View; level: number; /** What the phone reports, not what was asked for. */ status: ReturnType<typeof native.voiceStatus> }
-let live: Live = { view: { state: 'DISABLED', heard: '', reply: null, question: '', why: '', armed: false }, level: 0, status: native.voiceStatus() };
+export interface Live { view: View; level: number; /** The phone's voice is heard at this moment. */ speaking: boolean; /** What the phone reports, not what was asked for. */ status: ReturnType<typeof native.voiceStatus> }
+let live: Live = { view: { state: 'DISABLED', heard: '', reply: null, question: '', why: '', armed: false, hears: false }, level: 0, speaking: false, status: native.voiceStatus() };
 const listeners = new Set<() => void>();
 const set = (x: Partial<Live>) => { live = { ...live, ...x }; listeners.forEach((l) => l()); };
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
@@ -174,24 +174,34 @@ export function startVoice(): Promise<VoiceSession> {
   return ready;
 }
 
-type NativeEvent = { type: string; score?: number; text?: string; why?: string; level?: number };
+type NativeEvent = { type: string; score?: number; text?: string; why?: string; level?: number; on?: boolean };
 function handle(e: NativeEvent): void {
   const s = theSession();
   if (e.type === 'level') return set({ level: e.level ?? 0 });
+  if (e.type === 'speaking') return set({ speaking: !!e.on, level: e.level ?? 0 });
   if (e.type === 'quick') return; // see lib/quick.ts
   if (e.type === 'cancel') return void s.stop();
   if (e.type === 'answer') return void s.tell(e.text ?? '');
   if (e.type === 'status') { refreshStatus(); return void s.refresh(); }
   if (e.type === 'closed') void saveSettings({ voice: { ...mine(), on: false, background: false } });
   void s.on({ ...e, why: e.why as Interruption } as EarEvent).catch((x: unknown) => trouble('voice', x));
-  if (e.type !== 'partial') refreshStatus();
+  if (e.type !== 'partial' && e.type !== 'speechStart') refreshStatus();
 }
 native.addListener('orivy', (e: NativeEvent) => { void startVoice().then(() => handle(e), () => undefined); });
 AppState.addEventListener('change', (x) => {
   if (!session) return;
   refreshStatus();
-  if (x === 'active') { runWaiting(); void session.refresh(); } else if (x === 'background' && !live.status.service && !live.status.assistant) void session.stop().then(() => session!.refresh());
+  if (x === 'active') { runWaiting(); revive(); void session.refresh(); }
+  // Also as the phone's assistant: its panel opens over other apps, when ORIVYN has long been left.
+  else if (x === 'background' && !live.status.service) void session.stop().then(() => session!.refresh());
 });
+
+/** Android gives the microphone to a service only when it was started from the screen. One that Android had to start again by itself hears nothing until then. */
+function revive(): void {
+  const s = native.voiceStatus();
+  if (Platform.OS !== 'android' || !mine().on || !mine().background || !s.background || !s.microphone || (s.service && !s.silenced && s.paused !== 'restarted' && s.paused !== 'failed')) return;
+  native.voiceBackground?.(true); refreshStatus();
+}
 
 /** Resolves when no conversation is running, so that Android may put the app back to sleep. */
 export async function untilQuiet(): Promise<void> {
@@ -205,6 +215,10 @@ export async function untilQuiet(): Promise<void> {
 export async function talk(): Promise<void> { conversation = null; await (await startVoice()).begin('touch'); }
 /** A request that is words already, from Siri or a shortcut. It goes the same way, with the same questions, as a spoken one. */
 export async function request(text: string): Promise<void> { await talk(); tellVoice(text); }
+/** "That was all": does not wait for silence, which may not come where a television runs. */
+export const enough = (): void => native.earEnough();
+/** Cuts the answer short and listens again. */
+export const interrupt = (): void => void session?.begin('touch');
 export const stopTalking = (): void => void session?.stop();
 export const tellVoice = (text: string): void => void session?.tell(text);
 export const clearReply = (): void => set({ view: { ...live.view, reply: null, heard: '' } });

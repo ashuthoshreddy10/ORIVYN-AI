@@ -41,11 +41,19 @@ const PATTERNS: [RegExp, (m: RegExpExecArray) => [number, number, string | undef
   [new RegExp(`\\b(?:at |by |for |to |around )?(half past|quarter past|quarter to) ${HOUR}\\b(?: o'?clock)?(?: ?${AMPM})?(?: ${PART})?`, 'i'), (m) => { const h = spokenNumber(m[2]!); return m[1]!.toLowerCase() === 'quarter to' ? [h === 1 ? 12 : h - 1, 45, m[3] ?? m[4]] : [h, /half/i.test(m[1]!) ? 30 : 15, m[3] ?? m[4]]; }],
   [new RegExp(`\\b(?:at |by |for |to |around )?${HOUR}(?:[:. ]([0-5]\\d|(?:oh )?(?:five)|ten|fifteen|twenty|thirty|forty|fifty))? ?${AMPM}`, 'i'), (m) => [spokenNumber(m[1]!), minutes(m[2]), m[3]]],
   [/\b(?:at |by |for |to |around )?([01]?\d|2[0-3]):([0-5]\d)\b(?: (?:in the |at |this )?(morning|afternoon|evening|night))?/i, (m) => [Number(m[1]), Number(m[2]), m[3]]],
+  // "at 830", as recognisers write "eight thirty"
+  [/\b(?:(?:at|by|around) ([1-9]|1[0-2])([0-5]\d)(?! ?(?:%|percent|euros?|dollars?|rupees?|people|minutes?|days?))(?: (?:in the |at |this )?(morning|afternoon|evening|night))?|([1-9]|1[0-2])([0-5]\d) (?:in the |at |this )(morning|afternoon|evening|night))\b/i, (m) => [Number(m[1] ?? m[4]), Number(m[2] ?? m[5]), m[3] ?? m[6]]],
+  // "the back door 10 tonight": the "at" was not heard
+  [/\b(\d{1,2}) tonight\b/i, (m) => [Number(m[1]), 0, 'night']],
   [new RegExp(`\\b(?:at |by |for |to |around )?${HOUR} o'?clock\\b(?: ${PART})?`, 'i'), (m) => [spokenNumber(m[1]!), 0, m[2]]],
   [new RegExp(`\\b(?:at|by|around) ${HOUR}(?:[:. ]([0-5]\\d|fifteen|thirty|forty[- ]five))?\\b(?! ?(?:%|percent|euros?|dollars?|rupees?|people|days?|weeks?|months?|minutes?|hours?|years?|st\\b|nd\\b|rd\\b|th\\b|(?:of )?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)))(?: ${PART})?`, 'i'), (m) => [spokenNumber(m[1]!), minutes(m[2]), m[3]]],
 ];
 const minutes = (s: string | undefined): number => (s ? spokenNumber(s.replace(/^oh /i, '')) : 0);
 const PARTS: [RegExp, string][] = [[/\b(?:(?:in|this|the|early in) )*(?:the )?(?:tomorrow )?morning\b/i, '09:00'], [/\b(?:in the |at )?(?:noon|midday)\b/i, '12:00'], [/\b(?:in the |this )?afternoon\b/i, '15:00'], [/\b(?:in the |this )?evening\b/i, '18:00'], [/\b(?:tonight|at night)\b/i, '20:00'], [/\bat midnight\b/i, '00:00']];
+
+/** "20 मिनट बाद", "आधे घंटे में", "20 నిమిషాల తర్వాత", "గంటలో". Number words are digits by then (numbers.ts). */
+const INDIC_SOON = /(?<![\p{L}\p{M}])(?:(\d{1,3}(?:\.\d)?) ?|(आधे ?|आधा ?|అర ?)|एक |ఒక )?(?:(?:मिनटों|मिनट|मिनिट|घंटों|घंटे|घंटा|घण्टे)(?: के)? (?:बाद|में)|(?:నిమిషాల|నిముషాల|గంటల|గంట|నిమిషం|నిమిషాలు|గంటలు) ?(?:తర్వాత|తరువాత|లో|ల్లో)|(?:నిమిషాల్లో|నిముషాల్లో|గంటల్లో|గంటలో))(?![\p{L}\p{M}])/u;
+const INDIC_PART = /सुबह|सवेरे|दोपहर|शाम|रात|ఉదయం|పొద్దున|మధ్యాహ్నం|సాయంత్రం|రాత్రి/u;
 
 /** `now` anchors relative words. With `next`, an hour without am or pm is the next one that comes; otherwise the likelier one of a day. */
 export function findWhen(text: string, now: Date): When {
@@ -56,8 +64,18 @@ export function findWhen(text: string, now: Date): When {
     return { date: isoDate(at), time: `${two(at.getHours())}:${two(at.getMinutes())}`, at: at.getTime(), rest: tidy(text.replace(soon[0], ' ')), guessed: false };
   }
   if (isIndic(text)) {
-    const d = findDates(text, today)[0], time = d?.time ?? indicTime(text), date = d?.date ?? (time ? (fromIso(today, time) > now ? today : addDays(today, 1)) : null);
-    return { date, time, at: null, rest: tidy(text.replace(CLOCK_PHRASE, ' ')), guessed: false };
+    const m = INDIC_SOON.exec(text), n = m ? (m[1] ? Number(m[1]) : m[2] ? 0.5 : 1) : 0;
+    if (m && n > 0) {
+      const at = new Date(Math.round((now.getTime() + n * (/मिन|నిమి|నిము/u.test(m[0]) ? 60_000 : 3_600_000)) / 60_000) * 60_000);
+      return { date: isoDate(at), time: `${two(at.getHours())}:${two(at.getMinutes())}`, at: at.getTime(), rest: tidy(text.replace(m[0], ' ')), guessed: false };
+    }
+    const d = findDates(text, today)[0];
+    let time = d?.time ?? indicTime(text), date = d?.date ?? null;
+    // Without a word for the part of the day: the same guess as in English, "five" is in the afternoon and nine this morning has passed.
+    const h = Number(time?.slice(0, 2)), bare = !!time && h > 0 && h < 12 && !INDIC_PART.test(text), later = `${two(h + 12)}${time?.slice(2)}`;
+    if (bare && h < 7) time = later;
+    if (time && !date) { if (bare && h >= 7 && fromIso(today, time) <= now && fromIso(today, later) > now) time = later; date = fromIso(today, time) > now ? today : addDays(today, 1); }
+    return { date, time, at: null, rest: tidy(text.replace(CLOCK_PHRASE, ' ')), guessed: bare };
   }
   let time: string | null = null, rest = text, guessed = false, bare = false;
   for (const [re, read] of PATTERNS) {

@@ -1,0 +1,47 @@
+{
+ "about": "A third set of wordings, written after the corrections that sentences.json and fresh.json led to. Used once, for the number that is reported.",
+ "tasks": ["Passport photos", "Gas booking", "House rent", "Eye doctor", "Repair the fan"],
+ "en": [
+  ["Remind me to charge the scooter at eight in the evening.", {"a": "create_reminder", "title": "charge the scooter", "date": "2026-12-28", "time": "20:00"}],
+  ["Set a reminder for Friday at eleven to meet the manager.", {"a": "create_reminder", "title": "meet the manager", "date": "2027-01-01", "time": "11:00"}],
+  ["Remind me in forty five minutes to take the medicine.", {"a": "create_reminder", "title": "take the medicine", "date": "2026-12-28", "time": "10:45"}],
+  ["Create a task to renew the driving licence.", {"a": "create_task", "title": "renew the driving licence"}],
+  ["I spent six hundred rupees on vegetables.", {"a": "record_expense", "minor": 60000, "title": "vegetables"}],
+  ["I paid one hundred and twenty rupees for parking.", {"a": "record_expense", "minor": 12000, "title": "parking"}],
+  ["Take a note. The gate code is on the blue card.", {"a": "save_note", "title": "The gate code is on the blue card"}],
+  ["Delete the passport photos task.", {"a": "delete_task", "title": "Passport photos"}],
+  ["Mark the house rent as done.", {"a": "complete_task", "title": "House rent"}],
+  ["Move the eye doctor to Thursday.", {"a": "reschedule_task", "title": "Eye doctor", "date": "2026-12-31"}],
+  ["Cancel the gas booking reminder.", {"a": "cancel_reminder", "title": "Gas booking"}],
+  ["Start a timer for twenty five minutes.", {"a": "set_timer", "minutes": 25}],
+  ["Open my calendar.", {"a": "open_screen", "title": "calendar"}],
+  ["Don't remove the house rent task.", {"a": "none"}]
+ ],
+ "hi": [
+  ["रात नौ बजे स्कूटर चार्ज करना याद दिलाना।", {"a": "create_reminder", "title": "स्कूटर चार्ज करना", "date": "2026-12-28", "time": "21:00"}],
+  ["शुक्रवार को सुबह ग्यारह बजे मैनेजर से मिलना याद दिलाना।", {"a": "create_reminder", "title": "मैनेजर से मिलना", "date": "2027-01-01", "time": "11:00"}],
+  ["सब्ज़ी पर छह सौ रुपये खर्च किए।", {"a": "record_expense", "minor": 60000, "title": "सब्ज़ी"}],
+  ["पार्किंग पर एक सौ बीस रुपये खर्च किए।", {"a": "record_expense", "minor": 12000, "title": "पार्किंग"}],
+  ["पासपोर्ट फोटो वाला टास्क हटा दो।", {"a": "delete_task", "title": "Passport photos"}],
+  ["गैस बुकिंग का रिमाइंडर रद्द करो।", {"a": "cancel_reminder", "title": "Gas booking"}],
+  ["पच्चीस मिनट का टाइमर लगाओ।", {"a": "set_timer", "minutes": 25}],
+  ["कैलेंडर खोलो।", {"a": "open_screen", "title": "calendar"}],
+  ["पासपोर्ट फोटो वाला टास्क मत हटाना।", {"a": "none"}]
+ ],
+ "te": [
+  ["రాత్రి తొమ్మిది గంటలకు స్కూటర్ ఛార్జ్ చేయాలని గుర్తు చేయి.", {"a": "create_reminder", "title": "స్కూటర్ ఛార్జ్ చేయాలి", "date": "2026-12-28", "time": "21:00"}],
+  ["శుక్రవారం ఉదయం పదకొండు గంటలకు మేనేజర్‌ని కలవాలని గుర్తు చేయి.", {"a": "create_reminder", "title": "మేనేజర్‌ని కలవాలి", "date": "2027-01-01", "time": "11:00"}],
+  ["కూరగాయల కోసం ఆరు వందల రూపాయలు ఖర్చు చేశాను.", {"a": "record_expense", "minor": 60000, "title": "కూరగాయలు"}],
+  ["పార్కింగ్ కోసం నూట ఇరవై రూపాయలు ఖర్చు చేశాను.", {"a": "record_expense", "minor": 12000, "title": "పార్కింగ్"}],
+  ["పాస్‌పోర్ట్ ఫోటోల టాస్క్ తొలగించు.", {"a": "delete_task", "title": "Passport photos"}],
+  ["గ్యాస్ బుకింగ్ రిమైండర్ రద్దు చేయి.", {"a": "cancel_reminder", "title": "Gas booking"}],
+  ["ఇరవై ఐదు నిమిషాల టైమర్ పెట్టు.", {"a": "set_timer", "minutes": 25}],
+  ["క్యాలెండర్ తెరువు.", {"a": "open_screen", "title": "calendar"}],
+  ["పాస్‌పోర్ట్ ఫోటోల టాస్క్ తొలగించకు.", {"a": "none"}]
+ ],
+ "answers": {
+  "en": [["Yes, do it.", "yes"], ["Go ahead.", "yes"], ["No, stop.", "no"], ["Don't do it.", "no"], ["Never mind.", "no"], ["Cancel that.", "no"]],
+  "hi": [["हाँ, कर दो।", "yes"], ["ठीक है।", "yes"], ["नहीं, रुको।", "no"], ["मत करो।", "no"], ["रहने दो।", "no"], ["रद्द करो।", "no"]],
+  "te": [["అవును, చెయ్యి.", "yes"], ["సరే.", "yes"], ["వద్దు, ఆపు.", "no"], ["చెయ్యొద్దు.", "no"], ["వద్దు.", "no"], ["రద్దు చెయ్యి.", "no"]]
+ }
+}

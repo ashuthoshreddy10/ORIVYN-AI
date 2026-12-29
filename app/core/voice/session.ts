@@ -11,7 +11,7 @@ import { languageOf, type Language } from '../language';
 export type EarEvent =
   | { type: 'wake'; score: number } | { type: 'activate' } | { type: 'speechStart' } | { type: 'speechEnd' } | { type: 'silence' } | { type: 'partial'; text: string }
   | { type: 'interrupted'; why: Interruption } | { type: 'resumed' } | { type: 'failed'; why: string } | { type: 'closed' };
-export type Interruption = 'call' | 'microphone taken' | 'permission' | 'recording';
+export type Interruption = 'call' | 'microphone taken' | 'restarted' | 'permission' | 'recording';
 export interface Ears {
   /** Looks for the wake phrase, on the phone. Resolves false when the phone does not allow it now. */ arm(): Promise<boolean>;
   disarm(): Promise<void>;
@@ -21,7 +21,7 @@ export interface Ears {
   /** The short sound that says it is listening, or has finished. */ chime(kind: 'start' | 'end'): Promise<void>;
 }
 export interface Mouth { /** Resolves true when it was said to the end. */ say(text: string, lang: Language): Promise<boolean>; hush(): void }
-export interface View { state: VoiceState; heard: string; reply: Reply | null; question: string; why: string; armed: boolean }
+export interface View { state: VoiceState; heard: string; reply: Reply | null; question: string; why: string; armed: boolean; /** Somebody is heard speaking at this moment. */ hears: boolean }
 export interface Options { wake: boolean; speak: boolean; followUpMs: number }
 
 /** No way is set up yet to turn speech into words. */
@@ -30,7 +30,7 @@ const FAULT: Record<string, Phrase> = { microphone: 'noMic', transcription: 'noW
 const WAIT_FIRST = 8000, WAIT_ANSWER = 9000, SLOW = 90_000;
 
 export class VoiceSession {
-  view: View = { state: 'DISABLED', heard: '', reply: null, question: '', why: '', armed: false };
+  view: View = { state: 'DISABLED', heard: '', reply: null, question: '', why: '', armed: false, hears: false };
   private turn = 0;
   private stop$ = new AbortController();
   private deaf = 0;
@@ -42,7 +42,7 @@ export class VoiceSession {
   private go(e: VoiceEvent, patch: Partial<View> = {}): boolean {
     const to = next(this.view.state, e);
     if (!to) return false;
-    this.view = { ...this.view, ...patch, state: to, armed: to === 'ARMED' || (this.view.armed && isActive(to)) };
+    this.view = { ...this.view, hears: false, ...patch, state: to, armed: to === 'ARMED' || (this.view.armed && isActive(to)) };
     this.changed(this.view);
     return true;
   }
@@ -99,7 +99,7 @@ export class VoiceSession {
     if (e.type === 'wake') return this.begin('wake');
     if (e.type === 'activate') return this.begin('touch');
     if (e.type === 'partial') { if (this.state === 'LISTENING' || this.state === 'AWAITING_CONFIRMATION') this.set({ heard: e.text }); return; }
-    if (e.type === 'speechStart') { if (this.state === 'FOLLOW_UP') this.go('SPEECH_START', { heard: '' }); return; }
+    if (e.type === 'speechStart') { if (this.state === 'FOLLOW_UP') this.go('SPEECH_START', { heard: '', hears: true }); else if (this.state === 'LISTENING' || this.state === 'AWAITING_CONFIRMATION') this.set({ hears: true }); return; }
     if (e.type === 'speechEnd') { if (this.state === 'ACTIVATION_FEEDBACK' || this.state === 'WAKE_WORD_DETECTED') { this.early = true; return; } if (this.state === 'LISTENING' || this.state === 'AWAITING_CONFIRMATION') await this.heard(); return; }
     if (e.type === 'silence') { if (next(this.state, 'SILENCE')) { this.leave(); this.go('SILENCE', { question: '' }); await this.ears.drop(); void this.ears.chime('end').catch(() => undefined); await this.rest(); } return; }
     if (e.type === 'interrupted') { this.leave(); this.go('INTERRUPT', { why: e.why, armed: false, question: '' }); await this.ears.drop().catch(() => undefined); return; }

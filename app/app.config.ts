@@ -17,7 +17,7 @@ const config: ExpoConfig = {
   backgroundColor: '#F6F7F5',
   android: {
     package: 'app.orivyn',
-    versionCode: 4,
+    versionCode: 5,
     adaptiveIcon: { foregroundImage: './assets/icon-fg.png', monochromeImage: './assets/icon-mono.png', backgroundColor: '#0F3D36' },
     allowBackup: false, // private data must not end up in a cloud backup the user did not ask for
     softwareKeyboardLayoutMode: 'resize',

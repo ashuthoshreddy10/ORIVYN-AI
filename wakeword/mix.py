@@ -1,4 +1,4 @@
-"""Training examples: phrases and look-alikes in rooms, noise, music and other people's talk. mix.py <part> <count>"""
+"""Training examples: phrases and look-alikes in rooms, noise, music and other people's talk. mix.py <part> <count> [voice] [share of the phrase] [share over a television] [share through a cheap microphone]"""
 import sys,glob,random,numpy as np,soundfile as sf
 from scipy.signal import fftconvolve,resample_poly
 from feat import *
@@ -8,6 +8,13 @@ def load(f,lim=None):
     if x.ndim>1:x=x[:,0]
     if sr!=SR: g=np.gcd(sr,SR);x=resample_poly(x,SR//g,sr//g).astype(np.float32)
     return x
+def spare(l,k=11,at=(0,5)): return [x for i,x in enumerate(l) if i%k not in at]   # bench.py tests with the others
+def tv(R,n,sp,mu,rr):
+    """A television: compressed speech without a pause, music under it, a small loudspeaker, the room."""
+    x=cut(R,sp,n); e=np.sqrt(np.convolve(x*x,np.ones(3200)/3200,'same'))+.01; x=x/e**.6; x=x/rms(x)
+    if R.random()<.6: m=cut(R,mu,n); x=x+m/rms(m)*10**(-R.uniform(8,20)/20)
+    from scipy.signal import butter,lfilter
+    b,a=butter(2,[R.uniform(120,250)/8000,R.uniform(5000,7500)/8000],'band'); return room(R,lfilter(b,a,x).astype(np.float32),rr)
 TEST_AMI=('EN2002b','IS1008b','TS3007b','ES2011a')
 def pools(seed):
     R=random.Random(seed); talk=[]
@@ -15,13 +22,14 @@ def pools(seed):
     talk+=[load(f) for f in fl[:260]]
     for l in ('hi_in','te_in'):
         f=sorted(glob.glob(f'fl_{l}_dev/**/*.wav',recursive=True)); R.shuffle(f); talk+=[load(x) for x in f[:110]]
+    more=sorted(glob.glob('more/**/*.flac',recursive=True)); talk+=[load(f) for f in R.sample(more,min(400,len(more)))]
     ami=[f for f in sorted(glob.glob('ami/*.wav')) if not any(t in f for t in TEST_AMI)]
     meet=[]
     for f in ami:
         n=sf.info(f).frames; s=R.randrange(0,max(1,n-SR*180)); x,_=sf.read(f,start=s,frames=SR*180,dtype='float32'); meet.append(x/max(.02,np.abs(x).max())*.5)
-    nz=sorted(glob.glob('RIRS_NOISES/pointsource_noises/*.wav')); R.shuffle(nz); noise=[load(f) for f in nz[:250]]
+    nz=spare(sorted(glob.glob('RIRS_NOISES/pointsource_noises/*.wav'))); R.shuffle(nz); noise=[load(f) for f in nz[:250]]
     mu=[f for i,f in enumerate(sorted(glob.glob('musan/music/**/*.wav',recursive=True))) if i%4]; R.shuffle(mu); music=[load(f,SR*60) for f in mu[:45]]
-    rr=sorted(glob.glob('RIRS_NOISES/simulated_rirs/**/*.wav',recursive=True))+sorted(glob.glob('RIRS_NOISES/real_rirs_isotropic_noises/*rir*.wav')); R.shuffle(rr); rir=[load(f) for f in rr[:250]]
+    rr=sorted(glob.glob('RIRS_NOISES/simulated_rirs/**/*.wav',recursive=True))+sorted(glob.glob('RIRS_NOISES/real_rirs_isotropic_noises/*rir*.wav'))[120:]; R.shuffle(rr); rir=[load(f) for f in rr[:250]]
     return talk,meet,noise,music,rir
 def cut(R,p,n):
     x=R.choice(p)
@@ -31,9 +39,14 @@ rms=lambda x:float(np.sqrt(np.mean(x*x))+1e-6)
 def colour(R,x):
     """Phones and rooms change the tone: a random gentle tilt."""
     a=R.uniform(-.35,.35); return np.concatenate([x[:1],x[1:]+a*x[:-1]]).astype(np.float32)
+def cheap(R,x,seed):
+    """A cheap microphone or a headset: few lows, a dull top, its own hiss."""
+    from scipy.signal import butter,lfilter
+    b,a=butter(R.choice([1,2]),[R.uniform(120,450)/8000,R.uniform(2600,6000)/8000],'band'); x=lfilter(b,a,x).astype(np.float32); return x+np.random.default_rng(seed).normal(0,rms(x)*10**(-R.uniform(8,26)/20),len(x)).astype(np.float32)
 def room(R,x,rir):
     h=R.choice(rir); k=int(np.argmax(abs(h))); h=h[k:k+SR//2]/max(1e-4,abs(h).max()); return fftconvolve(x,h)[:len(x)].astype(np.float32)
-PS=float(sys.argv[4]) if len(sys.argv)>4 else .42
+PS,HARD,MIC=.42,0.,0.
+# PS: how many of the clips are the phrase. HARD: how many of them are said over a television or other people
 def main(part,n):
     R=random.Random(1000+part); talk,meet,noise,music,rir=pools(part)
     clips=[]
@@ -60,11 +73,15 @@ def main(part,n):
         if known and k<.86:
             e=np.abs(x);w=np.convolve(e,np.ones(480)/480,'same'); vad=(w>.06*np.percentile(w,97)).astype(np.int8)
         if R.random()<.55: x=room(R,x,rir)*R.uniform(.5,1)+x*R.choice([0,.5,1])
-        ref=rms(x)
-        if R.random()<.8:
+        ref=rms(x); hard=k<.62 and R.random()<HARD
+        if hard:
+            c0=c.astype(np.float32); ref=rms(x[at:at+len(c0)]); b=tv(R,L,talk,music,rir) if R.random()<.7 else cut(R,meet if R.random()<.6 else talk,L)
+            x=x+b*(ref/rms(b))*10**(-R.uniform(-1,15)/20); known=False
+        elif R.random()<.8:
             r=R.random(); b=cut(R,noise if r<.45 else music if r<.7 else talk if r<.85 else meet,L)
             snr=R.uniform(-2,25) if k<.62 else R.uniform(0,30)
             x=x+b*(ref/rms(b))*10**(-snr/20); known=known and (r<.7 or snr>12)
+        if R.random()<MIC: x=cheap(R,x,i)
         x=colour(R,x); x=x/max(1e-4,np.abs(x).max())*10**(R.uniform(-38,0)/20)
         x=x+np.random.default_rng(i).normal(0,10**(R.uniform(-90,-62)/20),L).astype(np.float32)
         if R.random()<.08: x=np.clip(x*R.uniform(1,4),-1,1)
@@ -73,4 +90,7 @@ def main(part,n):
         if known: V[i]=vad[WIN//2::HOP][:T]
     np.save(f'mix/F{part}.npy',F);np.save(f'mix/Y{part}.npy',Y);np.save(f'mix/V{part}.npy',V);print(part,n,'positives',(Y[:,1]>=0).sum())
 if __name__=='__main__':
+    if len(sys.argv)>4: PS=float(sys.argv[4])
+    if len(sys.argv)>5: HARD=float(sys.argv[5])
+    if len(sys.argv)>6: MIC=float(sys.argv[6])
     import os;os.makedirs('mix',exist_ok=True);main(int(sys.argv[1]),int(sys.argv[2]))

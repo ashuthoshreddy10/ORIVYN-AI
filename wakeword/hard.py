@@ -4,9 +4,10 @@ import sys,glob,time,numpy as np,torch,torch.nn.functional as F
 src,out,steps=sys.argv[1],sys.argv[2],int(sys.argv[3]); torch.set_num_threads(int(sys.argv[4]) if len(sys.argv)>4 else 9); WN=float(sys.argv[5]) if len(sys.argv)>5 else 2.
 from net import Net
 torch.manual_seed(2); rng=np.random.default_rng(2); T=300
-sh=sorted(glob.glob('mix/F[0-9].npy')); X=[np.load(f,mmap_mode='r') for f in sh];Y=[np.load(f.replace('F','Y')) for f in sh];V=[np.load(f.replace('F','V')) for f in sh]
+sh=sorted(glob.glob('mix/F*.npy')); X=[np.load(f,mmap_mode='r') for f in sh];Y=[np.load(f.replace('F','Y')) for f in sh];V=[np.load(f.replace('F','V')) for f in sh]
 T=X[0].shape[1]; hold=600; idx=np.array([(a,i) for a,x in enumerate(X) for i in range(len(x)-(hold if a==0 else 0))]); held=np.array([(0,i) for i in range(len(X[0])-hold,len(X[0]))])
-B=[np.load(f,mmap_mode='r') for f in sorted(glob.glob('bulk/B*.npy'))]; size=np.array([len(b) for b in B]); chance=size/size.sum(); print('bulk',round(size.sum()/360000,1),'h',flush=True)
+B=[np.load(f,mmap_mode='r') for f in sorted(glob.glob('bulk/B*.npy'))]; size=np.array([len(b) for b in B]); often=size*np.where(size<np.median(size)/2,3,1); chance=often/often.sum() # the short parts are television, and count three times
+print('bulk',round(size.sum()/360000,1),'h',flush=True)
 def mixed(ix): return np.stack([X[a][i] for a,i in ix]).astype(np.float32),np.stack([Y[a][i] for a,i in ix]).astype(np.int64),np.stack([V[a][i] for a,i in ix])[:,::2].astype(np.float32)
 def window(b,s): return np.asarray(B[b][s:s+T],dtype=np.float32)
 def loss_of(o,y,v):

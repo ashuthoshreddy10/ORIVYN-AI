@@ -1,6 +1,6 @@
 # Project status
 
-Version 0.1.0, 27 December 2026. **Tested on Android emulators. In first use on one real phone, a Galaxy A13 5G, together with a hub.**
+Version 0.1.0, 29 December 2026. **Tested on Android emulators. In first use on one real phone, a Galaxy A13 5G, together with a hub.**
 
 ## In short
 
@@ -37,7 +37,7 @@ The runs need a quiet computer, because the emulator's microphone drops sound un
 
 | Area | How it was tested |
 |---|---|
-| Records, sync, search, dates, money, task and reminder rules, the features added on 24 December, and voice | 479 unit tests. One needs a running hub and is skipped without it |
+| Records, sync, search, dates, money, task and reminder rules, the features added on 24 December, and voice | 674 unit tests. One needs a running hub and is skipped without it |
 | Hub: accounts, separation of users, sync, files, limits, deletion | 52 tests against a real PostgreSQL |
 | App core and hub together, with real models | 6 live tests, against the hub from source and in Docker |
 | The six journeys above | Emulator, release build |
@@ -89,24 +89,26 @@ The runs need a quiet computer, because the emulator's microphone drops sound un
 
 On iPhone, reading aloud and the calendar are part of the build but have not been tried. The widget and the Record button exist only on Android.
 
-## Orivy Voice, added on 27 December
+## Orivy Voice, added on 27 December, made more dependable on 28 and 29 December
 
 Say "Hey Orivy" and then what you want. Off until you turn it on in *Settings, Orivy Voice*. **First use on a real phone, the Galaxy A13 5G, on 28 December: the owner reports that it heard them at once and wrote the request down.** Distance, noise, hours with the screen off and battery use are open. Every number is in the [results](docs/ORIVY_VOICE_TEST_RESULTS.md).
 
 | Part | State |
 |---|---|
-| The phrase, heard on the phone by two small networks of our own | Measured on voices and recordings that were not in the training: 96 % of English and 91 % of Indian synthetic voices found in a quiet room, about half with a television on. 1.2 false wakes per hour of talk without a pause |
-| Listening while ORIVYN is open, in the background and with the screen off | Android 16 emulator |
+| The phrase, heard on the phone by two small networks of our own | Measured on computer voices that were neither in the training nor used for any decision: **86 % found in a quiet room, 68 % with a quiet television, 52 % with a louder one**. 0.9 false wakes per hour of talk without a pause. A retrained version found more beside a television but woke more often by mistake, and was not taken. The 96 % given here before came from a kinder measurement of the same networks |
+| Listening while ORIVYN is open, in the background, with the screen off and in deep sleep; pauses for the battery saver | Android 16 emulator, up to ten minutes. Hours on a real phone are open ([plan](docs/ORIVY_VOICE_RELIABILITY.md)) |
 | Stops, and says so, for a call, a withdrawn permission, a switched-off microphone and after a restart | Emulator |
 | ORIVYN as the phone's assistant | Emulator: Android accepts it, and the panel opens over other apps |
-| Tasks, reminders, notes, expenses, finding, opening and answers by voice; follow-ups, undo, "cancel", questions before anything is deleted; never a payment | 236 unit tests; the main ones by voice on the emulator |
-| The same in Hindi and Telugu: adding, moving, finishing and deleting tasks, taking off reminders, expenses, notes, timers, opening, switching the listening off | Unit tests with written sentences. Not yet spoken through the whole app |
+| Tasks, reminders, notes, expenses, finding, opening and answers by voice; follow-ups, undo, "cancel", questions before anything is deleted; never a payment | 430 unit tests, 137 of them for safety; the main ones by voice on the emulator |
+| The same in Hindi and Telugu: adding, moving, finishing and deleting tasks, taking off reminders, expenses, notes, timers, opening, switching the listening off | Spoken by computer voices to the hub's recogniser: of requests nobody had tuned the rules for, 70 % in Hindi, 78 % in Telugu and 54 % in English were done entirely right. 340 refusals, none taken for a yes. **Not finished: no speaker of Hindi or Telugu has checked it** ([evaluation](docs/ORIVY_VOICE_LANGUAGE_EVALUATION.md)). It needs Android's recogniser or a hub; the small models on the phone are not enough |
 | Words: the phone's own recogniser, else Whisper, else the hub if you allow it | Emulator for the first two, hub tests for the third |
 | iPhone: "Hey Orivy" while ORIVYN is open, Siri, Action button | **Builds. The phrase engine gives the numbers of the training on a Mac. It needs 51 ms for 2.5 s of sound there. Never tried on a real iPhone** |
 
 A hub from before 27 December cannot write down spoken requests. The app then does it itself. Update the hub as in [Deployment](docs/DEPLOYMENT.md).
 
 **Corrected on 28 December, after an audit:** in Hindi and Telugu, everyday words for "cancel it" ("रद्द कर दो", "రద్దు చేయండి") counted as a yes, so a task was deleted that should have been kept. A moved task kept no exact reminder and could ring half an hour early. "Remind me before Netflix renews" made a task that never reminded; it now sets the reminder of the subscription, or asks when. "Cancel the bank reminder" is understood. Errors stay on the screen until they are closed.
+
+**Corrected on 29 December:** as the phone's assistant, with listening in the background turned off, ORIVYN kept the microphone open after it was left. A notification could show an old state after a restart. A refusal that the recogniser cut short ("रद्द करो" to "करो") counted as a yes; now such a short answer is asked about again. How long it listens and what interrupts it is recorded on the phone, without words.
 
 **Found on the way:** on phones, amounts with the currency as a word ("250 rupees") kept that word as the currency, so an expense from typed text could be refused by the hub. Corrected, also in what was saved before.
 

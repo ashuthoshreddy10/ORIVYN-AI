@@ -14,8 +14,8 @@ final class Ear {
   private var converter: AVAudioConverter?
   private let wake: WakeWordEngine?
   private var armed = false, held: String?, running = false, capturing = false
-  private var sound = [Int16](), started = false, ended = false, early = false
-  private var talk: Float = 0, voiced = 0, quiet = 0, waited = 0, limit = 0, skip = 0, high = 0, pause = 0, since = 0
+  private var sound = [Int16](), ends = Endpointer(), early = false, db = -99.0, retry = Retry(), trying = 0
+  private var waited = 0, limit = 0, skip = 0, high = 0, pause = 0, since = 0
   private var request: SFSpeechAudioBufferRecognitionRequest?, task: SFSpeechRecognitionTask?, words: String?, finished = false, failed = false, asked: ((String?) -> Void)?
   private var watching = [NSObjectProtocol]()
   private static let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true)!
@@ -27,6 +27,8 @@ final class Ear {
       let began = (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init) == .began
       self?.queue.async { self?.interrupted(began) }
     })
+    // The part of iOS that does sound was restarted: everything has to be built anew.
+    watching.append(c.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: nil) { [weak self] _ in self?.queue.async { self?.restart() } })
     // Headphones came or went: the microphone is another one now, with another format.
     watching.append(c.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in self?.queue.async { self?.restart() } })
   }
@@ -37,8 +39,8 @@ final class Ear {
   var waiting: Bool { queue.sync { running && armed && held == nil } }
   var holding: String? { queue.sync { held } }
 
-  func arm() -> Bool { queue.sync { armed = wake != nil; return armed && held == nil && ensure() } }
-  func disarm() { queue.sync { armed = false; if !capturing { close() } } }
+  func arm() -> Bool { queue.sync { armed = wake != nil; guard armed, held == nil else { return false }; if ensure() { return true }; later(); return false } }
+  func disarm() { queue.sync { armed = false; trying += 1; retry.reset(); if !capturing { close() } } }
   func hold(_ why: String) { queue.sync { held = why; forget(); close() } }
   func release(_ why: String) { queue.sync { if held == why { held = nil; if armed { _ = ensure() } } } }
 
@@ -46,17 +48,29 @@ final class Ear {
     queue.sync {
       guard held == nil, ensure() else { return false }
       cancelWords()
-      if !early { sound.removeAll(keepingCapacity: true); started = false; ended = false; voiced = 0; quiet = 0; talk = 0; skip = 0 }
+      if !early { sound.removeAll(keepingCapacity: true); ends = Endpointer(); skip = 0 }
       waited = 0; limit = waitMs / 20; capturing = true
       if let language { follow(language) }
-      if early { early = false; if started { tell(["type": "speechStart"]) }; if ended { tell(["type": "speechEnd"]) } }
+      if early { early = false; if ends.started { tell(["type": "speechStart"]) }; if ends.ended { tell(["type": "speechEnd"]) } }
       return true
     }
   }
+  /// The person says that this was all.
+  func enough() { queue.async { guard self.capturing, self.ends.started, !self.ends.ended else { return }; self.ends.finish(); self.tell(["type": "speechEnd"]) } }
   func take() -> Data { queue.sync { sound.withUnsafeBufferPointer { Data(buffer: $0) } } }
   func drop() { queue.sync { cancelWords(); forget(); if !armed { close() } } }
 
-  private func forget() { for i in sound.indices { sound[i] = 0 }; sound.removeAll(); capturing = false; early = false; started = false; ended = false }
+  private func forget() { for i in sound.indices { sound[i] = 0 }; sound.removeAll(); capturing = false; early = false; ends = Endpointer() }
+
+  /// Tries again after a failure, in ever longer steps, for as long as listening is wanted.
+  private func later() {
+    trying += 1; let mine = trying
+    queue.asyncAfter(deadline: .now() + retry.next()) { [weak self] in
+      guard let self, self.trying == mine, self.armed, self.held == nil else { return }
+      if self.ensure() { self.tell(["type": "resumed"]) } else { self.later() }
+    }
+  }
+  private func broken(_ why: String) { tell(["type": "failed", "why": why]); if armed && held == nil { later() } }
 
   private func ensure() -> Bool {
     if running && engine.isRunning { return true }
@@ -85,7 +99,7 @@ final class Ear {
     queue.async { [weak self] in self?.wake?.reset() } // it remembers the last second and a half
     try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
   }
-  private func restart() { guard running else { return }; running = false; engine.inputNode.removeTap(onBus: 0); engine.stop(); if !ensure() { tell(["type": "failed", "why": "The microphone changed and did not answer."]) } }
+  private func restart() { guard running else { return }; running = false; engine.inputNode.removeTap(onBus: 0); engine.stop(); if !ensure() { broken("The microphone changed and did not answer.") } }
   private func interrupted(_ began: Bool) {
     if began { guard running || armed else { return }; cancelWords(); forget(); close(); held = "call"; tell(["type": "interrupted", "why": "call"]) } else if held == "call" { held = nil; tell(["type": "resumed"]) }
   }
@@ -104,13 +118,15 @@ final class Ear {
 
   private func hear(_ part: [Int16]) {
     guard running else { return }
+    let e = part.reduce(0.0) { $0 + Double($1) * Double($1) } / Double(max(1, part.count))
+    db = 20 * log10(e.squareRoot() / 32768 + 1e-5)
     part.withUnsafeBufferPointer { p in wake?.feed(p) { self.judge($0) } }
-    if (capturing || early) && !ended && sound.count < 16000 * 40 { sound += part; if !started && !early && sound.count > 8000 { sound.removeFirst(sound.count - 4000) } }
+    if (capturing || early) && !ends.ended && sound.count < 16000 * 40 { sound += part; if !ends.started && !early && sound.count > 8000 { sound.removeFirst(sound.count - 4000) } }
     if early && sound.count > 16000 * 12 { forget() }
     if capturing {
       append(part)
       since += part.count
-      if since >= 1600 { since = 0; let e = part.reduce(0.0) { $0 + Double($1) * Double($1) } / Double(max(1, part.count)); tell(["type": "level", "level": min(1, max(0, (20 * log10(e.squareRoot() / 32768 + 1e-5) + 62) / 50))]) }
+      if since >= 1600 { since = 0; tell(["type": "level", "level": min(1, max(0, (db + 62) / 50))]) }
     }
   }
 
@@ -118,22 +134,21 @@ final class Ear {
   private func judge(_ h: Heard) {
     if pause > 0 { pause -= 1 } else if armed || capturing {
       high = h.wake >= threshold ? high + 1 : 0
-      if high >= 2 && !(capturing && started && !ended) {
-        high = 0; pause = 100; forget(); early = true; voiced = 0; quiet = 0; talk = 0; skip = 10
+      if high >= 2 && !(capturing && ends.started && !ends.ended) {
+        high = 0; pause = 100; forget(); early = true; skip = 10
         tell(["type": "wake", "score": h.wake]); return
       }
     }
-    guard capturing || early, !ended else { return }
+    guard capturing || early, !ends.ended else { return }
     if skip > 0 { skip -= 1; return }
-    talk = talk * 0.7 + h.speech * 0.3
     waited += 1
-    if !started {
-      voiced = talk > 0.5 ? voiced + 1 : 0
-      if voiced >= 8 { started = true; quiet = 0; if capturing { tell(["type": "speechStart"]) } } else if capturing && waited > limit { cancelWords(); forget(); tell(["type": "silence"]) }
-      return
+    let before = ends.started
+    if before && sound.count >= 16000 * 40 { ends.finish(); if capturing { tell(["type": "speechEnd"]) }; return }
+    switch ends.hear(speech: h.speech, db: db, endSilence: endSilence) {
+    case .began: if capturing { tell(["type": "speechStart"]) }
+    case .ended: if capturing { tell(["type": "speechEnd"]) }
+    case .nothing: if !before && capturing && waited > limit { cancelWords(); forget(); tell(["type": "silence"]) }
     }
-    quiet = talk < 0.4 ? quiet + 1 : 0
-    if quiet * 20 >= endSilence || sound.count >= 16000 * 40 { ended = true; if capturing { tell(["type": "speechEnd"]) } }
   }
 
   // --- words, by Apple's recogniser on the phone. Never by the one on Apple's servers.

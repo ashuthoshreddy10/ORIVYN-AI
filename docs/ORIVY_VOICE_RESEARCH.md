@@ -41,7 +41,7 @@ It takes 24.8 ms of processor time for each second of sound on this computer. A 
 
 A phrase that never changes needs little. A network of 65,000 numbers listens all the time. Alone it was not good enough: it found the phrase but also reacted to ordinary talk dozens of times an hour. So a second one of 222,000 numbers looks at the last second and a half again, only when the first reacts. Together they are 1.1 MB. That is small enough to run in some 200 lines of plain Kotlin and Swift, so the app gets **no new library, no key, no licence limit**, and it works on the 32-bit Galaxy A13 like anywhere else. The first network also says whether somebody is speaking, which is what ends a request. The price: it is only as good as its training and has to be measured honestly ([results](ORIVY_VOICE_TEST_RESULTS.md)). `WakeWordEngine` is an interface, so another engine can replace it.
 
-Training uses only sources whose licences allow it (`wakeword/README.md`): synthetic voices from LibriTTS-R and VCTK (CC BY 4.0) and Kokoro (Apache-2.0), speech from LibriSpeech, FLEURS and AMI (CC BY 4.0), noise, music and rooms from MUSAN and OpenSLR 28. Two Indian voices whose licence is non-commercial, and one whose licence is unclear, are used **only for testing**. Nobody's recordings from ORIVYN are used.
+Training uses only sources whose licences allow it (`wakeword/README.md`): synthetic voices from LibriTTS-R and VCTK (CC BY 4.0) and Kokoro (Apache-2.0), speech from LibriSpeech, FLEURS and AMI (CC BY 4.0), noise, music and rooms from MUSAN and OpenSLR 28. One Indian voice, the Telugu "venkatesh", has a licence that allows training. The other Indian voices are used **only for testing**. Nobody's recordings from ORIVYN are used.
 
 ## Android
 

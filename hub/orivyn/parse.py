@@ -187,7 +187,15 @@ def pieces(audio, longest=14 * 16000, shortest=6 * 16000):
     return [*out, (start, len(audio))]
 
 
-def transcribe_plain(audio, lang, m):
+# Words often said to the app in Hindi, so that the recogniser knows which of two words that sound alike is more likely. Only words: from whole
+# sentences it made up requests that nobody had said. No word for deleting: with one, "don't delete the gym task" came out as "delete the
+# gym task". English and Telugu gained nothing. The app has the same in core/voice/hint.ts.
+HINT = {
+    "hi": "याद दिलाना, रिमाइंडर, टास्क, नोट, टाइमर, मिनट, सुबह, शाम, रुपये, खर्च।",
+}
+
+
+def transcribe_plain(audio, lang, m, hint=False):
     """For models trained without time marks. Asked for them, they get far more words wrong, so the times come from the pieces instead."""
     import re
 
@@ -199,7 +207,8 @@ def transcribe_plain(audio, lang, m):
             continue
         if len(part) < 1.2 * 16000:
             part = np.pad(part, (0, int(1.2 * 16000) - len(part)))
-        said = m.transcribe(part, language=lang, extract_probability=True, no_context=True, suppress_nst=True, no_timestamps=True, single_segment=True, temperature_inc=0.0)
+        said = m.transcribe(part, language=lang, extract_probability=True, no_context=True, suppress_nst=True, no_timestamps=True, single_segment=True, temperature_inc=0.0,
+                            **({"initial_prompt": HINT[lang]} if hint and lang in HINT else {}))
         t = " ".join(s.text.strip() for s in said).replace("\ufffd", "").strip()
         t = re.sub(r"(.{1,40}?)\1{4,}", r"\1", t)  # a model that got stuck
         if not t or (t[0] in "[(" and t[-1] in "])"):
@@ -240,15 +249,16 @@ def load_whisper(path):
     return Model(str(path), n_threads=max(2, min(8, (os.cpu_count() or 4) - 2)), redirect_whispercpp_logs_to=None)
 
 
-def transcribe(audio, model_path, load=load_whisper, lang=None):
-    """Words of 16 kHz sound with the time marks, and the language. `load` gives the model for a file."""
+def transcribe(audio, model_path, load=load_whisper, lang=None, hint=False):
+    """Words of 16 kHz sound with the time marks, and the language. `load` gives the model for a file. `hint`: a short request to the app is expected."""
     if not lang:
         lang = detect_language(audio, load(model_path))
     own = Path(model_path).with_name(f"whisper-small-{lang}-q8_0.bin")
     if own.is_file():
-        return transcribe_plain(audio, lang, load(own)), lang
+        return transcribe_plain(audio, lang, load(own), hint), lang
     out = []
-    for s in load(model_path).transcribe(audio, language=lang, extract_probability=True, no_context=True, suppress_nst=True):
+    for s in load(model_path).transcribe(audio, language=lang, extract_probability=True, no_context=True, suppress_nst=True,
+                                          **({"initial_prompt": HINT[lang]} if hint and lang in HINT else {})):
         t = s.text.strip()
         if not t or (t[0] in "[(" and t[-1] in "])"):  # "[BLANK_AUDIO]", "(music)"
             continue

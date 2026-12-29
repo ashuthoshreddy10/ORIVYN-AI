@@ -13,8 +13,12 @@ import type { Expense, Subscription, Task } from '../schema';
 import { groupByItem, search } from '../search';
 import { stemIndic, word } from '../indic';
 import { ACTIONS, checkAction, SCREENS, type ScreenName, type VoiceAction } from './actions';
-import { merchantOf, onlyWhen, orderOf, smallIndic, soundsLikeOrder, type Order } from './orders';
+import { refuses } from './answers';
+import { putRight } from './misheard';
+import { indicNumbers } from './numbers';
+import { forbids, merchantOf, onlyWhen, orderOf, smallIndic, soundsLikeOrder, type Order } from './orders';
 import { type Phrase } from './phrases';
+import { soundsAlike } from './sounds';
 import { amountsInDigits, findWhen, sameHalf, spokenNumber, type When } from './when';
 
 export interface Plan { actions: VoiceAction[]; from: 'rules' | 'model'; /** Asked for, not only mentioned. */ explicit: boolean; lang: Language; /** Asked for a reminder without saying when. */ untimed?: boolean }
@@ -43,8 +47,11 @@ const SMALL: [Exclude<Reading['type'], 'plan' | 'choose' | 'say'>, RegExp][] = [
 export const cleanHeard = (s: string): string => s.replace(/^\s*(?:hey|hi|okay|ok)?[\s,]*(?:orivy|orivi|orivee|oreevy|o'?rivy|orrivy|ory ?v(?:ee|y)|ori ?v(?:ee|y))\b[\s,.!?:-]*/i, '').replace(/^(?:um+|uh+|so|well|please|can you|could you|would you|will you)[,\s]+(?=\S)/i, '').replace(/^(?:please)[,\s]+/i, '').replace(/\s+/g, ' ').replace(/[\s.!]+$/g, '').trim();
 export function smallTalk(raw: string): Exclude<Reading['type'], 'plan' | 'choose' | 'say'> | null {
   const s = cleanHeard(raw).replace(/[.!?।,]+$/, '').trim();
-  if (isIndic(s)) return smallIndic(s);
-  return SMALL.find(([, r]) => r.test(s))?.[0] ?? null;
+  const one = (x: string) => (isIndic(x) ? smallIndic(x) : SMALL.find(([, r]) => r.test(x))?.[0]) ?? null, whole = one(s);
+  if (whole) return whole;
+  // "Yes. Yes.": the same answer twice.
+  const parts = s.split(/[.!?,।]+/).map((x) => x.trim()).filter(Boolean), first = parts.length > 1 ? one(parts[0]!) : null;
+  return first && parts.every((x) => one(x) === first) ? first : null;
 }
 
 const SCREEN_WORDS: [ScreenName, RegExp][] = [
@@ -58,12 +65,26 @@ const TASK_NOUN = '(?:the |my |a )?(?:tasks?|to-?dos?|reminders?)';
 const strip = (s: string): string => s.replace(new RegExp(`^${TASK_NOUN}(?: (?:called|named|to|about|for|that says))? `, 'i'), '').replace(/^(?:the|my) /i, '').replace(/ (?:task|to-?do|reminder)$/i, '').replace(/[?.!,]+$/, '').trim();
 const POINTS = /^(?:it|that|this|that one|this one|(?:the |my )?(?:last|previous|latest) (?:one|task|to-?do|reminder)|(?:that|this|the) (?:task|to-?do|reminder)|(?:the |my )?(?:task|reminder))$/i;
 
+const STOP_LISTENING = /^(?:(?:please )?(?:stop|quit) listening|(?:turn|switch) (?:off|yourself off|hey orivy off|the microphone off|off (?:hey orivy|the microphone|voice))|disable (?:hey orivy|the wake word)|go to sleep)$/i;
+/** The order to turn the microphone off, in any of the three languages. */
+export const stopsListening = (raw: string, now: Date): boolean => { const s = cleanHeard(raw).replace(/\?+$/, '').trim(); return STOP_LISTENING.test(s) || (isIndic(s) && orderOf(s, now)?.do === 'stop'); };
+/** Names something saved, which is not a task. A task that sounds alike must not be offered in its place. */
+const SAVED = /\b(?:notes?|documents?|docs?|pdfs?|files?|recordings?|photos?|pictures?|scans?|memor(?:y|ies)|items?)\b/i;
 export interface ReadDeps { repo: Repo; now: Date; ctx: Context; llm?: LLMProvider | null }
 
 /** The same word, also with another ending. */
 function alike(x: string, y: string): boolean {
   const bare = (s: string) => (isIndic(s) ? stemIndic(s).replace(/[\u094D\u0C4D]$/, '') : s), a = bare(x), b = bare(y);
-  return a === b || (Math.min(a.length, b.length) > 3 && (a.startsWith(b) || b.startsWith(a)));
+  return a === b || (Math.min(a.length, b.length) > 3 && (a.startsWith(b) || b.startsWith(a))) || soundsAlike(x, y) || soundsAlike(a, b);
+}
+/** The same word with one letter heard wrong, in words long enough for that to mean something. */
+function nearly(x: string, y: string): boolean {
+  if (alike(x, y)) return true;
+  if (Math.min(x.length, y.length) < 4 || Math.abs(x.length - y.length) > 1) return false;
+  let i = 0, j = 0;
+  while (i < x.length && x[i] === y[i]) i++;
+  while (j < Math.min(x.length, y.length) - i && x[x.length - 1 - j] === y[y.length - 1 - j]) j++;
+  return Math.max(x.length, y.length) - i - j <= 1;
 }
 /** The running subscription the words name, when there is exactly one and it has a date. */
 async function subscriptionOf(repo: Repo, said: string): Promise<Subscription | null> {
@@ -83,10 +104,10 @@ function renewalIn(s: string): { days: number | null; who: string } | null {
 }
 
 /** Open tasks that fit the words, the best first, and only those that are clearly meant. */
-export async function matchTasks(repo: Repo, said: string): Promise<Task[]> {
-  const want = words(said);
+export async function matchTasks(repo: Repo, said: string, like = alike): Promise<Task[]> {
+  // "My dentist appointment" is the task "Dentist". What kind of thing it is does not have to be in its title.
+  const all = words(said), named = all.filter((w) => !/^(?:appointment|meeting|visit|thing|one|errand|chore|item)$/i.test(w)), want = named.length ? named : all;
   if (!want.length) return [];
-  const like = alike;
   const scored = (await repo.list('task', 'done_at IS NULL', [], 'ORDER BY due_date IS NULL, due_date, created_at LIMIT 500')).map((t) => { const have = words(t.title); return { t, hit: want.filter((w) => have.some((h) => like(w, h))).length / want.length, back: have.filter((h) => want.some((w) => like(w, h))).length / Math.max(1, have.length) }; })
     .filter((x) => x.hit >= 0.6).sort((a, b) => b.hit - a.hit || b.back - a.back);
   const best = scored[0];
@@ -94,13 +115,15 @@ export async function matchTasks(repo: Repo, said: string): Promise<Task[]> {
 }
 
 export async function read(raw: string, d: ReadDeps): Promise<Reading> {
-  const { repo, now, ctx } = d, heard = cleanHeard(raw), today = isoDate(now), lang = languageOf(heard);
+  const { repo, now, ctx } = d, bare = putRight(cleanHeard(raw)), heard = isIndic(bare) ? indicNumbers(bare) : bare, today = isoDate(now), lang = languageOf(heard);
   const plan = (actions: VoiceAction[], explicit = true): Reading => ({ type: 'plan', plan: { actions, from: 'rules', explicit, lang } });
   const say = (key: Phrase): Reading => ({ type: 'say', key, lang });
   if (!heard) return say('unheard');
   const small = smallTalk(heard);
   if (small) return { type: small, lang };
-  const s = heard.replace(/\?+$/, '').trim();
+  // "In half an hour remind me to ...", "Tomorrow at 9 add a task ...": the time first. It is read where it usually stands.
+  const ahead = isIndic(heard) ? null : /^((?:in|after|at|on|by|tomorrow|tonight|today|this|next)\b[^?]{0,40}?),? (?:please )?((?:remind me|set (?:a |another )?reminder|wake me|add a (?:task|to-?do))\b.*)$/i.exec(heard), w0 = ahead && findWhen(ahead[1]!, now);
+  const s = (ahead && w0 && (w0.date || w0.time) && !/[\p{L}\d]/u.test(w0.rest) ? `${ahead[2]!.replace(/\.+$/, '')} ${ahead[1]}` : heard).replace(/\?+$/, '').trim();
 
   const order = isIndic(s) ? orderOf(heard, now) : null;
   // The answer to "What should I remind you about?"
@@ -113,6 +136,9 @@ export async function read(raw: string, d: ReadDeps): Promise<Reading> {
     let found: Task[];
     if (POINTS.test(said.trim())) { const t = ctx.task ? await repo.get('task', ctx.task) : null; found = t ? [t] : /last|previous|latest/i.test(said) ? await repo.list('task', 'done_at IS NULL', [], 'ORDER BY created_at DESC LIMIT 1') : []; } else found = await matchTasks(repo, strip(said));
     if (first && found.some(first)) found = found.filter(first);
+    // A name that was heard one letter off ("tailer", "school feeds"). Never done without asking, and only when a single task is that close.
+    const close = found.length || POINTS.test(said.trim()) ? [] : await matchTasks(repo, strip(said), nearly);
+    if (close.length === 1) return plan([make(close[0]!)], false);
     if (!found.length) return say('noTask');
     if (found.length === 1) return plan([make(found[0]!)]);
     return { type: 'choose', choice: { lang, options: found.map((t) => ({ label: t.title, plan: { actions: [make(t)], from: 'rules', explicit: true, lang } })) } };
@@ -127,6 +153,18 @@ export async function read(raw: string, d: ReadDeps): Promise<Reading> {
   }
   /** No more reminder, for a task or for a subscription. */
   async function unremind(what: string): Promise<Reading> {
+    if (/^(?:all|every|both)\b|^(?:सारे|सभी|सब|అన్ని|అన్నీ)(?![\p{L}\p{M}])/u.test(what.trim())) {
+      const all = await repo.list('task', 'remind_at > ? AND done_at IS NULL', [now.getTime()]);
+      return all.length ? plan(all.map((t) => ({ action: 'cancel_reminder', parameters: { id: t.id, title: t.title } })), all.length === 1) : say('noReminders');
+    }
+    // "My nine o'clock reminder": the one that rings then.
+    const w = findWhen(what.replace(/^(?:the |my )?(?=\d|\w+ (?:am|pm|o'?clock))/i, 'at '), now);
+    if (w.time && /^(?:the |my |at |reminder|\s)*$/i.test(w.rest.replace(/[\p{L}\p{M}]*(?:रिमाइंडर|రిమైండర్)[\p{L}\p{M}]*|(?:वाला|का|के|కి|కు|ది)(?![\p{L}\p{M}])/gu, ''))) {
+      const half = (Number(w.time.slice(0, 2)) + 12) % 24, hit = (t: Task) => { const d_ = new Date(t.remind_at!); return d_.getMinutes() === Number(w.time!.slice(3)) && (d_.getHours() === Number(w.time!.slice(0, 2)) || (w.guessed && d_.getHours() === half)); };
+      const found = (await repo.list('task', 'remind_at > ? AND done_at IS NULL', [now.getTime()])).filter(hit).slice(0, 4), make = (t: Task): VoiceAction => ({ action: 'cancel_reminder', parameters: { id: t.id, title: t.title } });
+      if (found.length === 1) return plan([make(found[0]!)]);
+      if (found.length) return { type: 'choose', choice: { lang, options: found.map((t) => ({ label: t.title, plan: { actions: [make(t)], from: 'rules', explicit: true, lang } })) } };
+    }
     const r = await onTask(what, (t) => ({ action: 'cancel_reminder', parameters: { id: t.id, title: t.title } }), (t) => t.remind_at !== null), sub = r.type === 'say' ? await subscriptionOf(repo, what) : null;
     return sub ? plan([{ action: 'renewal_reminder', parameters: { id: sub.id, title: sub.name, days: null } }]) : r;
   }
@@ -158,12 +196,13 @@ export async function read(raw: string, d: ReadDeps): Promise<Reading> {
         return o.merchant ? plan([{ action: 'record_expense', parameters: { merchant: o.merchant, amount_minor, currency, spent_on } }], o.sure) : o.sure ? { type: 'say', key: 'onWhat', lang, need: { what: 'merchant', amount_minor, currency, spent_on } } : null;
       }
       case 'deleteExpense': return lastExpense();
+      case 'deleteSaved': return say('notByVoice');
       case 'delete': return o.what === 'it' && ctx.expense ? lastExpense() : onTask(o.what, (t) => ({ action: 'delete_task', parameters: { id: t.id, title: t.title } }));
       case 'unremind': return unremind(o.what);
       case 'complete': { const r = await onTask(o.what, (t) => ({ action: 'complete_task', parameters: { id: t.id, title: t.title } })); return r.type === 'say' && !o.sure ? null : r; }
       case 'move': {
         const w = findWhen(heard, now), day = findDates(heard, today).length > 0;
-        return w.date || w.time ? onTask(o.what, (t) => ({ action: 'reschedule_task', parameters: { id: t.id, title: t.title, due_date: !day && t.due_date ? t.due_date : w.date!, due_time: w.time } })) : null;
+        return w.date || w.time ? onTask(o.what, (t) => ({ action: 'reschedule_task', parameters: { id: t.id, title: t.title, due_date: !day && t.due_date ? t.due_date : w.date!, due_time: w.time && !day && t.due_date ? sameHalf(w.time, w.guessed, t.due_time) : w.time } })) : null;
       }
       case 'screen': return plan([{ action: 'open_screen', parameters: { screen: o.screen } }]);
       case 'open': return (await openThing(o.what)) ?? (o.sure ? say('noItem') : null);
@@ -171,21 +210,21 @@ export async function read(raw: string, d: ReadDeps): Promise<Reading> {
   }
   if (order) { const r = await carry(order); if (r) return r; }
 
-  if (/^(?:(?:please )?(?:stop|quit) listening|(?:turn|switch) (?:off|yourself off|hey orivy off|the microphone off|off (?:hey orivy|the microphone|voice))|disable (?:hey orivy|the wake word)|go to sleep)$/i.test(s)) return plan([{ action: 'stop_listening', parameters: {} }]);
+  if (STOP_LISTENING.test(s)) return plan([{ action: 'stop_listening', parameters: {} }]);
   if (/^(?:start|begin|make) (?:a )?(?:new )?(?:voice )?recording|^record (?:this|a meeting|the meeting|a voice (?:note|memo)|audio)$|^start recording/i.test(s)) return plan([{ action: 'start_recording', parameters: {} }]);
   if (/\b(?:pay|transfer|wire|send)\b.*\b(?:rupees?|euros?|dollars?|pounds?|money|bill|rent|invoice|to my (?:bank|account)|upi)\b/i.test(s) && /^(?:please )?(?:pay|transfer|wire|send)\b/i.test(s) || /^(?:buy|sell) .*\b(?:shares?|stocks?|bitcoin|crypto)\b/i.test(s)) return plan([{ action: 'pay', parameters: {} }]);
 
   const timer = /^(?:set|start)(?: me)? (?:a |an )?(?:(.+?)[ -])?timer(?: for (.+))?$/i.exec(s);
   if (timer) {
-    const m = /(\d+(?:[.,]\d)?|half an|an?|[a-z]+(?:[ -][a-z]+)?)[ -]?(seconds?|minutes?|mins?|hours?)/i.exec(timer[2] ?? timer[1] ?? ''), n = m ? (/^half/i.test(m[1]!) ? 0.5 : spokenNumber(m[1]!)) : NaN;
-    if (n > 0) return plan([{ action: 'set_timer', parameters: { minutes: /^s/i.test(m![2]!) ? n / 60 : /^h/i.test(m![2]!) ? n * 60 : n } }]);
+    const m = /(\d+(?:[.,]\d)?|half an|an?|[a-z]+?(?:[ -][a-z]+?)?)( and a half)?[ -]?(seconds?|minutes?|mins?|hours?)( and a half)?/i.exec(timer[2] ?? timer[1] ?? ''), n = m ? (/^half/i.test(m[1]!) ? 0.5 : spokenNumber(m[1]!)) + (m[2] || m[4] ? 0.5 : 0) : NaN;
+    if (n > 0) return plan([{ action: 'set_timer', parameters: { minutes: /^s/i.test(m![3]!) ? n / 60 : /^h/i.test(m![3]!) ? n * 60 : n } }]);
   }
 
   // --- reminders and tasks -------------------------------------------------------------------------------------------------
   const cancel = /^(?:cancel|remove|delete|turn off|clear) ((?:the |my |that |this )?(?:last |previous |latest )?reminder)(?: (?:for|to|about) (.+))?$/i.exec(s);
   if (cancel) return unremind(cancel[2] ?? cancel[1]!);
   // "Cancel the bank reminder", "Don't remind me about the bank".
-  const unwanted = /^(?:cancel|remove|delete|turn off|switch off|clear) (?:the |my |that |this )?(?!(?:all|every|both)\b)(.+?)(?:'s)? reminder$|^(?:don'?t|do not|stop) remind(?:ing)? me(?: again)?(?: anymore| any more)?(?: (?:to|about|of|for) (.+?))?(?: anymore| any more)?$/i.exec(s);
+  const unwanted = /^(?:cancel|remove|delete|turn off|switch off|clear) (?:the |my |that |this )?(.+?)(?:'s)? reminders?$|^(?:don'?t|do not|stop) remind(?:ing)? me(?: again)?(?: anymore| any more)?(?: (?:to|about|of|for) (.+?))?(?: anymore| any more)?$/i.exec(s);
   if (unwanted) return unremind(unwanted[1] ?? unwanted[2] ?? 'it');
   const remind = /^(?:also |and |then )*(?:please )?(?:remind me|(?:set|add|create|make)(?: me)? (?:a |another )?(?:new )?reminder|don'?t let me forget|wake me)\b(.*)$/i.exec(s);
   if (remind) {
@@ -206,13 +245,14 @@ export async function read(raw: string, d: ReadDeps): Promise<Reading> {
   const add = /^(?:also |and |then )*(?:(?:add|create|make|new)(?: me)? (?:a |an |another )?(?:new )?(?:task|to-?do)(?: (?:to|called|that says|for|saying))?[:,]?\s+(.+)|(?:add|put) (.+?) (?:to|on|in) (?:my |the )?(?:tasks?|to-?dos?|task list|to-?do list|list))$/i.exec(s);
   if (add) { const w = findWhen((add[1] ?? add[2])!, now); return create(cleanTaskTitle(w.rest), w, false); }
   const doneWith = /^(?:mark|set|check|tick) (.+?) (?:as )?(?:done|complete(?:d)?|finished|off)$|^(?:complete|finish|check off|tick off) (.+)$|^(?:i(?:'ve| have)?|i am|i'm) (?:just )?(?:finished|completed|done with|did) (.+)$/i.exec(s);
-  if (doneWith) { const r = await onTask((doneWith[1] ?? doneWith[2] ?? doneWith[3])!, (t) => ({ action: 'complete_task', parameters: { id: t.id, title: t.title } })); if (r.type !== 'say' || !doneWith[3]) return r; }
+  if (doneWith) { const r = await onTask((doneWith[1] ?? doneWith[2] ?? doneWith[3])!, (t) => ({ action: 'complete_task', parameters: { id: t.id, title: t.title } })); if (r.type !== 'say' || !doneWith[3] || /\b(?:finished|completed|done with) /i.test(s)) return r; }
   const remove = /^(?:delete|remove|erase|get rid of) (.+)$/i.exec(s);
   if (remove) {
+    if (SAVED.test(remove[1]!) && !/\b(?:task|to-?do|reminder)s?\b/i.test(remove[1]!)) return say('notByVoice');
     if (/^(?:the |my |that |this )?(?:last |previous )?expense$/i.test(remove[1]!) || (/^(?:it|that)$/i.test(remove[1]!) && ctx.expense)) return lastExpense();
     return onTask(remove[1]!, (t) => ({ action: 'delete_task', parameters: { id: t.id, title: t.title } }));
   }
-  const move = /^(?:also |and |no,? |actually,? )*(?:(?:move|reschedule|postpone|push|shift|change|make|snooze|delay)) (.+)$/i.exec(s);
+  const move = /^(?:also |and |no,? |actually,? )*(?:(?:move|reschedule|postpone|push|shift|change|make(?! (?:me )?(?:a |an |this |another )?(?:new )?note\b)|snooze|delay)) (.+)$/i.exec(s);
   if (move) {
     const called = /^(.+?) to say (.+)$|^(?:rename )?(.+?) (?:to|into) ["“](.+)["”]$/i.exec(move[1]!);
     if (called) return onTask((called[1] ?? called[3])!, (t) => ({ action: 'rename_task', parameters: { id: t.id, title: t.title, to: cleanTaskTitle((called[2] ?? called[4])!, []) } }));
@@ -227,7 +267,7 @@ export async function read(raw: string, d: ReadDeps): Promise<Reading> {
   if (ctx.task && !isIndic(s)) { const w = findWhen(s, now); if ((w.date || w.time) && /^(?:(?:and|also|on|at|by|for|to|make it|actually|no|please)[\s,]*)*$/i.test(w.rest)) { const t = await repo.get('task', ctx.task); if (t) return remindOn(t, w); } }
 
   // --- notes and money ------------------------------------------------------------------------------------------------------
-  const noted = /^(?:(?:take|make|write|save|add|create) (?:a |this |down a )?(?:new )?note(?: that| saying| to self)?|note(?: down)?(?: that)?|write (?:this )?down(?: that)?|remember(?: that)?)[:,]?\s+(.+)$/i.exec(s);
+  const noted = /^(?:(?:take|make|write|save|add|create) (?:a |this |down a )?(?:new )?note(?: that| saying| to self)?|note(?: down)?(?: that)?|write (?:this )?down(?: that)?|remember(?: that)?)[:,.]?\s+(.+)$/i.exec(s);
   if (noted && !/^(?:to|when|what|where|who|how)\b/i.test(noted[1]!)) return plan([{ action: 'save_note', parameters: { body: noted[1]!.replace(/^./, (c) => c.toUpperCase()) } }]);
   if (/^remember to /i.test(s)) { const w = findWhen(s.replace(/^remember to /i, ''), now); return create(cleanTaskTitle(w.rest), w, true); }
   const spent = /^(?:(?:also|and) )?(?:(?:add|record|log|save|note)(?: an?| the)?(?: new)? (?:expense|spending)(?: of| for|:)?|(?:i(?:'ve| have)? )?(?:just )?(?:spent|paid)|(?:add|record|log) (?=[\d₹$€£]))\s*(.+)$/i.exec(s);
@@ -261,9 +301,12 @@ export async function read(raw: string, d: ReadDeps): Promise<Reading> {
   if (/^(?:good morning|good evening|good afternoon|(?:give me |read |what(?:'s| is) )?(?:my |the |today'?s )?(?:daily |morning )?(?:briefing|brief)|brief me|what(?:'s| is) (?:my day like|on today|happening today|new today)|how(?:'s| is| does) my day(?: look(?:ing)?)?(?: like)?|what does my day look like)$/i.test(s) || word('सुप्रभात|శుభోదయం').test(s)) return plan([{ action: 'briefing', parameters: {} }]);
   if (/^(?:what|which|list|show|read)\b.*\breminders?\b/i.test(s) && !/\b(?:today|tomorrow|week|overdue)\b/i.test(s)) return plan([{ action: 'list_reminders', parameters: {} }]);
 
+  // "Don't delete the gym task" is no question for the assistant, and nothing to be done.
+  if (isIndic(s) ? !/\?\s*$/.test(raw) && s.split(' ').length <= 7 && forbids(s) : /^(?:please )?(?:don'?t|do not|never) (?:delete|remove|erase|cancel|send|call|dial|share|message|text|change|move|add|save|record|open|do)\b/i.test(s.replace(/’/g, "'"))) return say('leftAlone');
+
   // --- the assistant's own reading, also in Hindi and Telugu ---------------------------------------------------------------------
   const intent = detectIntent(s, today);
-  if (intent.type === 'create') { const w = findWhen(s, now); return create(intent.payload.title, w.date || w.time ? w : { ...w, date: intent.payload.due_date, time: intent.payload.due_time }, true); }
+  if (intent.type === 'create') { const w = findWhen(s, now); return create(w.at !== null && isIndic(s) ? cleanTaskTitle(w.rest) : intent.payload.title, w.date || w.time ? w : { ...w, date: intent.payload.due_date, time: intent.payload.due_time }, true); }
   if (intent.type === 'search') {
     const said = detectStatement(s, today, await repo.list('expense', "category <> ''", [], 'ORDER BY created_at DESC LIMIT 500'));
     const w = findWhen(s, now), actions = said.flatMap((x): VoiceAction[] => x.type === 'task' ? [{ action: 'create_task', parameters: { title: x.payload.title, due_date: x.payload.due_date ?? w.date, due_time: x.payload.due_time ?? (said.length === 1 ? w.time : null) } }] : x.type === 'expense' && x.payload.currency ? [{ action: 'record_expense', parameters: { merchant: x.payload.merchant, amount_minor: x.payload.amount_minor, currency: x.payload.currency, spent_on: x.payload.spent_on ?? today } }] : []);
@@ -327,6 +370,7 @@ async function fromModel(g: { action: string; title: string; when: string }, now
 
 /** "The second one", "the dentist". Null: neither, so it is taken as a new request. */
 export function choose(raw: string, c: Choice): Plan | null {
+  if (refuses(raw)) return null; // "Not the first one" names it as well
   const s = cleanHeard(raw).toLowerCase().replace(/(?<=\w) ones?\b/, ''), n = [/\b(?:first|1st|one|1)\b|पहला|पहली|మొదటి/, /\b(?:second|2nd|two|2)\b|दूसरा|दूसरी|రెండో|రెండవ/, /\b(?:third|3rd|three|3)\b|तीसरा|तीसरी|మూడో|మూడవ/, /\b(?:fourth|4th|four|4)\b|चौथा|चौथी|నాలుగో|నాలుగవ/].findIndex((r) => r.test(s));
   const want = words(s).filter((w) => !/^(?:one|first|second|third|fourth)$/.test(w)), byName = want.length ? c.options.filter((o) => want.every((w) => words(o.label).some((h) => h.startsWith(w) || w.startsWith(h)))) : [];
   if (byName.length === 1) return byName[0]!.plan;

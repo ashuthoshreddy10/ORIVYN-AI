@@ -15,7 +15,8 @@ import type { Repo } from '../repo';
 import type { Task } from '../schema';
 import { completeTask, defaultReminder, planReminders, reopenTask } from '../tasks';
 import { checkAction, SCREENS, specOf, type VoiceAction } from './actions';
-import { choose, cleanHeard, noContext, read, smallTalk, type Choice, type Context, type Plan, type Reading } from './intent';
+import { afterNo, afterYes, agrees, answerTo, refuses } from './answers';
+import { choose, cleanHeard, noContext, read, smallTalk, stopsListening, type Choice, type Context, type Plan, type Reading } from './intent';
 import { affirms } from './orders';
 import { forEar, phrase, sayWhen } from './phrases';
 import { judge } from './policy';
@@ -53,9 +54,15 @@ export function movedReminder(t: Task, due: string, time: string | null, now: Da
   return at > now.getTime() ? at : usual;
 }
 
+const names = (c: Choice): string => `${c.options.map((o, i) => `${i + 1}. ${o.label}`).join('. ')}.`;
+const same = (a: Plan, b: Plan): boolean => a.actions.length === 1 && b.actions.length === 1 && a.actions[0]!.action === b.actions[0]!.action && JSON.stringify(a.actions[0]!.parameters) === JSON.stringify(b.actions[0]!.parameters);
+
+const ADDS = new Set<string>(['create_task', 'create_reminder', 'record_expense', 'save_note']);
+
 export class Brain {
   private ctx: Context = noContext();
-  private waiting: { plan: Plan; until: number } | null = null;
+  private waiting: { plan: Plan; until: number; question: string } | null = null;
+  /** How often the same question was already put again. */ private doubts = 0;
   private choice: Choice | null = null;
   private back: (() => Promise<void>)[] = [];
   private last: Reply | null = null;
@@ -64,7 +71,7 @@ export class Brain {
   private get now(): Date { return this.d.now?.() ?? new Date(); }
 
   /** A new conversation. What can be undone is kept: "undo" makes sense a minute later too. */
-  fresh(): void { this.ctx = { ...noContext(this.ctx.currency), task: this.ctx.task }; this.waiting = null; this.choice = null; }
+  fresh(): void { this.doubts = 0; this.ctx = { ...noContext(this.ctx.currency), task: this.ctx.task }; this.waiting = null; this.choice = null; }
   get asking(): boolean { return !!this.waiting || !!this.choice; }
 
   private reply(say: string, lang: Language, x: Partial<Reply> = {}): Turn { const r: Reply = { say, show: say, lang, more: true, ...x }; this.last = r; return { type: 'reply', reply: r }; }
@@ -75,21 +82,40 @@ export class Brain {
     this.ctx.currency = currency;
     const waiting = this.waiting, choice = this.choice, lang = waiting?.plan.lang ?? choice?.lang ?? languageOf(text);
     this.waiting = null; this.choice = null;
+    let said = text;
     const small = smallTalk(text);
-    if (waiting && (small === 'yes' || (waiting.plan.actions.length === 1 && affirms(cleanHeard(text), waiting.plan.actions[0]!.action)))) return this.now.getTime() > waiting.until ? this.reply(phrase('cancelled', lang), lang) : this.vet(waiting.plan) ?? { type: 'run', plan: waiting.plan };
+    // No path may agree when there is a word in it that refuses, whatever else was said.
+    const willing = waiting && !refuses(cleanHeard(text)) && !refuses(text) && (small === 'yes' || (waiting.plan.actions.length === 1 && affirms(cleanHeard(text), waiting.plan.actions[0]!.action)));
+    // "Do it" may be the rest of "don't do it". That is enough to add something, not to delete, call, send or change several things.
+    const weak = !!willing && !agrees(text) && !(waiting.plan.actions.length === 1 && ADDS.has(waiting.plan.actions[0]!.action));
+    if (willing && !weak) return this.now.getTime() > waiting.until ? this.reply(phrase('cancelled', lang), lang) : this.vet(waiting.plan) ?? { type: 'run', plan: waiting.plan };
     if ((waiting || choice) && (small === 'no' || small === 'end' || small === 'undo')) return this.reply(phrase('cancelled', lang), lang);
-    if (choice) { const p = choose(text, choice); if (p) return this.settle(p, { locked, askFirst }); }
+    // Turning the microphone off goes before everything else, also before an answer.
+    if ((waiting || choice) && !stopsListening(text, this.now)) {
+      const a = weak ? 'unclear' : answerTo(cleanHeard(text));
+      if (a === 'no') return this.reply(phrase('cancelled', lang), lang);
+      // Yes and no in one breath, or a doubt: nothing runs on that. It is asked once more, and then given up.
+      if (a === 'unclear' && this.doubts++ < 1) {
+        if (waiting) { this.waiting = { ...waiting, until: this.now.getTime() + 60_000 }; return { type: 'confirm', question: `${phrase('yesOrNo', lang)} ${waiting.question}`, lang, plan: waiting.plan }; }
+        this.choice = choice; return { type: 'choose', question: phrase('which', lang, { t: names(choice!) }), lang };
+      }
+      if (a === 'unclear') return this.reply(phrase('cancelled', lang), lang);
+      if (choice) { const p = choose(text, choice); if (p) return this.settle(p, { locked, askFirst }); }
+      said = afterNo(afterYes(cleanHeard(text)) ?? cleanHeard(text));
+    }
 
     let r: Reading;
-    try { r = await read(text, { repo: this.d.repo, now: this.now, ctx: this.ctx, llm: this.d.llm() }); } catch (e) { this.d.trouble?.('voice, understanding', e); return this.reply(phrase('failed', lang), lang, { failed: true }); }
+    try { r = await read(said, { repo: this.d.repo, now: this.now, ctx: this.ctx, llm: this.d.llm() }); } catch (e) { this.d.trouble?.('voice, understanding', e); return this.reply(phrase('failed', lang), lang, { failed: true }); }
     if (signal.aborted) return this.reply('', lang, { more: false });
     this.ctx.pending = null;
+    // "Yes, delete the gym task": a yes, when it names the very thing that was asked about.
+    if (r.type === 'plan' && waiting && !refuses(text) && afterYes(cleanHeard(text)) !== null && this.now.getTime() <= waiting.until && same(r.plan, waiting.plan)) return this.vet(waiting.plan) ?? { type: 'run', plan: waiting.plan };
     if (r.type === 'plan') return this.settle(r.plan, { locked, askFirst });
     if (r.type === 'choose') {
       if (locked) return this.reply(phrase('unlock', r.choice.lang), r.choice.lang, { more: false });
       this.choice = r.choice;
-      const names = r.choice.options.map((o, i) => `${i + 1}. ${o.label}`).join('. ');
-      return { type: 'choose', question: phrase('which', r.choice.lang, { t: `${names}.` }), lang: r.choice.lang };
+      this.doubts = 0;
+      return { type: 'choose', question: phrase('which', r.choice.lang, { t: names(r.choice) }), lang: r.choice.lang };
     }
     if (r.type === 'say') { if (r.need) this.ctx.pending = r.need; return this.reply(phrase(r.key, r.lang), r.lang); }
     if (r.type === 'thanks') return this.reply(phrase('welcome', r.lang), r.lang, { more: false });
@@ -114,8 +140,9 @@ export class Brain {
     if (verdicts.includes('never')) return this.reply(phrase('never', p.lang), p.lang);
     if (verdicts.includes('unlock')) return this.reply(phrase('unlock', p.lang), p.lang, { more: false });
     if (!verdicts.includes('ask')) return { type: 'run', plan: p };
-    this.waiting = { plan: p, until: this.now.getTime() + 60_000 };
-    return { type: 'confirm', question: p.actions.map((a) => this.question(a, p.lang)).join(' '), lang: p.lang, plan: p };
+    const question = p.actions.length > 3 ? phrase('askMany', p.lang, { t: String(p.actions.length) }) : p.actions.map((a) => this.question(a, p.lang)).join(' ');
+    this.waiting = { plan: p, until: this.now.getTime() + 60_000, question }; this.doubts = 0;
+    return { type: 'confirm', question, lang: p.lang, plan: p };
   }
   private question(a: VoiceAction, lang: Language): string {
     const today = isoDate(this.now), when = (d: string | null, t: string | null) => sayWhen(d, t, today, lang);
@@ -252,8 +279,11 @@ export class Brain {
       case 'list_reminders': {
         const list = planReminders(await repo.list('task', 'remind_at > ? AND done_at IS NULL', [now.getTime()]), await repo.list('subscription', 'active = 1'), now, 5);
         if (!list.length) return ok(phrase('noReminders', lang));
-        const lines = list.map((r) => { const d = new Date(r.at); return `- ${r.ahead.title}, ${sayDate(isoDate(d), today)} at ${sayWhen(null, `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`, today, 'en').replace('at ', '')}`; });
-        return ok(forEar(lines.join('\n'), 'en'), { lang: 'en', show: lines.join('\n') });
+        const lines = list.map((r) => {
+          const d = new Date(r.at), day = isoDate(d), time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+          return lang === 'en' ? `- ${r.ahead.title}, ${sayDate(day, today)} at ${sayWhen(null, time, today, 'en').replace('at ', '')}` : `- ${sayWhen(day, time, today, lang)}: ${r.ahead.title}`;
+        });
+        return ok(forEar(lines.join('\n'), lang), { lang, show: lines.join('\n') });
       }
       case 'compare': {
         const c = await compareItems(repo, a.parameters.a, a.parameters.b), differ = c.facts.filter((f) => f.a && f.b && !f.same).slice(0, 3);

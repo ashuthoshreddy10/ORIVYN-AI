@@ -23,6 +23,7 @@ public final class OrivynNativeModule: Module {
     Events("orivy")
 
     OnCreate {
+      self.voice.speaking = { [weak self] on, level in self?.sendEvent("orivy", ["type": "speaking", "on": on, "level": level]) }
       keepOutOfBackups()
       self.asked = NotificationCenter.default.addObserver(forName: Notification.Name("orivyn.quick"), object: nil, queue: nil) { [weak self] _ in self?.sendEvent("orivy", ["type": "quick"]) }
     }
@@ -121,6 +122,7 @@ public final class OrivynNativeModule: Module {
       if let v = c["chime"] as? Bool { self.chimes = v }
     }
 
+    Function("earEnough") { self.ear.enough() }
     Function("earArm") { () -> Bool in self.ear.arm() }
     Function("earDisarm") { self.ear.disarm() }
     AsyncFunction("earCapture") { (waitMs: Int, live: Bool) in

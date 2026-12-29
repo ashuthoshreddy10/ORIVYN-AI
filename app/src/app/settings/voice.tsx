@@ -64,6 +64,8 @@ export default function VoiceSettings() {
         <Chips label="How easily it wakes" value={v.sensitivity} onChange={(sensitivity) => void setVoice({ sensitivity })} options={[{ value: 'calm', label: 'Only when sure' }, { value: 'normal', label: 'Normal' }, { value: 'keen', label: 'Easily' }]} />
       </Section>
 
+      {canBackground && v.background && <Kept />}
+
       {canBackground && status.assistantOffered && (
         <Section title="The phone’s assistant">
           <T tone="soft">{status.assistant ? 'ORIVYN is the assistant of this phone. The assistant gesture opens it over any app, and listening can start by itself after a restart.' : 'You can make ORIVYN the assistant of this phone, instead of Google’s or Samsung’s. The assistant gesture then opens it over any app, and listening can start by itself after a restart. It does not read what other apps show.'}</T>
@@ -76,6 +78,7 @@ export default function VoiceSettings() {
       <Section title="Understanding you">
         <Chips label="You speak" value={v.language} onChange={(language) => void setVoice({ language })} options={[{ value: 'en', label: 'English' }, { value: 'hi', label: 'हिन्दी' }, { value: 'te', label: 'తెలుగు' }, { value: 'auto', label: 'A mix' }]} />
         <T tone="soft" style={{ marginTop: space.m }}>{way ? WAY[way] : 'Nothing can write down your words yet. Choose one of these:'}</T>
+        {way === 'phone' && (v.language === 'hi' || v.language === 'te') && <T tone="bad" testID="voice-weak-model" style={{ marginTop: space.s }}>{`This model hardly understands ${v.language === 'hi' ? 'Hindi' : 'Telugu'}. Use the phone’s own recogniser or your hub.`}</T>}
         {canBackground && v.language !== 'auto' && !has(langs.installed) && has(langs.fetchable) && <Row title="Get the phone’s own recogniser" detail="Android downloads this language. Fastest, and shows the words live." onPress={() => { native.fetchDictation?.(locale); Alert.alert('Android is getting it', 'It is used as soon as it is there.'); }} />}
         {!models.includes('speech') && <Row title="Install a transcription model" detail="From 32 MB. Works without the internet." onPress={() => router.push('/settings/models')} />}
         {hub && <Toggle title="Let my hub write it down" detail="Better for Hindi and Telugu. The sound of each request, never the waiting before it, is sent to your own hub and not kept." value={v.viaHub} onChange={(viaHub) => void setVoice({ viaHub })} />}
@@ -101,5 +104,25 @@ export default function VoiceSettings() {
         </View>
       </Section>
     </Screen>
+  );
+}
+
+const span = (ms: number) => { const m = Math.round(ms / 60_000); return m < 60 ? `${m} min` : m < 2880 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.floor(m / 1440)} days ${Math.floor((m % 1440) / 60)} h`; };
+const BY: Record<string, string> = { call: 'a call', 'microphone taken': 'another app had the microphone', restarted: 'Android had restarted it', failed: 'the microphone did not answer', recording: 'the recorder' };
+/** Whether it really listened, on this phone. Only the phone's own numbers. */
+function Kept() {
+  const status = useVoice((x) => x.status), r = native.voiceRecord?.();
+  void status; // read again whenever that changes
+  if (!r?.since) return null;
+  const at = (x: number) => new Date(x).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return (
+    <Section title="How it went" action="Start again" onAction={() => { native.clearVoiceRecord?.(); refreshStatus(); }}>
+      <View testID="voice-record" style={{ gap: space.s }}>
+        <T tone="soft">{`Since ${at(r.since)}: listened for ${span(r.listenedMs)}, heard “Hey Orivy” ${r.wakes === 1 ? 'once' : `${r.wakes} times`}.`}</T>
+        {r.interrupted.length > 0 && <T tone="soft">{`Interrupted: ${r.interrupted.map((x) => `${BY[x.why] ?? x.why} (${x.times})`).join(', ')}. It came back by itself ${r.recovered === 1 ? 'once' : `${r.recovered} times`}.`}</T>}
+        {r.asleepMs > 60_000 && <T tone="soft">{`The phone had put it to sleep for ${span(r.asleepMs)}.`}</T>}
+        {r.ends > 0 && <T tone="due">{`ORIVYN was ended ${r.ends === 1 ? 'once' : `${r.ends} times`} while it should have listened. Last on ${at(r.lastEnd)}: ${r.lastEndWhy ?? 'the phone ended it'}.`}</T>}
+      </View>
+    </Section>
   );
 }

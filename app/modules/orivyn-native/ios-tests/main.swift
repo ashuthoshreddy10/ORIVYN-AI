@@ -51,6 +51,16 @@ check(near(wakes, heardWant["wake"]!) && near(speeches, heardWant["speech"]!), "
 check(took < 1, "the wake phrase engine keeps up with speech (\(Int(took * 1000)) ms for \(String(format: "%.1f", Double(pcm.count) / 16000)) s of sound)")
 check((try? OrivyWakeEngine(model: wakeModel.dropLast(4))) == nil, "a damaged wake phrase model is refused")
 
+// When a request is over: the same cases as CareTest.kt
+func ends(_ parts: [(Double, Float, Double)]) -> Double? {
+  var e = Endpointer(), t = 0.0
+  for (seconds, speech, db) in parts { for _ in 0..<Int(seconds * 50) { t += 0.02; if e.hear(speech: speech, db: db, endSilence: 900) == .ended { return t } } }
+  return nil
+}
+let quietEnd = ends([(0.5, 0, -70), (2, 1, -25), (4, 0, -70)]) ?? 99, tvEnd = ends([(2, 1, -25), (20, 1, -42)]) ?? 99
+check((3.2...3.8).contains(quietEnd) && ends([(1, 1, -25), (0.6, 0, -70), (1, 1, -25)]) == nil, "a request ends with silence and not with a short pause (\(quietEnd) s)")
+check(tvEnd < 4, "a television does not hold a request open (\(tvEnd) s)")
+
 // Reading order
 let rows = readingOrder([
   Piece(text: "$701.00", confidence: 0.9, box: CGRect(x: 0.8, y: 0.501, width: 0.1, height: 0.02)),

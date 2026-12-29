@@ -1,7 +1,8 @@
 """Orivy Voice on a running app: the wake phrase, a spoken task, a confirmation, and every way the listening has to stop.
 
 Before: as for journeys.py, and a folder with spoken requests, made on Windows by wakeword/spoken.ps1: SPOKEN=<folder>.
-Usage:  python scripts/device/orivy.py [broken prepare app change question document background traffic cost sleep silent call assistant restart]
+Usage:  python scripts/device/orivy.py [broken prepare app change question document background traffic cost sleep silent call saver doze interrupt killed long assistant restart]
+MINUTES=<n> for "long", 10 otherwise.
 """
 import os
 import re
@@ -24,14 +25,17 @@ def close():
         tap(n)
 
 
-def say(name):
+def say(name, done=""):
+    """`done` is what the panel says when it was understood all the same. Said twice, there would be two tasks."""
     if not until(recording, 6):  # the emulator takes sound only while a microphone is open
         raise AssertionError(f"nobody listens to {name}")
-    for again in (True, False):
-        before = holes()
+    for again in (3, 2, 1, 0):
+        began = sh("date '+%m-%d %H:%M:%S.000'").strip()
         mic.play(str(SPOKEN / f"{name}.wav"))
-        lost = (holes() - before) * 0.016
+        lost = holes(began) * 0.016
         if lost < 0.5 or not again:
+            return
+        if done and until(lambda: any(done in n.text for n in nodes() if n.text), 25):
             return
         # The emulator's own sound driver puts silence into the sound at times. Such a request says nothing about ORIVYN.
         print(f"note  the emulator lost {lost:.1f} s of {name}, so it is said again", flush=True)
@@ -41,8 +45,8 @@ def say(name):
         until(recording, 10)
 
 
-def holes():
-    return int(sh("logcat -d | grep -c 'late delivering'").strip() or 0)
+def holes(since):
+    return int(sh(f"logcat -d -T '{since}' | grep -c 'late delivering'").strip() or 0)
 
 
 def service():
@@ -99,6 +103,24 @@ def prepare(model=True):
         get_model("Transcription, fast", 240)
 
 
+def turn_on():
+    open_settings()
+    if not see("~^Listening for"):
+        tap("~^Answer to “Hey Orivy”")
+        if n := see("~While using the app"):
+            tap(n)
+    wait("~^Listening for “Hey Orivy” while", 15)
+    time.sleep(15)  # the emulator swallows most of what is said to a microphone that has only just opened
+
+
+def hear(name):
+    """Plays it once and returns how many seconds of it the emulator swallowed."""
+    until(recording, 10)
+    began = sh("date '+%m-%d %H:%M:%S.000'").strip()
+    mic.play(str(SPOKEN / f"{name}.wav"))
+    return holes(began) * 0.016
+
+
 def app():
     open_settings()
     if see("~^Listening for"):  # left on by an earlier run
@@ -111,7 +133,13 @@ def app():
     wait("~^Listening for “Hey Orivy” while", 15)
     shot("orivy-app-on")
     check("the microphone is open, and Android says so", until(recording, 5))
-    say("hey_task")
+    time.sleep(15)
+    for _ in range(6):  # a request with a hole in it can leave a task without its time, so each try begins with an empty app
+        if hear("hey_task") < 0.5:
+            break
+        print("note  the emulator lost sound, so this begins again", flush=True)
+        prepare(model=False)
+        turn_on()
     said = reply()
     shot("orivy-task")
     check("a spoken request becomes a task", "remind you tomorrow at 9" in said, said[-160:])
@@ -125,6 +153,13 @@ def app():
     say("say_cancel")
     time.sleep(6)
     check("“cancel” keeps the task", see("~^Call the bank") is not None)
+    close()
+    until(recording, 10)
+    say("hey_del", "Delete “Call the bank”?")
+    until(lambda: see("#voice-question"), 60)
+    say("say_yes")
+    check("“yes” deletes it", until(lambda: not see("~^Call the bank"), 20))
+    close()
     sh("input keyevent 3")
     check("leaving ORIVYN closes the microphone", until(lambda: not recording(), 10))
 
@@ -137,21 +172,21 @@ def alarm(clock):
 
 
 def change():
-    """The bank task from the step before: its reminder moves with it, and goes when it is not wanted."""
+    """The bank task: its reminder moves with it, and goes when it is not wanted. Needs a phone without other bank tasks."""
     launch_keep()
     time.sleep(3)
     close()
     tab("Home")
-    say("hey_task")
+    say("hey_task", "remind you tomorrow at 9")
     reply()
     close()
     check("the reminder is set for nine", until(lambda: alarm("09:00"), 15))
-    say("hey_move")
+    say("hey_move", "tomorrow at 10")
     said = reply()
     check("the task moves to ten", "tomorrow at 10" in said, said[-160:])
     check("and is reminded of at ten, not half an hour early", until(lambda: alarm("10:00"), 15) and not alarm("09:30"))
     close()
-    say("hey_unremind")
+    say("hey_unremind", "No more reminder")
     said = reply()
     shot("orivy-unremind")
     check("“cancel the bank reminder” takes it off", "No more reminder" in said, said[-160:])
@@ -318,6 +353,100 @@ def cost():
     check("waiting costs little", share < 5, f"{share:.2f} % of one core, {int(pss[1]) // 1024 if pss else '?'} MB for the whole app")
 
 
+def saver():
+    """The battery saver pauses it, says so, and lets it go on."""
+    sh("cmd battery unplug; cmd battery set level 40; settings put global low_power 1")
+    try:
+        check("the battery saver pauses it, and the notification says why", until(lambda: "battery saver" in notice().lower() and not recording(), 20), notice())
+    finally:
+        sh("settings put global low_power 0; cmd battery reset")
+    check("it goes on without the battery saver", until(lambda: "Listening for" in notice() and recording(), 30), notice())
+
+
+def doze():
+    """Android's deepest sleep, forced. On a phone it takes about an hour without movement to come this far."""
+    sh("cmd battery unplug; input keyevent 223")
+    time.sleep(3)
+    sh("dumpsys deviceidle force-idle")
+    state = sh("dumpsys deviceidle get deep").strip()
+    try:
+        time.sleep(30)
+        check("it still listens in Android's deep sleep", state == "IDLE" and recording() and "Listening for" in notice(), f"{state}; {notice()}")
+        say("hey_task")
+        check("the phrase is heard in deep sleep", until(lambda: "Listening for" not in notice(), 8), notice())
+        check("and it goes back to waiting", until(lambda: "Listening for" in notice() and recording(), 90), notice())
+    finally:
+        sh("dumpsys deviceidle unforce; cmd battery reset; input keyevent 224; wm dismiss-keyguard")
+
+
+def interrupt():
+    """Its voice stops when the person says so, and the listening ends with one tap on the start screen."""
+    launch_keep()
+    close()
+    tab("Home")
+    until(recording, 10)
+    # The moving panel cannot be read by the tool that lists the screen, so this goes by what Android's audio system plays.
+    own = sh(f"pm list packages -U {APP}").split("uid:")[1].split()[0]
+    speaks = lambda: any(u != own for u in re.findall(r"u/pid:(\d+)/\d+ state:started attr:AudioAttributes: usage=USAGE_ASSISTANT content=CONTENT_TYPE_SPEECH", sh("dumpsys audio")))  # noqa: E731
+    mic.play(str(SPOKEN / "hey_rent.wav"))
+    began = until(speaks, 30)
+    shot("orivy-speaking")
+    check("the answer is spoken", bool(began))
+    if began:
+        width, height = map(int, sh("wm size").split()[-1].split("x"))
+        sh(f"input tap {width // 2} {int(height * 0.933)}")  # "Interrupt", see the picture
+        check("“Interrupt” silences it within a second", until(lambda: not speaks(), 1))
+    until(lambda: see("#voice-reply"), 20)
+    close()
+
+
+def killed():
+    """Android ends the app without a word, as makers' battery managers do. Needs root on the emulator."""
+    adb("root")
+    time.sleep(3)
+    adb("wait-for-device", timeout=60)
+    launch_keep()
+    sh("input keyevent 3")
+    time.sleep(2)
+    old = sh(f"pidof {APP}").split()
+    sh(f"kill -9 {' '.join(old)}")
+    time.sleep(1)
+    gone = not recording()
+    back = until(lambda: (p := sh(f"pidof {APP}").split()) and p != old, 90)
+    time.sleep(12)
+    n = notice()
+    check("after being killed nothing claims to listen that does not", gone and ("Listening for" not in n or recording()), f"back by itself: {bool(back)}; {n}")
+    if "Listening for" not in n:  # Android gives no sound to a service that it started by itself
+        launch_keep()
+    check("opening ORIVYN is enough to go on", until(lambda: "Listening for" in notice() and recording(), 40), notice())
+    sh("input keyevent 3")
+    time.sleep(2)
+    say("hey_task")
+    check("and the phrase is heard again", until(lambda: "Listening for" not in notice(), 8), notice())
+    until(lambda: "Listening for" in notice(), 90)
+
+
+def long():
+    """Hours are for a phone. This finds what breaks within minutes: a microphone that falls silent, memory that grows."""
+    minutes = int(os.environ.get("MINUTES", "10"))
+    sh("input keyevent 3; input keyevent 223")
+    size = lambda: int(re.search(r"TOTAL PSS:\s+(\d+)", sh(f"dumpsys meminfo {APP}"))[1]) // 1024  # noqa: E731
+    first, heard, tries, claims = size(), 0, 0, 0
+    end = time.time() + minutes * 60
+    while time.time() < end:
+        claims += "Listening for" in notice() and not recording()
+        tries += 1
+        say("hey_task")
+        heard += bool(until(lambda: "Listening for" not in notice(), 8))
+        until(lambda: "Listening for" in notice(), 90)
+        time.sleep(20)
+    last = size()
+    sh("input keyevent 224; wm dismiss-keyguard")
+    check(f"{minutes} minutes with the screen off: the phrase is heard", heard >= tries * 0.9, f"{heard} of {tries}")
+    check("it never claimed to listen without a microphone", claims == 0, str(claims))
+    check("memory does not grow", last < first + 60, f"{first} to {last} MB")
+
+
 def restart():
     """After a restart Android allows no microphone until ORIVYN was opened. It must say so and not pretend."""
     adb("reboot")
@@ -333,22 +462,49 @@ def restart():
 
 
 def assistant():
+    """Without listening in the background: the microphone is open only for the app in front, or for the panel."""
+    prepare(model=False)
     sh(f"cmd role add-role-holder android.app.role.ASSISTANT {APP}")
     check("Android accepts ORIVYN as the assistant", APP in sh("cmd role get-role-holders android.app.role.ASSISTANT"))
-    launch_keep()
+    turn_on()
     sh("input keyevent 3")
-    time.sleep(1)
+    check("leaving ORIVYN while it waits closes the microphone", until(lambda: not recording(), 3))
+    launch_keep()
+    hear("hey_task")
+    time.sleep(2)
+    sh("input keyevent 3")
+    time.sleep(1.5)
+    check("leaving it in the middle of a request does too", not any(recording() or time.sleep(1) for _ in range(12)))
+    sh("input keyevent 219")
+    check("the assistant button opens its panel over the home screen, and it listens", until(recording, 5))
+    said = ""
+    for _ in range(4):  # the emulator swallows seconds of what is said to a microphone that has only just opened, so any part of the request will do
+        time.sleep(1.5)
+        hear("say_task")
+        shot("orivy-assistant")
+        if said := until(lambda: (n := see("#orivy_say")) and n.text, 12):
+            break
+        sh("input keyevent 4")
+        time.sleep(1)
+        sh("input keyevent 219")
+        until(recording, 5)
+    check("the panel hears a request and answers", bool(said), said or "")
+    sh("input keyevent 4")
+    check("closing the panel closes the microphone", until(lambda: not recording(), 5))
+    launch_keep()
+    until(recording, 10)
     sh("input keyevent 219")
     time.sleep(3)
-    shot("orivy-assistant")
-    check("the assistant button opens its panel over the home screen", see("#orivy_state") is not None)
+    check("the panel listens over ORIVYN itself, too", recording() and see("#orivy_state") is not None)
+    sh("input keyevent 4; input keyevent 3")
+    check("and leaving both closes the microphone", until(lambda: not recording(), 5))
     sh(f"cmd role remove-role-holder android.app.role.ASSISTANT {APP}")
 
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     import journeys
-    steps = {f.__name__: f for f in (broken, prepare, app, change, question, document, background, traffic, cost, sleep, silent, call, assistant, restart)}
+    steps = {f.__name__: f for f in (broken, prepare, app, change, question, document, background, traffic, cost, sleep, silent, call, saver, doze, interrupt, killed, long, assistant, restart)}
     for name in sys.argv[1:] or steps:
         print(f"-- {name}", flush=True)
         try:

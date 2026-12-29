@@ -5,6 +5,7 @@ import { initWhisper } from 'whisper.rn/index';
 import type { ChatMessage, DocumentParser, EmbeddingProvider, LLMProvider, LocalFile, OCRProvider, Parsed, Segment, SpeechToTextProvider } from '@core/ai';
 import { fileType, parseTextFile, phoneReads } from '@core/documents';
 import { encodeVector } from '@core/vector';
+import { HINT } from '@core/voice/hint';
 import native from '@native';
 import { modelPath } from './models';
 
@@ -115,7 +116,7 @@ export const hearOnPhone = (sound: Uint8Array, lang: string | null): Promise<str
   // Whisper needs a second of sound to work with.
   const padded = new Uint8Array(Math.max(sound.byteLength, 38_400));
   padded.set(sound);
-  const r = await c.transcribeData(padded.buffer, { language: lang ?? 'auto', maxThreads: 4 }).promise;
+  const r = await c.transcribeData(padded.buffer, { language: lang ?? 'auto', maxThreads: 4, prompt: HINT[lang ?? ''] }).promise;
   padded.fill(0);
   return r.segments.map((s) => s.text.trim()).filter((s) => /\p{L}|\d/u.test(s) && !/^\s*[[(].*[\])]\s*$/.test(s)).join(' ');
 });

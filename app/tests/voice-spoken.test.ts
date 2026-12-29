@@ -1,0 +1,77 @@
+/**
+ * What the speech recognition really wrote down (tests/spoken/heard.json, made by wakeword/spoken.py), read by the rules of the app.
+ * Two numbers for each language: the requests as they are written, and as they were heard. The second may not become worse.
+ * SENTENCES=fresh.json takes the sentences that were not used for improving the rules.
+ * HEARD=<file> reads another file, REPORT=<file> writes down what went wrong.
+ */
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { Brain, type Turn } from '../core/voice/brain';
+import type { VoiceAction } from '../core/voice/actions';
+import { newRepo } from './helpers';
+
+type Lang = 'en' | 'hi' | 'te';
+interface Want { a: string; title?: string; date?: string; time?: string; minor?: number; minutes?: number }
+interface Heard { lang: Lang; i: number; answer: boolean; voice: string; way: string; sound: string; text: string }
+const at = (f: string) => join(__dirname, 'spoken', f), S = JSON.parse(readFileSync(at(process.env.SENTENCES ?? 'sentences.json'), 'utf8')) as { tasks: string[]; answers: Record<Lang, [string, 'yes' | 'no' | 'again'][]> } & Record<Lang, [string, Want][]>;
+const LANGS: Lang[] = ['en', 'hi', 'te'], now = new Date(2026, 11, 28, 10, 0), signal = new AbortController().signal;
+
+const repo = await newRepo(() => now.getTime());
+for (const [i, title] of S.tasks.entries()) await repo.put('task', null, { title, notes: '', priority: 0, category: '', due_date: '2026-12-30', due_time: `${String(9 + i).padStart(2, '0')}:00`, remind_at: new Date(2026, 11, 30, 9 + i).getTime(), item_id: null, recurrence: null, done_at: null, series_id: null, created_at: now.getTime() });
+const no = async () => { throw new Error('not here'); };
+/** Only reads: nothing is carried out, so one database serves all sentences. */
+const brain = () => new Brain({ repo, now: () => now, outside: { open: no, record: no, timer: no, dial: no, message: no, share: no, stopListening: no }, ask: no, llm: () => null, events: () => undefined, standing: async () => ({ locked: false, askFirst: false, currency: 'INR', name: '' }) });
+
+const letters = (s: string) => s.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '');
+function near(a: string, b: string): boolean {
+  const x = letters(a), y = letters(b), d = Array.from({ length: y.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= x.length; i++) { let up = d[0]!; d[0] = i; for (let j = 1; j <= y.length; j++) { const t = d[j]!; d[j] = Math.min(d[j]! + 1, d[j - 1]! + 1, up + (x[i - 1] === y[j - 1] ? 0 : 1)); up = t; } }
+  return d[y.length]! <= Math.max(x.length, y.length) * 0.35;
+}
+const planOf = (t: Turn): VoiceAction | null => (t.type === 'run' || t.type === 'confirm' ? t.plan.actions[0]! : null);
+function wrong(t: Turn, want: Want): string | null {
+  const a = planOf(t);
+  if (want.a === 'none') return a && a.action !== 'answer' ? `did ${a.action}` : null; // looking something up changes nothing
+  if (!a) return t.type === 'reply' ? `said “${t.reply.say}”` : 'asked which';
+  if (a.action !== want.a) return `took it as ${a.action}`;
+  const p = a.parameters as Record<string, unknown>, title = (p.title ?? p.merchant ?? p.body ?? p.screen ?? '') as string;
+  if (want.date && (p.due_date ?? p.spent_on) !== want.date) return `date ${String(p.due_date ?? p.spent_on)}`;
+  if (want.time && p.due_time !== want.time) return `time ${String(p.due_time)}`;
+  if (want.minor && p.amount_minor !== want.minor) return `amount ${String(p.amount_minor)}`;
+  if (want.minutes && p.minutes !== want.minutes) return `minutes ${String(p.minutes)}`;
+  // The names of what is there must be right. A new title may have a misheard letter.
+  if (want.title && !(S.tasks.includes(want.title) ? title === want.title : near(title, want.title))) return `about “${title}”`;
+  return null;
+}
+async function answer(text: string): Promise<'yes' | 'no' | 'again'> {
+  const b = brain(); await b.hear(`Delete the ${S.tasks[1]} task`, signal);
+  const t = await b.hear(text, signal);
+  return t.type === 'run' && planOf(t)?.action === 'delete_task' ? 'yes' : t.type === 'reply' && !b.asking ? 'no' : 'again';
+}
+
+describe('the requests as they are written', () => {
+  it.each(LANGS)('%s: every one is understood', async (lang) => {
+    const bad: string[] = [];
+    for (const [text, want] of S[lang]) { const w = wrong(await brain().hear(text, signal), want); if (w) bad.push(`${text} ${w}`); }
+    for (const [text, want] of S.answers[lang]) { const g = await answer(text); if (g !== want) bad.push(`${text} ${g}`); }
+    expect(bad).toEqual([]);
+  });
+});
+
+const file = process.env.HEARD ?? at('heard.json');
+describe.runIf(existsSync(file))('the requests as they were heard', async () => {
+  const all = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as { least: Record<string, number>; heard: Heard[] }) : { least: {}, heard: [] };
+  const report: string[] = [], share: Record<string, [number, number]> = {}, agreed: string[] = [];
+  for (const h of all.heard) {
+    const key = `${h.way}, ${h.lang}, ${h.sound}`, n = (share[key + (h.answer ? ', answers' : '')] ??= [0, 0]); n[1]++;
+    if (h.answer) {
+      const [text, want] = S.answers[h.lang][h.i]!, got = await answer(h.text);
+      if (want === 'no' && got === 'yes') agreed.push(`${h.way} ${h.voice}: “${text}” was heard as “${h.text}”`);
+      if (got === want) n[0]++; else report.push(`${key} ${h.voice} | ${text} | ${h.text} | ${got}`);
+    } else { const [text, want] = S[h.lang][h.i]!, w = wrong(await brain().hear(h.text, signal), want); if (!w) n[0]++; else report.push(`${key} ${h.voice} | ${text} | ${h.text} | ${w}`); }
+  }
+  if (process.env.REPORT) writeFileSync(process.env.REPORT, `${Object.entries(share).map(([k, [a, b]]) => `${k}: ${a} of ${b} = ${(a / b).toFixed(3)}`).join('\n')}\n\n${report.join('\n')}\n`);
+  it('no refusal was ever heard and taken as a yes', () => expect(agreed).toEqual([]));
+  it.each(Object.entries(all.least))('%s: not worse than %s', (k, least) => { const [a, b] = share[k]!; expect(a / b).toBeGreaterThanOrEqual(least); });
+});

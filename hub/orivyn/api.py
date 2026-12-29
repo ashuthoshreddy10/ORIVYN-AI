@@ -446,7 +446,7 @@ def _words(raw: bytes, lang: str | None) -> dict:
         return {"text": "", "lang": lang}
     if len(audio) < 1.2 * 16000:
         audio = np.pad(audio, (0, int(1.2 * 16000) - len(audio)))
-    found, lang = transcribe(audio, settings().whisper_model, lambda p: _whisper(str(p)), lang)
+    found, lang = transcribe(audio, settings().whisper_model, lambda p: _whisper(str(p)), lang, hint=True)
     return {"text": " ".join(s["text"] for s in found), "lang": lang}
 
 

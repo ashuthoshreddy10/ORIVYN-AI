@@ -12,9 +12,10 @@ import { radius, space, useTheme } from '@/lib/theme';
 import { Button, IconButton, Notice, Row, Screen, Section, T } from '@/ui/kit';
 import { hhmm, ItemRow, SuggestionCard, TaskRow } from '@/ui/parts';
 import { SyncLine } from '@/ui/sync-line';
+import { ListeningLine } from '@/ui/voice';
 
 export default function Home() {
-  const t = useTheme(), router = useRouter(), now = useNow(), name = useApp((s) => s.settings.name), show = useApp((s) => s.settings.sections), signedOut = useApp((s) => s.signedOut);
+  const t = useTheme(), router = useRouter(), now = useNow(), name = useApp((s) => s.settings.name), show = useApp((s) => s.settings.sections), voice = useApp((s) => s.settings.voice.on), signedOut = useApp((s) => s.signedOut);
   const today = isoDate(now);
   const events = useEvents(today, today, now);
   const b = useQuery((r) => briefing(r, now, name, events), ['item', 'task', 'subscription', 'suggestion'], [today, now.getHours(), now.getMinutes(), name, events]);
@@ -33,6 +34,7 @@ export default function Home() {
               {([['Write', SquarePen, '/note'], ['Record', Mic, '/record'], ['Scan', ScanLine, '/scan']] as const).map(([title, icon, to]) => <Button key={title} title={title} icon={icon} kind="quiet" onPress={() => router.push(to)} style={{ flex: 1, paddingHorizontal: space.s }} />)}
             </View>
           )}
+          {voice && <View style={{ marginTop: space.s }}><ListeningLine canStop onPress={() => router.push('/settings/voice')} /></View>}
           <SyncLine />
           {signedOut && <Notice tone="due" icon={UserRoundX} action="Sign in again" onAction={() => router.push('/settings/hub')}>Your hub signed this phone out. Your data is still here, but it is not syncing.</Notice>}
           {b.failed.map((i) => <Notice key={i.id} tone="bad" icon={AlertCircle} action="Look at it" onAction={() => router.push(`/item/${i.id}`)}>{`“${i.title || 'Untitled'}” could not be read. ${i.error ?? ''}`}</Notice>)}

@@ -69,6 +69,7 @@ object Orivy : EarListener {
   val watchers = CopyOnWriteArraySet<() -> Unit>()
   val dictation by lazy { Dictation(app) }
   val settings by lazy { VoiceSettings(app) }
+  val record by lazy { Record(app).also { it.ended(settings.background) } }
   val ear by lazy { Ear.of(app).also { it.listener = this; apply(it) } }
 
   fun init(context: Context) { if (!::app.isInitialized) app = context.applicationContext }
@@ -79,12 +80,13 @@ object Orivy : EarListener {
   @Synchronized fun take(): List<Map<String, Any?>> { val now = SystemClock.elapsedRealtime(); return waiting.filter { now - it.first < 12_000 }.map { it.second }.also { waiting.clear() } }
   @Synchronized private fun tell(type: String, vararg x: Pair<String, Any?>) {
     val e = mapOf("type" to type, *x)
-    sink?.invoke(e) ?: run { if (type != "level") waiting.addLast(SystemClock.elapsedRealtime() to e) }
+    sink?.invoke(e) ?: run { if (type != "level" && type != "speaking") waiting.addLast(SystemClock.elapsedRealtime() to e) }
   }
   private fun watch() = main.post { watchers.forEach { it() } }
 
   override fun onWake(score: Float) {
     paused = null
+    record.woke()
     chime(true)
     shown = Shown("WAKE_WORD_DETECTED"); watch()
     tell("wake", "score" to score)
@@ -98,12 +100,20 @@ object Orivy : EarListener {
   override fun onSpeechEnd() = tell("speechEnd")
   override fun onSilence() = tell("silence")
   override fun onLevel(level: Float) = tell("level", "level" to level)
-  override fun onInterrupted(why: String) { paused = why; dictation.cancel(); tell("interrupted", "why" to why); watch() }
-  override fun onResumed() { paused = null; tell("resumed"); watch(); ListenService.weigh(app) }
-  override fun onFailed(why: String) { paused = "failed"; tell("failed", "why" to why); watch() }
+  override fun onInterrupted(why: String) {
+    // Android silences an app that it started again by itself, until the person has opened it once. That is not another app's doing.
+    val cause = if (why == "microphone taken" && ListenService.revived) "restarted" else why
+    paused = cause; record.interrupted(cause); dictation.cancel(); tell("interrupted", "why" to cause); watch()
+  }
+  override fun onResumed() { if (paused != null) record.recovered(); paused = null; tell("resumed"); watch(); ListenService.weigh(app) }
+  override fun onFailed(why: String) { if (paused != "failed") record.interrupted("failed"); paused = "failed"; tell("failed", "why" to why); watch() }
+  /** The phone's voice speaks, and how loud. */
+  fun speaking(on: Boolean, level: Float) = tell("speaking", "on" to on, "level" to level)
   override fun onDeaf() { tell("status"); watch() }
   /** Waiting for the phrase began or paused. */
   fun changed() = tell("status")
+  /** The microphone listens again without anybody having said so: a failure that is still shown would be untrue. */
+  fun well() { if (paused == "failed" && ear.waiting && !ear.silenced) onResumed() }
   fun closed() { paused = null; tell("closed"); watch() }
 
   /** JavaScript says what it does. Music is turned down for as long as a conversation runs. */
@@ -150,6 +160,9 @@ class ListenService : Service() {
   private val watcher: () -> Unit = { draw() }
   private var last = ""
 
+  private val clock = Handler(Looper.getMainLooper())
+  private val beat = object : Runnable { override fun run() { Orivy.record.beat(Orivy.ear.waiting && !Orivy.ear.silenced && !Orivy.ear.deaf, SystemClock.elapsedRealtime()); Orivy.well(); draw(); clock.postDelayed(this, 60_000) } }
+
   private val changes = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) = weigh() }
 
   override fun onBind(intent: Intent?): IBinder? = null
@@ -161,6 +174,7 @@ class ListenService : Service() {
     val f = IntentFilter().apply { listOf(Intent.ACTION_POWER_CONNECTED, Intent.ACTION_POWER_DISCONNECTED, Intent.ACTION_SCREEN_ON, Intent.ACTION_SCREEN_OFF, PowerManager.ACTION_POWER_SAVE_MODE_CHANGED).forEach { addAction(it) } }
     if (Build.VERSION.SDK_INT >= 33) registerReceiver(changes, f, RECEIVER_NOT_EXPORTED) else registerReceiver(changes, f)
     Orivy.watchers.add(watcher)
+    Orivy.record.begin(); clock.post(beat)
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -172,14 +186,19 @@ class ListenService : Service() {
     if (!VoiceSettings(this).background) { end(); return START_NOT_STICKY }
     try {
       if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) throw SecurityException("no microphone permission")
-      if (Build.VERSION.SDK_INT >= 30) startForeground(ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) else startForeground(ID, notification())
+      val n = notification()
+      if (Build.VERSION.SDK_INT >= 30) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) else startForeground(ID, n)
+      last = words(n) // this one is on the screen now, whatever was there before
     } catch (e: Exception) {
       // Android does not let an app take the microphone from the background. The person is told, instead of believing that it listens.
       off(this); end(); return START_NOT_STICKY
     }
     getSystemService(NotificationManager::class.java).cancel(OFF_ID)
+    // Without an intent it was Android that started this again. The assistant of the phone gets the microphone even then.
+    revived = intent == null && !Orivy.isAssistant(this)
+    // Started from the screen while it already ran: what was silenced is opened anew, now that Android allows it.
+    if (intent != null && Orivy.ear.silenced) Orivy.ear.reopen()
     weigh()
-    if (Orivy.ear.holding == null && !Orivy.ear.arm()) Orivy.onFailed("The microphone is not available.")
     draw()
     return START_STICKY
   }
@@ -198,16 +217,18 @@ class ListenService : Service() {
     }
     val now = ear.holding
     if (now != null && now !in Ear.SOFT) return draw() // a call or a recording has the microphone
-    if (why == now) { if (why == null) ear.arm(); return draw() }
+    if (why == now) { if (why == null) { if (ear.arm()) Orivy.well() else if (Orivy.paused == null) Orivy.onFailed("The microphone is not available.") }; return draw() }
     if (now != null) ear.release(now)
     if (why != null) ear.hold(why) else if (!ear.arm()) Orivy.onFailed("The microphone is not available.")
     Orivy.changed()
     draw()
   }
 
+  private fun words(n: Notification) = n.extras.getCharSequence(Notification.EXTRA_TITLE).toString() + n.extras.getCharSequence(Notification.EXTRA_TEXT)
+
   private fun draw() {
     val n = notification()
-    val text = n.extras.getCharSequence(Notification.EXTRA_TITLE).toString() + n.extras.getCharSequence(Notification.EXTRA_TEXT)
+    val text = words(n)
     if (text == last) return
     last = text
     getSystemService(NotificationManager::class.java).notify(ID, n)
@@ -223,7 +244,7 @@ class ListenService : Service() {
       busy -> getString(when (s.state) { "LISTENING", "WAKE_WORD_DETECTED", "ACTIVATION_FEEDBACK", "FOLLOW_UP" -> R.string.orivy_listening; "AWAITING_CONFIRMATION" -> R.string.orivy_confirm; "RESPONDING" -> R.string.orivy_answering; else -> R.string.orivy_working }) to
         if (Orivy.locked(this)) "" else s.question.ifBlank { s.say.ifBlank { s.heard } }
       ear.holding in Ear.SOFT -> getString(R.string.orivy_paused) to getString(when (ear.holding) { "charging" -> R.string.orivy_paused_charging; "screen" -> R.string.orivy_paused_screen; else -> R.string.orivy_paused_saver })
-      ear.holding != null || Orivy.paused != null -> getString(R.string.orivy_paused) to getString(when (ear.holding ?: Orivy.paused) { "call" -> R.string.orivy_paused_call; "recording" -> R.string.orivy_paused_recording; "microphone taken" -> R.string.orivy_paused_taken; else -> R.string.orivy_paused_failed })
+      ear.holding != null || Orivy.paused != null -> getString(R.string.orivy_paused) to getString(when (ear.holding ?: Orivy.paused) { "call" -> R.string.orivy_paused_call; "recording" -> R.string.orivy_paused_recording; "microphone taken" -> R.string.orivy_paused_taken; "restarted" -> R.string.orivy_off_text; else -> R.string.orivy_paused_failed })
       ear.waiting && ear.deaf -> getString(R.string.orivy_paused) to getString(R.string.orivy_deaf)
       ear.waiting -> getString(R.string.orivy_on) to getString(R.string.orivy_on_text)
       else -> getString(R.string.orivy_paused) to getString(R.string.orivy_paused_failed)
@@ -240,6 +261,7 @@ class ListenService : Service() {
 
   override fun onDestroy() {
     running = null
+    clock.removeCallbacks(beat); Orivy.record.pause()
     unregisterReceiver(changes)
     Orivy.watchers.remove(watcher)
     Orivy.ear.holding?.takeIf { it in Ear.SOFT }?.let { Orivy.ear.disarm(); Orivy.ear.release(it) }
@@ -256,6 +278,8 @@ class ListenService : Service() {
     const val CANCEL = "cancel"
     @Volatile private var running: ListenService? = null
     val on: Boolean get() = running != null
+    /** Android itself has started the service again, in the background. */
+    @Volatile var revived = false; private set
 
     fun start(context: Context): Boolean = try {
       // Android ends an app whose service was started for the foreground and then does not go there, so this is asked before.

@@ -46,16 +46,16 @@ export function Screen({ title, large, right, children, footer, back = true, scr
   );
 }
 
-export function IconButton({ icon: Icon, label, onPress, tone = 'ink', size = 22, disabled }: { icon: LucideIcon; label: string; onPress: () => void; tone?: Tone; size?: number; disabled?: boolean }) {
+export function IconButton({ icon: Icon, label, onPress, tone = 'ink', size = 22, disabled, testID }: { icon: LucideIcon; label: string; onPress: () => void; tone?: Tone; size?: number; disabled?: boolean; testID?: string }) {
   const t = useTheme();
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }} disabled={disabled} onPress={onPress} hitSlop={4} style={({ pressed }) => [s.icon, { opacity: disabled ? 0.35 : pressed ? 0.5 : 1 }]}>
+    <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }} disabled={disabled} onPress={onPress} hitSlop={4} style={({ pressed }) => [s.icon, { opacity: disabled ? 0.35 : pressed ? 0.5 : 1 }]}>
       <Icon color={t[tone]} size={size} strokeWidth={1.8} />
     </Pressable>
   );
 }
 
-export function Button({ title, onPress, kind = 'primary', icon: Icon, busy, disabled, style }: { title: string; onPress: () => unknown; kind?: 'primary' | 'quiet' | 'danger' | 'plain'; icon?: LucideIcon; busy?: boolean; disabled?: boolean; style?: StyleProp<ViewStyle> }) {
+export function Button({ title, onPress, kind = 'primary', icon: Icon, busy, disabled, style, testID }: { title: string; onPress: () => unknown; kind?: 'primary' | 'quiet' | 'danger' | 'plain'; icon?: LucideIcon; busy?: boolean; disabled?: boolean; style?: StyleProp<ViewStyle>; testID?: string }) {
   const t = useTheme(), [acting, setActing] = useState(false), wait = busy || acting;
   const bg = { primary: t.accent, quiet: t.sunk, danger: t.badWash, plain: 'transparent' }[kind], fg = { primary: t.onAccent, quiet: t.ink, danger: t.bad, plain: t.accent }[kind];
   const press = async () => {
@@ -64,7 +64,7 @@ export function Button({ title, onPress, kind = 'primary', icon: Icon, busy, dis
     if (r instanceof Promise) { setActing(true); try { await r; } catch (e) { problem(e); } finally { setActing(false); } }
   };
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled: !!disabled, busy: wait }} disabled={disabled || wait} onPress={() => void press()} style={({ pressed }) => [s.button, { backgroundColor: bg, opacity: disabled ? 0.45 : pressed ? 0.75 : 1 }, kind === 'plain' && { paddingHorizontal: space.s }, style]}>
+    <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled: !!disabled, busy: wait }} disabled={disabled || wait} onPress={() => void press()} style={({ pressed }) => [s.button, { backgroundColor: bg, opacity: disabled ? 0.45 : pressed ? 0.75 : 1 }, kind === 'plain' && { paddingHorizontal: space.s }, style]}>
       {wait ? <ActivityIndicator color={fg} size="small" /> : Icon && <Icon color={fg} size={18} strokeWidth={2} />}
       <Text maxFontSizeMultiplier={1.5} numberOfLines={1} style={[TYPE.strong, { color: fg, flexShrink: 1 }]}>{title}</Text>
     </Pressable>

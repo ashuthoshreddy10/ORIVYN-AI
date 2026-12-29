@@ -50,13 +50,14 @@ class Kokoro:
         return s.m.run(None,dict(zip(s.names,[np.array([[0,*ids,0]],np.int64),s.v[sid][len(ids)],np.array([speed],np.float32)])))[0].squeeze()
 INDIA=[('ˈoːɾiʋi',4),('oːɾˈiʋi',4),('ˈɔɾɪʋi',4),('ɔɾˈiːʋiː',3),('ˈɔːɾiʋiː',2),('oːɾˈaɪʋi',.5)]
 KTRAIN=[i for i in range(53) if i%2==0 or i in(31,33)]
-ENG={'pratham':('vits-piper-hi_IN-pratham-medium',Piper,0),'priyamvada':('vits-piper-hi_IN-priyamvada-medium',Piper,0),'rohan':('vits-piper-hi_IN-rohan-medium',Piper,0),'meera':('vits-piper-ml_IN-meera-medium',Piper,0),'libritts':('vits-piper-en_US-libritts_r-medium',Piper,700),'vctk':('vits-piper-en_GB-vctk-medium',Piper,80),'kokoro':('kokoro-int8-multi-lang-v1_0',Kokoro,0)}
+ENG={'pratham':('vits-piper-hi_IN-pratham-medium',Piper,0),'priyamvada':('vits-piper-hi_IN-priyamvada-medium',Piper,0),'rohan':('vits-piper-hi_IN-rohan-medium',Piper,0),'meera':('vits-piper-ml_IN-meera-medium',Piper,0),'maya':('vits-piper-te_IN-maya-medium',Piper,0),'padmavathi':('vits-piper-te_IN-padmavathi-medium',Piper,0),'venkatesh':('vits-piper-te_IN-venkatesh-medium',Piper,0),'libritts':('vits-piper-en_US-libritts_r-medium',Piper,700),'vctk':('vits-piper-en_GB-vctk-medium',Piper,80),'kokoro':('kokoro-int8-multi-lang-v1_0',Kokoro,0)}
 if __name__=='__main__':
     eng,split,part,n,share=sys.argv[1],sys.argv[2],int(sys.argv[3]),int(sys.argv[4]),float(sys.argv[5])
     # 'in-kokoro' and so on: the same voices with the r and v of Indian languages
     asia=eng.startswith('in-'); base=eng[3:] if asia else eng; d,cls,cut=ENG[base]; tts=cls(d); R=random.Random(f'{eng}{split}{part}'); X=[];M=[]
     ks=[i for i in range(tts.n) if (i in KTRAIN)==(split=='train') and i not in(32,34) or (split!='train' and i in (32,34))] if base=='kokoro' else None
-    if eng in('pratham','priyamvada','rohan','meera'): NAME[:]=INDIA; HEY[:]=[('hˈeː',5),('heː',4),('hˈeɪ',2),('ɦeː',2)]
+    if ks and split in('choose','final'): ks=[k for i,k in enumerate(sorted(ks)) if i%2==(split=='final')]
+    if d.startswith(('vits-piper-hi','vits-piper-ml','vits-piper-te')): NAME[:]=INDIA; HEY[:]=[('hˈeː',5),('heː',4),('hˈeɪ',2),('ɦeː',2)]
     if asia:
         NAME[:]=INDIA+[(p.replace('ʋ','v'),w) for p,w in INDIA]+[(p.replace('ʋ','w'),w/2) for p,w in INDIA]+[(p.replace('ɾ','ɹ'),w/2) for p,w in INDIA]; HEY[:]=[('hˈeː',5),('heː',4),('hˈeɪ',4),('ɦeː',2),('hˈɛː',1)]
         if ks: ks=[31,33]
@@ -67,7 +68,7 @@ if __name__=='__main__':
             sid=R.choice(ks)
             if not asia and R.random()<.5 and (31 in ks or 32 in ks): sid=R.choice([31,33] if split=='train' else [32,34])
             if sid in(31,32,33,34) and pos and not asia: p=R.choice(['hˈeː ','heː ','hˈAʔ ','hˈeɪ '])+pick(R,INDIA+NAME[:6])
-        elif split=='train' or cut: sid=R.randrange(0,cut) if split=='train' else R.randrange(cut,tts.n)
+        elif cut: sid=R.randrange(0,cut) if split=='train' else R.randrange(*{'choose':(cut,(cut+tts.n)//2),'final':((cut+tts.n)//2,tts.n)}.get(split,(cut,tts.n)))
         else: sid=0
         x=tts(p,sid,R.uniform(.75,1.35),R); g=np.gcd(16000,tts.sr); x=resample_poly(x,16000//g,tts.sr//g)
         e=np.where(abs(x)>.02*abs(x).max())[0]

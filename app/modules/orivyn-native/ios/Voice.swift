@@ -6,6 +6,8 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
   private let speaker = AVSpeechSynthesizer()
   private var open: Promise?
   private var current: AVSpeechUtterance?
+  /// Whether it speaks, and one beat for every word: Apple does not hand out the sound itself while it is played.
+  var speaking: (Bool, Double) -> Void = { _, _ in }
 
   override init() {
     super.init()
@@ -31,6 +33,7 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
   }
 
   func stop() {
+    if current != nil { speaking(false, 0) }
     current = nil
     open?.resolve(false)
     open = nil
@@ -39,8 +42,14 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
 
   func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
     guard utterance === current else { return }
+    speaking(false, 0)
     current = nil
     open?.resolve(true)
     open = nil
+  }
+
+  func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) { if utterance === current { speaking(true, 0.3) } }
+  func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString characterRange: NSRange, utterance: AVSpeechUtterance) {
+    if utterance === current { speaking(true, min(1, 0.45 + Double(characterRange.length) * 0.05)) }
   }
 }

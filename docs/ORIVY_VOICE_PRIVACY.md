@@ -8,7 +8,9 @@
 | From the phrase to the end of your request | the phone's memory | until it was written down, at most 40 seconds of sound; then overwritten with zeros |
 | The same, if you turned on "Let my hub write it down" | your own hub, over your connection to it | the hub's memory, for the moment of writing it down. Not stored, not logged |
 
-Nothing of this is written to a file, and none of it goes to ORIVYN's makers, to Google or to Apple. Android's and Apple's recognisers are used only in the form that both promise to run on the phone.
+The **listening record** (*Settings, Orivy Voice, How it went*) keeps numbers and times: how long it listened, how often it was woken, what interrupted it. No words and no sound. It stays on the phone, and *Start again* there deletes it.
+
+Nothing of the sound is written to a file, and none of it goes to ORIVYN's makers, to Google or to Apple. Android's and Apple's recognisers are used only in the form that both promise to run on the phone.
 
 **The words** of a question are saved under Assistant, like typed ones, and can be deleted there. A request such as "remind me" leaves only the reminder. If you use a hub with an outside AI provider and have allowed that, questions go there as typed ones do.
 

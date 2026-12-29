@@ -21,12 +21,15 @@ flowchart LR
 |---|---|
 | Wake phrase (`WakeWordEngine`) | `Wake.kt`, `Wake.swift` |
 | Microphone, end of speech | `Ear.kt`, `Ear.swift` |
+| End of a request, tries after a failure, listening record | `Care.kt`, `Endpointer.swift` |
 | Android service, notification, events | `Listening.kt` |
 | Android assistant role and its panel | `Assistant.kt` |
 | Live words on the phone | `Dictation.kt`, `Ear.swift` |
 | States | `core/voice/states.ts` |
 | Session | `core/voice/session.ts` |
-| `VoiceIntentResolver` | `core/voice/intent.ts`, `when.ts` |
+| `VoiceIntentResolver` | `core/voice/intent.ts`, `orders.ts` (Hindi, Telugu), `when.ts`, `numbers.ts`, `sounds.ts` |
+| Words the recogniser mixes up | `core/voice/misheard.ts`; for Hindi also a list of words given to Whisper beforehand, `hint.ts` |
+| Yes, no and doubt | `core/voice/answers.ts` |
 | `VoiceActionPlanner` | `Plan` in `intent.ts`, `settle` in `brain.ts` |
 | `VoiceActionRegistry` | `core/voice/actions.ts` |
 | `VoicePermissionEngine` | `core/voice/policy.ts` |
@@ -64,10 +67,11 @@ A language model can suggest an action, never run one.
 | C, deletes or leaves the app | delete, call, message, share | always asks, by voice and with buttons |
 | D, money | pay, transfer, buy | never |
 
-4. A question lapses after 60 seconds. Something else than yes is not a yes.
-5. "Done" is said only after the database or the phone has confirmed it. When one step of several fails, the earlier ones are undone.
-6. Calling opens the dialler and messages open the messages app; the last tap is the person's.
-7. On a locked phone, or while ORIVYN's own lock is closed, new things are taken down, but nothing saved is read out, changed or deleted.
+4. A question lapses after 60 seconds. Something else than yes is not a yes. The answer is read by fixed rules only, never by a model, and a refusal anywhere in it wins over a yes ("okay, stop"). What is neither is asked about once more, then nothing is done. Before anything is deleted or leaves the app, "okay", "do it" and "delete it" alone are not enough: a recogniser writes "okay" for short sounds it did not understand (once for "wait"), and the others are what is left of "don't do it" when the first word is lost. The question is then put again. `tests/voice-safety.test.ts` tries every way to refuse, in three languages, against every action that asks.
+5. Correcting misheard words can never make a yes, and never a word that deletes. A task whose name was heard one letter off is found, but always asked about first.
+6. "Done" is said only after the database or the phone has confirmed it. When one step of several fails, the earlier ones are undone.
+7. Calling opens the dialler and messages open the messages app; the last tap is the person's.
+8. On a locked phone, or while ORIVYN's own lock is closed, new things are taken down, but nothing saved is read out, changed or deleted.
 
 ## Decisions
 

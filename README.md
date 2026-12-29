@@ -102,7 +102,7 @@ The device script also needs, on Windows, Linux or macOS:
 [Plan](docs/IMPLEMENTATION_PLAN.md) ·
 [Repository audit](docs/REPOSITORY_AUDIT.md) ·
 [API description](docs/openapi.json) ·
-Orivy Voice: [research](docs/ORIVY_VOICE_RESEARCH.md), [architecture](docs/ORIVY_VOICE_ARCHITECTURE.md), [plan](docs/ORIVY_VOICE_IMPLEMENTATION_PLAN.md), [privacy](docs/ORIVY_VOICE_PRIVACY.md), [results](docs/ORIVY_VOICE_TEST_RESULTS.md), [limits](docs/ORIVY_VOICE_PLATFORM_LIMITATIONS.md), [the network](wakeword/README.md) ·
+Orivy Voice: [research](docs/ORIVY_VOICE_RESEARCH.md), [architecture](docs/ORIVY_VOICE_ARCHITECTURE.md), [plan](docs/ORIVY_VOICE_IMPLEMENTATION_PLAN.md), [privacy](docs/ORIVY_VOICE_PRIVACY.md), [results](docs/ORIVY_VOICE_TEST_RESULTS.md), [reliability and phone test plan](docs/ORIVY_VOICE_RELIABILITY.md), [languages](docs/ORIVY_VOICE_LANGUAGE_EVALUATION.md), [speed](docs/ORIVY_VOICE_PERFORMANCE.md), [limits](docs/ORIVY_VOICE_PLATFORM_LIMITATIONS.md), [the network](wakeword/README.md) ·
 [Third-party notices](THIRD_PARTY_NOTICES.md) ·
 [Status](PROJECT_STATUS.md)
 

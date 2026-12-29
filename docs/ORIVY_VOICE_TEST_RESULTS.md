@@ -1,70 +1,78 @@
 # Orivy Voice: test results
 
-27 December 2026. **Nothing here was measured on a real phone.** In first use on a Galaxy A13 5G, on 28 December, the owner reports that it heard them at once and wrote the request down. The networks were measured on a computer, the app on Android emulators. Battery use, the range of a real microphone and real people's voices are open.
+27 to 29 December 2026. **Nothing here was measured on a real phone.** In first use on a Galaxy A13 5G, on 28 December, the owner reports that it heard them at once and wrote the request down. The networks were measured on a computer, the app on Android emulators. Battery use, the range of a real microphone and real people's voices are open.
 
 ## The phrase
 
-The networks had never heard any of the voices or recordings below. The sensitivity levels were chosen by looking at these same results, so expect real use to be a little worse.
+Measured on 29 December 2026 with a new benchmark (`wakeword/bench.py`): the same sounds for every version, in two halves. Everything was decided with the first half. The second half, with other voices, another television and other hours, was used once, at the end. The networks had never heard any of it. All numbers for finding the phrase come from **computer voices, on a computer**. Detail: [eval/wake-final.json](eval/wake-final.json).
 
-### How often it wakes when it should
+A stronger version was trained in four rounds and compared. **It was not taken**, because it wakes by mistake more often, so build 5 carries the same networks as before.
 
-Share of "Hey Orivy" found, spoken by speech synthesisers in many pronunciations and speeds. "Indian voices" are four (three Hindi, one Malayalam) from synthesisers that took no part in the training.
+### Calls that are missed, second half, normal level
 
-| Situation | English voices: only when sure | normal | easily | Indian voices: only when sure | normal | easily |
-|---|---|---|---|---|---|---|
-| Quiet, near | 95 % | 96 % | 97 % | 87 % | 91 % | 93 % |
-| Very quiet voice | 90 % | 93 % | 95 % | 83 % | 87 % | 90 % |
-| Echo of a room | 90 % | 94 % | 96 % | 83 % | 87 % | 88 % |
-| Noise close to the voice's loudness (5 dB) | 78 % | 84 % | 88 % | 68 % | 73 % | 82 % |
-| Music as close (5 dB) | 75 % | 82 % | 88 % | 60 % | 66 % | 72 % |
-| Room and noise (10 dB) | 71 % | 80 % | 86 % | 65 % | 72 % | 78 % |
-| Room and somebody else talking, as from a television (10 dB) | 50 % | 57 % | 67 % | 40 % | 47 % | 51 % |
+310 calls in each row, by American and British voices and by four Indian ones, of which one (pratham) is hard for both.
 
-One of the Indian voices (pratham) is found clearly less often, 79 % in quiet. Windows' two English voices: 30 of 30 phrases, 9 of 9 requests that begin with the phrase, and 0 of 9 requests without it woke it.
-
-**With a television or another person talking, it misses about every second call.** Then the button is the better way.
-
-### How often it wakes when it should not
-
-Per hour of talk or music **without a pause**, which is much more than a normal day holds. 12.2 hours in all.
-
-| Sound | Hours | Only when sure | Normal | Easily |
-|---|---|---|---|---|
-| English, read aloud | 5.3 | 0.9 | 1.3 | 3.8 |
-| Meetings, English | 2.2 | 0.5 | 0.9 | 0.9 |
-| Hindi, read aloud | 1.3 | 0.7 | 2.2 | 3.7 |
-| Telugu, read aloud | 1.5 | 1.4 | 1.4 | 1.4 |
-| Music | 1.8 | 0 | 0 | 0 |
-| **All** | 12.2 | **0.7** | **1.2** | **2.4** |
-
-With so few events each number is rough. Of short phrases made to sound alike ("hey Ivy", "hey already", "hey or be", or the phrase broken off), about 3 % wake it with English voices and 10 % with Indian ones. A false wake opens the microphone for a few seconds, shows it, and ends by itself when no request follows. Nothing is saved from it.
-
-### What it took to get there
-
-| Version | Found in quiet, English and Indian voices | False wakes per hour |
+| Situation | Missed by the networks in the app | Missed by the retrained ones |
 |---|---|---|
-| One small network, first training | 97 %, 98 % | 10 to 61, depending on the sound |
-| The same, trained against 35 hours of ordinary sound | 99 %, 99 % (passes the sound on to the second look) | about 28 |
-| With a second, larger network | 93 %, 82 % | 1.5 to 6 |
-| The second one trained with many more Indian pronunciations and artificially changed voices | 96 %, 91 % | 1.2 |
+| Quiet, near | 14 % (10 to 18) | 9 % |
+| Very quiet voice | 16 % | 14 % |
+| Echo of a room | 15 % | 15 % |
+| Room, noise 10 dB below the voice | 25 % | 26 % |
+| Room, noise 5 dB below | 33 % | 36 % |
+| Room, music 10 dB below | 25 % | 25 % |
+| Room, music 5 dB below | 41 % | 38 % |
+| Television 15 dB below | 32 % | 24 % |
+| Television 10 dB below | **48 %** | 34 % |
+| Television 5 dB below | 73 % | 54 % |
+| Television as loud as the voice | 92 % | 80 % |
+| People talking 10 dB below | 34 % | 24 % |
+| People talking 5 dB below | 50 % | 42 % |
+| Cheap microphone | 28 % | 24 % |
+
+In brackets, for the first row, the range in which the true value lies with 95 % certainty. It is about as wide in the others. The phrase is noticed 138 ms after its end (half of the calls), and 227 ms at the latest in 95 of 100.
+
+**These numbers are worse than the 96 % and 91 % given here on 28 December.** The networks are the same. Then the levels had been chosen by looking at the same results. Now the voices took no part in any decision, so these numbers are the fairer ones.
+
+### Waking by mistake, both halves together, normal level
+
+Per hour of talk, television or music **without a pause**, which is much more than a normal day holds.
+
+| Sound | Hours | Networks in the app | Retrained |
+|---|---|---|---|
+| English, read aloud | 5.4 | 7 times | 7 |
+| English spoken by people from India | 2.2 | 1 | **5** |
+| Hindi, read aloud | 1.3 | 3 | 1 |
+| Telugu, read aloud | 1.4 | 2 | **5** |
+| Meetings, English | 2.2 | 2 | 1 |
+| Television | 3.0 | 0 | 2 |
+| Music | 1.8 | 0 | 0 |
+| **All** | 17.4 | **15 times, 0.9 an hour** | **21 times, 1.2 an hour** |
+
+15 against 21 may be chance. But made strict enough to wake by mistake as rarely as the present ones (13 times), the retrained networks keep only their gain with a television and with people talking, and lose some with noise. More real voices from India are the way on; see `wakeword/README.md`.
+
+Of short phrases made to sound alike ("hey Ivy", "hey already", or the phrase broken off), 7 % wake it, in both versions. A false wake opens the microphone for a few seconds, shows it, and ends by itself when no request follows. Nothing is saved from it.
+
+### Rounds of training
+
+First half, normal level of each.
+
+| Version | Missed: quiet | Television 10 dB | Cheap microphone | False wakes per hour |
+|---|---|---|---|---|
+| In the app | 7 % | 37 % | 14 % | 0.5 |
+| 1: television, more Indian pronunciations | 3 % | 16 % | 9 % | 2.8 |
+| 2: what fooled it is shown more often | 4 % | 24 % | 19 % | 1.2 |
+| 3: the mean of 1 and 2, stricter level | 4 % | 26 % | 24 % | 0.6 |
+| 4: cheap microphones, and the mean with 3 | 4 % | 25 % | 18 % | 0.5 |
+
+On the first half round 4 was better almost everywhere at the same number of false wakes. The second half did not confirm that. That is why there are two.
 
 ### Work for the processor
 
 1.5 % of one core of the development computer in the Kotlin version, for a sound in which the phrase comes every two seconds. In ordinary quiet the second network rests and it is about a third of that. The Kotlin engine gives the same numbers as the training, within 0.004, however the sound is cut up; the phrase is found as surely after 30 seconds of quiet as at once.
 
-## Speech to text on the hub
+## Words and meaning
 
-40 recordings each of many different people, evenly picked from public test sets (FLEURS for Hindi and Telugu, LibriSpeech for English). Whisper base for English, small models of their own for the other two. The range is where the true value lies with 95 % certainty for speech like this.
-
-| Language | Words | Wrong words | Range | Wrong letters |
-|---|---|---|---|---|
-| English | 749 | 6 % | 4 to 8 % | 3 % |
-| Hindi, language given | 940 | 18 % | 14 to 24 % | 9 % |
-| Telugu, language given | 701 | 32 % | 26 to 38 % | 15 % |
-| Hindi, language guessed | 940 | 19 % | 14 to 26 % | 11 % |
-| Telugu, language guessed | 701 | 44 % | 33 to 55 % | 28 % |
-
-Voice requests tell the hub the chosen language. The guess was wrong for 6 of 40 Telugu recordings and 2 of 40 Hindi ones; it still matters for recordings, whose language nobody chooses. These are long sentences from encyclopaedias, read aloud. Short requests should do better, but that was not measured. Telugu joins words, which makes this measure look worse than reading the text does. A minute of Hindi or Telugu took one and a half to two minutes on this computer while it was busy with other work.
+Now in a report of their own: [how well it understands English, Hindi and Telugu](ORIVY_VOICE_LANGUAGE_EVALUATION.md). In short: of requests spoken by computer voices that nobody had tuned the rules for, 54 % in English, 70 % in Hindi and 78 % in Telugu were done entirely right in a quiet room, against 47, 41 and 37 % in the version before. Of 340 recorded refusals none was taken for a yes; before, five were.
 
 ## The app on the emulator
 
@@ -93,13 +101,37 @@ Android 16, the finished release build, requests spoken by a Windows voice into 
 | The rules for Hindi and Telugu on the phone's JavaScript engine | 135 written sentences, each with the same result as in the unit tests |
 | Waiting | 1.3 to 1.6 % of one core of the computer, 162 to 166 MB for the whole app |
 
-In the run of 28 December three checks failed at first (the spoken task, the question before deleting, a request in the background). The emulator had lost sound, at least in the first two, and "at nine" was missing. Repeated on a fresh app, all passed.
+### Build 5, 29 December
+
+The rows above were run again with build 5, and these are new. Everything on the Android 16 emulator, release build.
+
+| Check | Result |
+|---|---|
+| The battery saver is turned on, then off | Listening pauses, the notification says why, and it goes on afterwards |
+| Android's deep sleep (doze) | It still hears the phrase and carries out the request |
+| Ten minutes with the screen off, a request about every half minute | 18 of 18 heard; it never claimed to listen without a microphone; memory 88 to 97 MB |
+| Android kills the app | Back after a second, and the next request was really heard, without opening ORIVYN, with and without the assistant role. The kill came seconds after use. After hours Android may decide differently |
+| Restart, three times in a row | Says that it is off; opening ORIVYN brings it back |
+| Notification compared with the real microphone, after opening ORIVYN twelve times | The same every time |
+| "Interrupt" while it speaks | Silent within a second |
+| A spoken "yes" after "Delete the task?" | Deleted, four of four |
+| As the phone's assistant, without listening in the background: leaving ORIVYN while it waits, and in the middle of a request | The microphone closes, both times |
+| A request to the assistant's panel | Carried out |
+
+**Two faults found by this run, both corrected:**
+
+- With ORIVYN as the phone's assistant and listening in the background turned *off*, the microphone stayed open after ORIVYN was left, for as long as it was watched (45 s). This had been so since the first version of Orivy Voice. Without the assistant role it closed after 0.2 s.
+- After a restart the notification once said "Not listening" although the microphone was on. The text was compared with an older one and not renewed. In another order it could have said "Listening" when nobody listened.
+
+**What failed on the way.** The emulator swallows up to several seconds of sound, nearly always when the microphone has only just opened. In the complete runs 3 to 5 checks failed because of that, because the script then said a request twice (two tasks of the same name, and ORIVYN rightly asked which), or because of the order of its steps. Each was looked into and passed when it was repeated with its sound complete. There is no single run in which everything passed. The script now measures the loss of every request.
 
 **How far to trust this.** The emulator's sound driver at times replaces up to several seconds of sound with silence. The script counts the gaps and says a request again when more than half a second was lost. While the computer was busy with something else, one phrase in the run was not heard. On the way the run found real faults, all corrected: amounts in words, "rupees" kept as the currency, a reason that was wrong when the microphone was switched off, and an empty strip on the assistant's panel.
 
 ### The 32-bit app, as for the Galaxy A13 5G
 
-The finished phone file on Android 11, 32-bit. It installs over the version before. "Hey Orivy" is heard. That Android has no speech recogniser of its own that works on the phone, so Whisper writes the words down: right, but after **68 seconds**, because the emulator translates every ARM instruction. This says nothing about the time on a phone, only that a phone without its own recogniser will be slower than the 5 seconds above. For the test, the ARM libraries had to be unpacked by hand, because the emulator calls itself an x86 device first; a phone does not need that. The older everyday features: 13 of 13.
+**Build 5, 29 December.** It installs over the version before and keeps what was saved. Speech reaches it ("I hear you"), it listens in the background with its notification, and the microphone closes when it is left. The phrase woke it in **12 of 24** calls, in every mode. Every call that was measured had gaps in its sound (0.1 to 0.3 s in a call of 1.7 s), because this emulator delivers it late, and the networks are the same as in the Android 16 app, which heard 18 of 18. So this says little about a phone, but a whole request from the phrase to the task was not seen in this build. The first 20 calls on the phone (row 1 of the [test plan](ORIVY_VOICE_RELIABILITY.md)) will show it.
+
+**The version before, 27 and 28 December.** The finished phone file on Android 11, 32-bit. It installs over the version before. "Hey Orivy" is heard. That Android has no speech recogniser of its own that works on the phone, so Whisper writes the words down: right, but after **68 seconds**, because the emulator translates every ARM instruction. This says nothing about the time on a phone, only that a phone without its own recogniser will be slower than the 5 seconds above. For the test, the ARM libraries had to be unpacked by hand, because the emulator calls itself an x86 device first; a phone does not need that. The older everyday features: 13 of 13.
 
 ### The features from before
 
@@ -109,6 +141,6 @@ The whole older run (`journeys.py`, 17 parts, with a separate test hub): 56 of 5
 
 - **A real phone and a real person's voice, beyond the first use above.** Distance, noise, a pocket, a car, Bluetooth.
 - **Battery use.** An emulator cannot tell.
-- What Samsung's power saving does to the listening after hours. ORIVYN's settings say how to exempt it.
-- Spoken requests in Hindi and Telugu through the whole app. The rules have unit tests, and the words were measured above. Nobody who speaks these languages has checked the rules, and everyday wordings will be missing. A task written in English letters is not found by its name in Hindi or Telugu letters ("Call the bank" by "बैंक").
+- Build 5 on the Galaxy A13 5G, and what Samsung's power saving does to the listening after hours. ORIVYN's settings say how to exempt it.
+- Spoken requests in Hindi and Telugu through the whole app in one piece. The parts were measured one after the other: recogniser, then rules. Nobody who speaks these languages has checked them.
 - **iPhone:** the app builds with it (run 52191041590 on GitHub, 28 December), starts in the simulator, and the phrase engine gives the numbers of the training on a Mac. Nobody has spoken to it. An optimised build of the engine needs 51 ms for 2.5 s of sound on that Mac (run 52305996999), and the test fails if it cannot keep up.

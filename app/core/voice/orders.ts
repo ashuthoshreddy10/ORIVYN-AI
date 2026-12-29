@@ -13,7 +13,7 @@ export type Small = 'thanks' | 'repeat' | 'help' | 'undo' | 'end' | 'no' | 'yes'
 export type Order =
   | { do: 'stop' | 'record' | 'pay' | 'reminders' } | { do: 'timer'; minutes: number } | { do: 'note'; body: string } | { do: 'add'; title: string }
   | { do: 'expense'; amount: number; currency: string | null; on: string | null; merchant: string; /** Said as spending, with its currency. */ sure: boolean }
-  | { do: 'delete' | 'unremind' | 'move'; what: string } | { do: 'complete'; what: string; /** Names a task, and is not just news. */ sure: boolean } | { do: 'deleteExpense' } | { do: 'screen'; screen: ScreenName } | { do: 'open'; what: string; /** "Show" may also be a question. */ sure: boolean }
+  | { do: 'delete' | 'unremind' | 'move'; what: string } | { do: 'complete'; what: string; /** Names a task, and is not just news. */ sure: boolean } | { do: 'deleteExpense' | 'deleteSaved' } | { do: 'screen'; screen: ScreenName } | { do: 'open'; what: string; /** "Show" may also be a question. */ sure: boolean }
   | { do: 'dial'; phone: string };
 
 /** One spelling for comparing: no dot under a letter, one nasal sign, no joiners, 0-9. Never shown and never saved. */
@@ -48,7 +48,7 @@ const SMALL: [Small, RegExp][] = ([
   ['repeat', '(?:फिर से|दोबारा|एक बार और) (?:बोलो|कहो|बताओ|बोलिए|बताइए)|(?:మళ్ళీ|మళ్లీ|మరోసారి|ఇంకోసారి) (?:చెప్పు|చెప్పండి)'],
   ['help', '(?:तुम|आप) क्या(?:-| )?(?:क्या )?कर सकते (?:हो|हैं)|(?:మీరు|నువ్వు) (?:ఏం|ఏమి|ఏమేమి) (?:చేయగలరు|చేయగలవు|చెయ్యగలరు|చెయ్యగలవు)|मदद|సహాయం'],
   ['undo', `(?:(?:इसे|उसे|यह) )?(?:वापस ${HI_DO}|वापस लो|वापस ले लो|पहले जैसा ${HI_DO}|अनडू ${HI_DO}|undo ${EN_DO})|(?:(?:అది|దాన్ని|ఇది) )?(?:వెనక్కి తీసుకో|వెనక్కి ${TE_DO}|పూర్వస్థితికి తీసుకురా|పూర్వస్థితికి|అన్‌డూ ${TE_DO}|undo ${TE_DO})`],
-  ['no', `नहीं|नही|ना|नहीं नहीं|(?:(?:नहीं|ना) )?(?:मत करो|मत करना|मत कीजिए|रहने दो|रहने दीजिए|छोड़ो|छोड़ दो|जाने दो|मत हटाओ|मत हटाना|मत मिटाओ)|(?:(?:नहीं|इसे|यह|वो|उसे) )?${CANCEL}(?: ${EN_DO})?|వద్దు|కాదు|లేదు|వద్దు వద్దు|(?:(?:వద్దు|కాదు) )?(?:చెయ్యొద్దు|చేయొద్దు|చేయవద్దు|చెయ్యకు|చేయకు|చేయకండి|వదిలెయ్|వదిలేయ్|వదిలేయండి|వదిలెయ్యి|తొలగించవద్దు|తొలగించొద్దు|తొలగించకు|తీసేయకు|తీయొద్దు)|(?:(?:వద్దు|అది|దాన్ని|ఇది) )?${CANCEL}(?: ${EN_DO})?|no`],
+  ['no', `नहीं|नही|ना|नहीं नहीं|(?:(?:नहीं|ना) )?(?:मत करो|मत करना|मत कीजिए|रहने दो|रहने दीजिए|छोड़ो|छोड़ दो|जाने दो|मत हटाओ|मत हटाना|मत मिटाओ)|(?:(?:नहीं|इसे|यह|वो|उसे) )?${CANCEL}(?: ${EN_DO})?|వద్దు|కాదు|లేదు|వద్దు వద్దు|(?:(?:వద్దు|కాదు) )?(?:చెయ్యొద్దు|చేయొద్దు|చేయవద్దు|చెయ్యకు|చేయకు|చేయకండి|వదిలెయ్|వదిలే|వదిలి|వదిలేయ్|వదిలేయండి|వదిలెయ్యి|తొలగించవద్దు|తొలగించొద్దు|తొలగించకు|తీసేయకు|తీయొద్దు)|(?:(?:వద్దు|అది|దాన్ని|ఇది) )?${CANCEL}(?: ${EN_DO})?|no`],
   ['end', 'बस|चुप|चुप हो जाओ|चुप रहो|रुको|रुक जाओ|बंद करो|बंद कर दो|कुछ नहीं|और कुछ नहीं|ఆపు|ఆగు|ఆపండి|ఆగండి|చాలు|ఇక చాలు|ఏమీ లేదు|ఇంకేం లేదు|నిశ్శబ్దం'],
   ['yes', `(?:(?:${YES}) ?)+(?:${HI_DO}|${TE_DO})?|${HI_DO}|${TE_DO}`],
 ] as [Small, string][]).map(([k, r]) => [k, whole(r)]);
@@ -114,7 +114,7 @@ const LAST = w('पिछला|पिछली|पिछले|आखिरी|
 const LINK = 'को|का|की|के|वाला|वाली|वाले|मेरा|मेरी|मेरे|अपना|अपनी|अपने|उस|इस|पर|में|से|लिए|तक|भी|और|नाम|कृपया|प्लीज|प्लीज़|please|ज़रा|जरा|అనే|అని|నా|నాకు|నన్ను|నేను|ఆ|ఈ|ను|ని|కు|కి|లో|యొక్క|దయచేసి|ప్లీజ్|గురించి|సంబంధించిన|కూడా|మరియు|के बारे|बारे|मुझे|कि|है|हैं|गया|गई';
 const drop = (s: string, ...parts: (RegExp | string)[]): string => parts.reduce<string>((x, p) => x.replace(typeof p === 'string' ? new RegExp(w(p).source, 'gu') : new RegExp(p.source, 'gu'), ' '), s).replace(/\s+/g, ' ').trim();
 function named(s: string, ...without: (RegExp | string)[]): string {
-  const rest = drop(s, ...without);
+  const rest = drop(s.replace(/(?<=[\p{L}\p{M}]{2})(?=वाल[ाीे](?![\p{L}\p{M}]))/gu, ' '), ...without);
   if (IT.test(rest)) return 'it';
   const last = LAST.test(rest), name = drop(rest, LAST, LINK, YES);
   if (name && !IT.test(name)) return name;
@@ -144,10 +144,12 @@ const NOTE = [
 const ADD_HEAD = spelled('^(?:(?:एक |नया |नई )?(?:टास्क|काम|task)|(?:ఒక |కొత్త )?(?:టాస్క్|పని|task)) (?:जोड़ो|जोड़ दो|बनाओ|बना दो|लिखो|डालो|ऐड करो|add करो|జోడించు|చేర్చు|పెట్టు|యాడ్ చెయ్యి|యాడ్ చేయి|క్రియేట్ చెయ్యి)[:,]?\\s+(.+)$');
 const ADD_TAIL = spelled('^(.+?)\\s+(?:(?:(?:का|को|की|के) )?(?:(?:एक |नया )?(?:टास्क|काम|task)|(?:मेरी )?(?:टास्क |to-?do )?(?:लिस्ट|सूची|list) में)|(?:(?:అని|అనే) )?(?:(?:ఒక |కొత్త )?(?:టాస్క్|పని|పనిని|task)|(?:నా )?(?:టాస్క్ |పనుల )?(?:లిస్ట్\u200C?లో|జాబితాలో)))$');
 const ADD_END = new RegExp(`(?:${ADD.source}|${ADD_EN.source})$`, 'u');
-const THINGS = 'नोट|नोट्स|दस्तावेज|फाइल|पीडीएफ|pdf|note|file|document|నోట్|నోట్‌ను|పత్రం|పత్రాన్ని|ఫైల్|ఫైల్‌ను|డాక్యుమెంట్|డాక్యుమెంట్‌ను|పిడిఎఫ్';
+const THINGS = 'नोट|नोट्स|नोट्स|रिकॉर्डिंग|फोटो|फ़ोटो|రికార్డింగ్|ఫోటో|నోట్స్|दस्तावेज|फाइल|पीडीएफ|pdf|note|file|document|నోట్|నోట్‌ను|పత్రం|పత్రాన్ని|ఫైల్|ఫైల్‌ను|డాక్యుమెంట్|డాక్యుమెంట్‌ను|పిడిఎఫ్';
 
 /** What the money was for, without the small words around it. */
 export const merchantOf = (raw: string): string => keep(raw, SPENT, GAVE, w(`${EXPENSE}|मैंने|मैने|हमने|मेरे|मेरा|पर|में|को|का|की|के|के लिए|लिए|है|हैं|था|थे|एक|ने|से|నేను|నా|మేము|కోసం|కు|కి|లు|మీద|పై|లో|కొరకు|అని|लिखो|लिख दो|लिख लो|जोड़ो|जोड़ दो|डालो|नोट करो|नोट कर लो|రాయి|రాసుకో|జోడించు|చేర్చు`)).replace(/(?<=[\p{L}\p{M}]{3})(?:కి|కు)$/u, '');
+/** "Do not delete it", in the many ways the two languages have for that. */
+export const forbids = (raw: string): boolean => { const s = fold(raw); return w('मत|न|ना').test(s) && w('(?:हटाओ|हटाना|हटाइए|मिटाओ|मिटाना|करो|करना|कीजिए|भेजो|भेजना|बदलो|बदलना|खोलो|जोड़ो)').test(s) || new RegExp(flat('(?:తొలగించ|తీసేయ|తీసెయ్య|చేయ|చెయ్య|పంప|మార్చ|తెరవ|పెట్ట)[\\p{L}\\p{M}]*?(?:వద్దు|ొద్దు|కు|కండి)(?![\\p{L}\\p{M}])'), 'u').test(s); };
 /** Ends like something to be done, and asks nothing. Only then is a model worth its time. */
 export const soundsLikeOrder = (raw: string): boolean => { const s = fold(raw); return !/\?\s*$/.test(raw) && !ASKS.test(s) && !NOT.test(s) && /(?:ो|िए|िये|ना|ండి|య్యి|ేయి|ెయ్|ేయ్|ట్టు|ంచు|కో|ర్చు|ాలి)$/u.test(s); };
 
@@ -185,6 +187,7 @@ export function orderOf(raw: string, now: Date): Order | null {
 
   if (DELETE.test(s) || (CANCELS.test(s) && w(TASK).test(s))) {
     if (w(EXPENSE).test(s) && !w(TASK).test(s)) return drop(s, DELETE, EXPENSE, LAST, LINK) ? null : { do: 'deleteExpense' };
+    if (w(THINGS).test(s) && !w(TASK).test(s)) return { do: 'deleteSaved' };
     return { do: 'delete', what: named(s, DELETE, CANCELS, TASK) };
   }
   if (opens) {

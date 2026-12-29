@@ -1,7 +1,7 @@
 /** What Orivy Voice shows. Every word and movement here comes from the state the session is really in. */
 import { requestRecordingPermissionsAsync } from 'expo-audio';
 import { useRouter } from 'expo-router';
-import { AudioLines, Check, Mic, MicOff, X } from 'lucide-react-native';
+import { AudioLines, Check, Hand, Mic, MicOff, X } from 'lucide-react-native';
 import { useEffect, type ReactNode } from 'react';
 import { AccessibilityInfo, Linking, Platform, Pressable, ScrollView, View, type ViewStyle } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
@@ -9,7 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { isActive, type VoiceState } from '@core/voice/states';
 import { trouble } from '@/lib/app';
 import { radius, space, useTheme } from '@/lib/theme';
-import { clearReply, refreshStatus, stopTalking, talk, tellVoice, useVoice } from '@/lib/voice';
+import { clearReply, enough, interrupt, refreshStatus, setVoice, stopTalking, talk, tellVoice, useVoice } from '@/lib/voice';
 import { Rich } from './conversation';
 import { Button, confirm, IconButton, problem, T } from './kit';
 
@@ -17,7 +17,7 @@ const TITLE: Record<VoiceState, string> = {
   DISABLED: '', IDLE: '', ARMED: '', STOPPED: '', WAKE_WORD_DETECTED: 'Yes?', ACTIVATION_FEEDBACK: 'Yes?', LISTENING: 'I am listening', TRANSCRIBING: 'Writing it down', UNDERSTANDING: 'Thinking', PLANNING_ACTION: 'Thinking',
   AWAITING_CONFIRMATION: 'Shall I?', EXECUTING: 'Doing it', RESPONDING: 'Answering', FOLLOW_UP: 'Anything else?', INTERRUPTED: 'Paused', ERROR: 'That did not work',
 };
-const WHY: Record<string, string> = { call: 'A call has the microphone.', 'microphone taken': 'Another app has the microphone, or it is switched off in quick settings.', recording: 'The recorder has the microphone.', microphone: 'The microphone did not answer.', transcription: 'The words could not be written down. Check Orivy Voice in Settings.', understanding: 'Please try again.', action: 'Nothing was changed. Please try again.' };
+const WHY: Record<string, string> = { call: 'A call has the microphone.', restarted: 'Android had stopped it. Open ORIVYN once to go on.', 'microphone taken': 'Another app has the microphone, or it is switched off in quick settings.', recording: 'The recorder has the microphone.', microphone: 'The microphone did not answer.', transcription: 'The words could not be written down. Check Orivy Voice in Settings.', understanding: 'Please try again.', action: 'Nothing was changed. Please try again.' };
 const HEARS = new Set<VoiceState>(['LISTENING', 'FOLLOW_UP', 'AWAITING_CONFIRMATION']);
 const WORKS = new Set<VoiceState>(['TRANSCRIBING', 'UNDERSTANDING', 'PLANNING_ACTION', 'EXECUTING']);
 
@@ -49,7 +49,7 @@ export function VoicePanel() {
   return (
     <Rise style={{ position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: t.raised, borderTopLeftRadius: radius.l, borderTopRightRadius: radius.l, borderTopWidth: 1, borderColor: t.line, paddingBottom: inset.bottom + space.m, paddingTop: space.s, elevation: 12, boxShadow: '0 -4px 24px rgba(0,0,0,0.14)' }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: space.l + 4, paddingRight: space.s }}>
-        <T testID="voice-state" as="title" accessibilityLiveRegion="polite" style={{ flex: 1 }}>{failed ? TITLE.ERROR : active ? TITLE[state] : 'Orivy'}</T>
+        <T testID="voice-state" as="title" accessibilityLiveRegion="polite" style={{ flex: 1 }}>{failed ? TITLE.ERROR : !active ? 'Orivy' : view.hears && state === 'LISTENING' ? 'I hear you' : TITLE[state]}</T>
         <IconButton icon={X} label={active ? 'Stop' : 'Close'} onPress={close} />
       </View>
       <ScrollView style={{ maxHeight: 340 }} contentContainerStyle={{ paddingHorizontal: space.l + 4, gap: space.m, paddingBottom: space.s }}>
@@ -60,6 +60,11 @@ export function VoicePanel() {
         {asks && <View style={{ flexDirection: 'row', gap: space.s }}><Button title="Yes" icon={Check} onPress={() => tellVoice('yes')} style={{ flex: 1 }} /><Button title="No" kind="quiet" onPress={() => tellVoice('no')} style={{ flex: 1 }} /></View>}
       </ScrollView>
       {active && <Wave state={state} />}
+      {(view.hears || state === 'RESPONDING') && (
+        <View style={{ flexDirection: 'row', gap: space.s, paddingHorizontal: space.l + 4, paddingTop: space.s }}>
+          {view.hears ? <Button testID="voice-enough" title="That was all" icon={Check} kind="quiet" onPress={enough} style={{ flex: 1 }} /> : <Button testID="voice-interrupt" title="Interrupt" icon={Hand} kind="quiet" onPress={interrupt} style={{ flex: 1 }} />}
+        </View>
+      )}
       {!active && (
         <View style={{ flexDirection: 'row', gap: space.s, paddingHorizontal: space.l + 4, paddingTop: space.s }}>
           <Button title="Talk" icon={Mic} onPress={() => void askToTalk()} style={{ flex: 1 }} />
@@ -82,9 +87,9 @@ function Rise({ style, children }: { style: ViewStyle; children: ReactNode }) {
 }
 async function undo(): Promise<void> { await talk(); tellVoice('undo'); }
 
-/** Bars that follow the microphone's real level while it listens, one slow pulse while it works, and rest while it speaks. */
+/** Bars that follow the real level of the microphone while it listens and of the phone's voice while that speaks, and one slow pulse while it works. */
 function Wave({ state }: { state: VoiceState }) {
-  const level = useVoice((v) => v.level), hears = HEARS.has(state), works = WORKS.has(state);
+  const level = useVoice((v) => v.level), speaks = useVoice((v) => v.speaking), hears = HEARS.has(state) || speaks, works = WORKS.has(state);
   return (
     <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden style={{ height: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, marginTop: space.s }}>
       {SHAPE.map((w, i) => <Bar key={i} size={hears ? 5 + level * w * 40 : 5} pulse={works} at={i} />)}
@@ -101,12 +106,13 @@ function Bar({ size, pulse, at }: { size: number; pulse: boolean; at: number }) 
 }
 
 /** One line that says whether the microphone waits for the phrase. */
-export function ListeningLine({ onPress }: { onPress?: () => void }) {
+export function ListeningLine({ onPress, canStop }: { onPress?: () => void; canStop?: boolean }) {
   const t = useTheme(), s = useVoice((v) => v.status), view = useVoice((v) => v.view), text = statusText(s, isActive(view.state)), on = (s.waiting && !s.deaf) || isActive(view.state), Icon = on ? AudioLines : MicOff;
   return (
     <Pressable testID="voice-status" disabled={!onPress} onPress={onPress} accessibilityRole={onPress ? 'button' : 'text'} accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, padding: space.m + 2, borderRadius: radius.m, backgroundColor: on ? t.wash : t.sunk }}>
       <Icon size={20} color={on ? t.accent : t.faint} />
       <T as="strong" tone={on ? 'accent' : 'soft'} style={{ flex: 1 }}>{text}</T>
+      {canStop && <IconButton testID="voice-off" icon={MicOff} label="Stop listening for “Hey Orivy”" onPress={() => void setVoice({ on: false, background: false }).catch(problem)} />}
     </Pressable>
   );
 }
@@ -116,7 +122,7 @@ export function statusText(s: Status, talking: boolean): string {
   if (s.waiting && s.deaf) return 'The microphone gives no sound. Is it switched off in quick settings?';
   if (s.waiting) return s.service ? 'Listening for “Hey Orivy”, also in the background' : 'Listening for “Hey Orivy” while ORIVYN is open';
   if (!s.microphone) return 'Not listening. The microphone is not allowed.';
-  const why: Record<string, string> = { charging: 'Not listening until the phone charges', screen: 'Not listening until the screen is on', 'battery saver': 'Paused by the battery saver', call: 'Paused during the call', recording: 'Paused while ORIVYN records', 'microphone taken': 'Paused. Another app has the microphone, or it is switched off in quick settings', failed: 'Not listening. The microphone did not answer' };
+  const why: Record<string, string> = { charging: 'Not listening until the phone charges', screen: 'Not listening until the screen is on', 'battery saver': 'Paused by the battery saver', call: 'Paused during the call', recording: 'Paused while ORIVYN records', 'microphone taken': 'Paused. Another app has the microphone, or it is switched off in quick settings', restarted: 'Paused. Android had stopped it. It goes on now that ORIVYN is open', failed: 'Not listening. The microphone did not answer. It is tried again by itself' };
   return (s.paused && why[s.paused]) || 'Not listening';
 }
 export const canBackground = Platform.OS === 'android';

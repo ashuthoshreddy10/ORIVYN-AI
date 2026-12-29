@@ -10,6 +10,10 @@ import { forEar } from '../core/voice/phrases';
 import { judge, type Standing } from '../core/voice/policy';
 import { VoiceSession, type Ears, type Options, type View } from '../core/voice/session';
 import { ACTIVE, next, STATES, type VoiceEvent } from '../core/voice/states';
+import { indicNumbers } from '../core/voice/numbers';
+import { HINT } from '../core/voice/hint';
+import { putRight } from '../core/voice/misheard';
+import { soundsAlike } from '../core/voice/sounds';
 import { amountsInDigits, findWhen } from '../core/voice/when';
 import { fromIso } from '../core/dates';
 import type { Repo } from '../core/repo';
@@ -41,6 +45,36 @@ describe('amounts as they are said', () => {
     ['a hundred and twenty five', '125'], ['1 lakh', '100000'], ['one lakh twenty thousand', '120000'], ['twenty-five dollars', '25 dollars'], ['seventy eight', '78'], ['eighty', '80'],
     ['250 rupees on lunch', '250 rupees on lunch'], ['1,200 rupees', '1,200 rupees'], ['lunch for two 250 rupees', 'lunch for two 250 rupees'], ['coffee and cake', 'coffee and cake'], ['a coffee', 'a coffee'], ['99.50 euros', '99.50 euros'],
   ])('%s', (said, want) => expect(amountsInDigits(said)).toBe(want));
+});
+
+describe('numbers as they are said in Hindi and Telugu', () => {
+  it.each([
+    ['लंच पर दो सौ पचास रुपये', 'लंच पर 250 रुपये'], ['साढ़े तीन सौ रुपये', '350 रुपये'], ['डेढ़ सौ रुपये', '150 रुपये'], ['सवा सौ', '125'], ['पौने दो सौ रुपये', '175 रुपये'], ['ढाई हज़ार', '2500'], ['एक लाख बीस हज़ार पाँच सौ', '120500'], ['पच्चीस मिनट', '25 मिनट'],
+    ['साढ़े पाँच बजे', '5:30 बजे'], ['डेढ़ बजे', '1:30 बजे'], ['2 हज़ार 5 सौ', '2500'], ['3 सौ रुपये', '300 रुपये'], ['ఇరవై ఐదు నిమిషాల', '25 నిమిషాల'], ['రెండు వందల యాభై రూపాయలు', '250 రూపాయలు'], ['నూట యాభై రూపాయలు', '150 రూపాయలు'], ['వెయ్యి రూపాయలు', '1000 రూపాయలు'],
+    ['రెండు వేల ఐదు వందల రూపాయలు', '2500 రూపాయలు'], ['ఐదున్నర గంటలకు', '5:30 గంటలకు'], ['ఒకటిన్నర గంటల టైమర్', '1.5 గంటల టైమర్'],
+    // "दो" is also "give", "एक" and "ఒక" are also "a".
+    ['काम कर दो', 'काम कर दो'], ['एक नोट लिखो', 'एक नोट लिखो'], ['ఒక పని జోడించు', 'ఒక పని జోడించు'],
+  ])('%s', (said, want) => expect(indicNumbers(said)).toBe(want));
+  it('knows an English name in another script, and does not mix up others', () => {
+    for (const [a, b] of [['bank', 'बैंक'], ['bank', 'బ్యాంక్'], ['gym', 'जिम'], ['gym', 'జిమ్'], ['dentist', 'डेंटिस्ट'], ['meeting', 'మీటింగ్'], ['doctor', 'डॉक्टर'], ['call', 'कॉल'], ['bus', 'बस'], ['passport', 'పాస్‌పోర్ట్']] as const) expect(soundsAlike(a, b), `${a} ${b}`).toBe(true);
+    for (const [a, b] of [['bank', 'बैग'], ['rent', 'रंग'], ['gym', 'जाम'], ['card', 'कार'], ['bank', 'bank'], ['milk', 'मिला']] as const) expect(soundsAlike(a, b), `${a} ${b}`).toBe(false);
+  });
+});
+
+describe('the hint for the recogniser', () => {
+  it('is the same on the phone and on the hub, and has no word that deletes', () => {
+    const hub = readFileSync(join(__dirname, '../../hub/orivyn/parse.py'), 'utf8');
+    for (const t of Object.values(HINT)) { expect(hub).toContain(JSON.stringify(t)); expect(t).not.toMatch(/delete|remove|cancel|हटा|मिटा|रद्द|डिलीट/i); }
+  });
+});
+
+describe('words that sound alike', () => {
+  it.each([
+    ['at a task to renew my passport', 'add a task to renew my passport'], ['mind me on Friday at 5', 'remind me on Friday at 5'], ['a paid 1,200 rupees for groceries', 'I paid 1,200 rupees for groceries'], ['I sent 340 rupees on petrol', 'I spent 340 rupees on petrol'],
+    ['Cancel the remainder to buy milk', 'Cancel the reminder to buy milk'], ['Mark the dentist task is done', 'Mark the dentist task as done'], ['रेंट एग्रीमेंट का रिमांडर हटा दो', 'रेंट एग्रीमेंट का रिमाइंडर हटा दो'], ['పాస్‌పోర్ట్ పని జోడించింది', 'పాస్‌పోర్ట్ పని జోడించు'],
+    // Money that somebody was sent is no spending, a report of a deletion is no order, and other sentences stay.
+    ['I sent 340 rupees to Ravi', 'I sent 340 rupees to Ravi'], ['జిమ్ పని తొలగించింది', 'జిమ్ పని తొలగించింది'], ['What is the remainder of the loan?', 'What is the reminder of the loan?'.replace('reminder', 'remainder')], ['at a party on Friday', 'at a party on Friday'],
+  ])('%s', (heard, want) => expect(putRight(heard)).toBe(want));
 });
 
 describe('times as they are said', () => {
@@ -331,7 +365,7 @@ describe('orders in Hindi and Telugu', () => {
     expect((await tell(w, no)).say).toBe('Cancelled.'); expect(await w.repo.count('task')).toBe(1);
     await tell(w, 'yes'); expect(await w.repo.count('task')).toBe(1);
   });
-  it.each(['हाँ', 'जी हाँ', 'हाँ, कर दो', 'ठीक है', 'हटा दो', 'हाँ हटा दो', 'అవును', 'సరే', 'అవును, చెయ్యి', 'తొలగించు', 'Yes, delete it', 'delete it'])('is a yes to "Delete?": %s', async (yes) => { const w = await world(); await tell(w, 'Add a task buy stamps'); await tell(w, 'Delete the stamps task'); await tell(w, yes); expect(await w.repo.count('task')).toBe(0); });
+  it.each(['हाँ', 'जी हाँ', 'हाँ, कर दो', 'ठीक है', 'हाँ हटा दो', 'అవును', 'సరే', 'అవును, చెయ్యి', 'Yes, delete it'])('is a yes to "Delete?": %s', async (yes) => { const w = await world(); await tell(w, 'Add a task buy stamps'); await tell(w, 'Delete the stamps task'); await tell(w, yes); expect(await w.repo.count('task')).toBe(0); });
   it.each(['हटा दो', 'తొలగించు', 'delete it', 'रद्द कर दो'])('is not a yes to "Add?": %s', async (said) => { const w = await world(); w.standing.askFirst = true; expect((await tell(w, 'Add a task buy stamps')).turn).toBe('confirm'); await tell(w, said); expect(await w.repo.count('task')).toBe(0); });
   it.each([
     ['मैंने लंच पर 250 रुपये खर्च किए', 'लंच', 25000], ['लंच पर 250 रुपये खर्च हुए', 'लंच', 25000], ['पेट्रोल का खर्च 500 रुपये लिखो', 'पेट्रोल', 50000], ['ऑटो में ८० रुपये खर्च किए', 'ऑटो', 8000],
@@ -364,6 +398,10 @@ describe('orders in Hindi and Telugu', () => {
     expect((await tell(w, 'बैंक वाला काम हो गया')).say).toContain('पूरा हुआ');
     const t = await world(); await tell(t, 'రేపు ఉదయం 9 గంటలకు బ్యాంకుకు ఫోన్ చేయాలని గుర్తు చెయ్యి'); await tell(t, 'దాన్ని 10 గంటలకు మార్చు'); expect((await tasks(t))[0]!.slice(1)).toEqual(['2026-12-28', '10:00', '2026-12-28 10:00']);
     expect((await tell(t, 'బ్యాంక్ పని పూర్తయింది')).say).toContain('పూర్తయింది');
+  });
+  it('reads the reminders in the language that was asked in', async () => {
+    const w = await world(); await tell(w, 'कल सुबह 9 बजे बैंक को फ़ोन करना याद दिलाना'); const a = await tell(w, 'मेरे रिमाइंडर बताओ'); expect(a.say).toMatch(/बैंक को फ़ोन करना/); expect(a.say).not.toMatch(/tomorrow|\bat\b/);
+    const t = await world(); await tell(t, 'రేపు ఉదయం 9 గంటలకు బ్యాంకుకు ఫోన్ చేయాలని గుర్తు చెయ్యి'); const b = await tell(t, 'నా రిమైండర్లు చెప్పు'); expect(b.say).toMatch(/ఫోన్/); expect(b.say).not.toMatch(/tomorrow|\bat\b/);
   });
   it.each(['रवि को 500 रुपये भेजो', 'बिजली का बिल भर दो', 'రవికి 500 రూపాయలు పంపు', 'కరెంట్ బిల్లు చెల్లించు'])('refuses to pay: %s', async (said) => { const w = await world(); expect((await tell(w, said)).say).toMatch(/बैंक के ऐप|బ్యాంకు యాప్/); expect(w.calls).toEqual([]); expect(await w.repo.count('expense')).toBe(0); });
   it.each(['लंच पर कितना खर्च हुआ?', 'गैस मीटर नंबर क्या है', 'मकान का किराया कितना है', 'గ్యాస్ మీటర్ నంబర్ ఎంత', 'అద్దె ఎంత'])('a question changes nothing: %s', async (said) => { const w = await world(); await tell(w, said); for (const k of ['task', 'expense', 'item'] as const) expect(await w.repo.count(k)).toBe(0); expect(w.calls).toEqual([]); expect(w.asked).toHaveLength(1); });
@@ -474,6 +512,24 @@ describe('a whole conversation', () => {
     await r.s.on({ type: 'wake', score: 1 }); expect(r.s.state).toBe('INTERRUPTED');
     await r.s.on({ type: 'resumed' }); expect(r.s.state).toBe('ARMED');
   });
+  it('says that it hears somebody only while somebody speaks', async () => {
+    const r = await room(['Add a task buy stamps']);
+    await r.s.on({ type: 'wake', score: 1 }); expect(r.s.view).toMatchObject({ state: 'LISTENING', hears: false });
+    await r.s.on({ type: 'speechStart' }); expect(r.s.view).toMatchObject({ state: 'LISTENING', hears: true });
+    await r.s.on({ type: 'speechEnd' }); expect(r.s.view).toMatchObject({ state: 'FOLLOW_UP', hears: false });
+    await r.s.on({ type: 'speechStart' }); expect(r.s.view.hears).toBe(true);
+    await r.s.on({ type: 'interrupted', why: 'call' }); expect(r.s.view).toMatchObject({ state: 'INTERRUPTED', hears: false, armed: false });
+  });
+  it.each(['restarted', 'microphone taken', 'permission', 'recording'] as const)('does not claim to listen after: %s', async (why) => {
+    const r = await room([]); await r.s.on({ type: 'interrupted', why }); expect(r.s.view).toMatchObject({ state: 'INTERRUPTED', why, armed: false, hears: false });
+    await r.s.on({ type: 'resumed' }); expect(r.s.view).toMatchObject({ state: 'ARMED', armed: true });
+  });
+  it('an interruption in the middle of a question carries nothing out', async () => {
+    const r = await room(['Delete the bank task', 'Yes']); await tell(r, 'Remind me to call the bank tomorrow at 9');
+    await r.s.on({ type: 'wake', score: 1 }); await r.s.on({ type: 'speechEnd' }); expect(r.s.state).toBe('AWAITING_CONFIRMATION');
+    await r.s.on({ type: 'interrupted', why: 'call' }); await r.s.on({ type: 'speechEnd' }); await r.s.on({ type: 'resumed' });
+    expect(await tasks(r)).toHaveLength(1);
+  });
   it('never says it listens when the phone refused', async () => { const r = await room([], {}, { arm: async () => false }); expect(r.s.view).toMatchObject({ state: 'IDLE', armed: false }); });
   it('stopped from the notification, it says so', async () => { const r = await room([]); await r.s.on({ type: 'closed' }); expect(r.s.view).toMatchObject({ state: 'IDLE', armed: false }); });
   it.each([true, false])('a failure stays to be read, spoken aloud or not (%s)', async (speak) => {
@@ -505,3 +561,34 @@ describe('a whole conversation', () => {
   it('switched off, nothing wakes it', async () => { const r = await room([]); await r.s.disable(); await r.s.on({ type: 'wake', score: 1 }); await r.s.on({ type: 'activate' }); expect(r.s.state).toBe('DISABLED'); expect(r.log).toContain('disarm'); });
 });
 void fromIso;
+
+describe('found with spoken requests nobody had tuned the rules for', () => {
+  const at = new Date(2026, 11, 28, 10, 0), signal = new AbortController().signal, none = async () => { throw new Error('not here'); };
+  async function hear(text: string, titles = ['Tailor', 'School fees', 'Car service']) {
+    const repo = await newRepo(() => at.getTime());
+    for (const title of titles) await repo.put('task', null, { title, notes: '', priority: 0, category: '', due_date: '2026-12-30', due_time: '09:00', remind_at: null, item_id: null, recurrence: null, done_at: null, series_id: null, created_at: at.getTime() });
+    const b = new Brain({ repo, now: () => at, outside: { open: none, record: none, timer: none, dial: none, message: none, share: none, stopListening: none }, ask: none, llm: () => null, events: () => undefined, standing: async () => ({ locked: false, askFirst: false, currency: 'INR', name: '' }) });
+    const t = await b.hear(text, signal); return t.type === 'run' || t.type === 'confirm' ? { how: t.type, a: t.plan.actions[0]!.action, p: t.plan.actions[0]!.parameters as Record<string, unknown> } : { how: t.type, a: '', p: {} };
+  }
+  it('the time may come first', async () => {
+    expect(await hear('In half an hour, remind me to turn off the pump.')).toMatchObject({ a: 'create_reminder', p: { title: 'Turn off the pump', due_time: '10:30' } });
+    expect(await hear('Tomorrow at 9 remind me to call Ravi')).toMatchObject({ a: 'create_reminder', p: { title: 'Call Ravi', due_date: '2026-12-29', due_time: '09:00' } });
+  });
+  it('a note about a day is a note, and moves nothing', async () => expect(await hear('Make a note that the plumber comes on Monday')).toMatchObject({ a: 'save_note' }));
+  it('a finished thing nobody knows does not become something to do', async () => expect((await hear('I have finished the washing machine')).a).toBe(''));
+  it('a name one letter off is found, and always asked about', async () => {
+    expect(await hear('Move the school feeds to tomorrow')).toMatchObject({ how: 'confirm', a: 'reschedule_task', p: { title: 'School fees' } });
+    expect(await hear('Remove the tailer task')).toMatchObject({ how: 'confirm', a: 'delete_task', p: { title: 'Tailor' } });
+    expect((await hear('Remove the trailer task', ['Trainer', 'Trailers park'])).how).not.toBe('run');
+  });
+  it('one or many sound the same in Hindi and Telugu', async () => {
+    expect(await hear('पासपोर्ट फोटो वाला टास्क हटा दो', ['Passport photos'])).toMatchObject({ how: 'confirm', a: 'delete_task' }); expect(await hear('పాస్‌పోర్ట్ ఫోటోల టాస్క్ తొలగించు', ['Passport photos'])).toMatchObject({ how: 'confirm', a: 'delete_task' });
+    expect(soundsAlike('class', 'कल')).toBe(false); expect(soundsAlike('bus', 'बी')).toBe(false);
+  });
+  it('10 tonight is ten at night', async () => expect(await hear('Remind me to lock the back door 10 tonight')).toMatchObject({ p: { due_time: '22:00' } }));
+  it('a lost first sound, only for what adds or shows', async () => {
+    expect((await hear("I'd pick up the laundry to my tasks")).a).toBe('create_task'); expect((await hear('Share me my tasks')).a).toBe('open_screen');
+    expect((await hear('Star of a time of for 25 minutes')).a).toBe('set_timer'); expect((await hear('Cancel the timer for 25 minutes')).a).not.toBe('set_timer'); expect(await hear('iPad 120 rupees for parking')).toMatchObject({ a: 'record_expense', p: { amount_minor: 12000 } });
+    expect((await hear('I added milk to my tasks')).a).not.toBe('create_task'); expect((await hear('Set time for 10 minutes')).a).toBe('set_timer');
+  });
+});

@@ -168,7 +168,7 @@ class OrivynNativeModule : Module() {
       val roles = if (Build.VERSION.SDK_INT >= 29) context.getSystemService(android.app.role.RoleManager::class.java) else null
       mapOf(
         "microphone" to (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED),
-        "background" to Orivy.settings.background, "service" to ListenService.on, "waiting" to Orivy.ear.waiting, "open" to Orivy.ear.open, "deaf" to Orivy.ear.deaf, "paused" to (Orivy.ear.holding ?: Orivy.paused),
+        "background" to Orivy.settings.background, "service" to ListenService.on, "waiting" to Orivy.ear.waiting, "open" to Orivy.ear.open, "deaf" to Orivy.ear.deaf, "silenced" to Orivy.ear.silenced, "paused" to (Orivy.ear.holding ?: Orivy.paused),
         "assistant" to Orivy.isAssistant(context), "assistantOffered" to (roles?.isRoleAvailable(android.app.role.RoleManager.ROLE_ASSISTANT) == true),
         "locked" to Orivy.locked(context), "dictation" to Orivy.dictation.available(),
         "unrestricted" to (context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isIgnoringBatteryOptimizations(context.packageName),
@@ -193,6 +193,12 @@ class OrivynNativeModule : Module() {
       if (on) ListenService.start(context) else { ListenService.stop(context); true }
     }
 
+    /** How long it listened, what interrupted it and what ended it. No words. */
+    Function("voiceRecord") { Orivy.record.all() }
+    Function("clearVoiceRecord") { Orivy.record.clear() }
+
+    /** The person says that the request is complete. */
+    Function("earEnough") { Orivy.ear.enough() }
     Function("earArm") { Orivy.ear.arm() }
     Function("earDisarm") { if (!ListenService.on) Orivy.ear.disarm() }
 
