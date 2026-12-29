@@ -16,6 +16,8 @@
 
 Nothing was deployed, activated or changed on the hub.
 
+Later, on 30 December, today's model was trained as well and measured by the same rule. It is not part of this report: [result](ORIVY_VOICE_EVALUATION.md#the-next-try-result).
+
 In this report, numbers are **measured** unless they are called an estimate or not measured. No measurement was filled in or left out.
 
 ## 1. Hardware and environment

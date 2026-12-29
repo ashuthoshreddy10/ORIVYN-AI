@@ -86,6 +86,31 @@ Fixed on the evening of 29 December, after the results of the first three models
 - **No picking:** the model at the end of the training is measured, not the best of several.
 - **What the test cannot show:** whether the model leaves out words of a person who speaks freely to the app from far away. There are no such recordings. That has to be tried with real people before any use.
 
+## The next try: result
+
+Measured on 30 December, 02:24 to 03:17, on all 1036 recordings. **The trained model does not meet the rule. The current model stays.** Nothing was deployed.
+
+| | current | today's model, trained |
+|---|---|---|
+| Requests and answers understood (computer voices, 536) | 56.0% | **84.3%** |
+| Refusals taken as a yes (112) | 0 | 0 |
+| Refusals understood as a no (112) | 78 | 104 |
+| Background acted on, first 180 pieces | 0 | 0 |
+| Background acted on, 180 new pieces | 0 | 0 |
+| Background that gave words at all, 360 pieces | 360 | 8 |
+| Middle time for a recording | 1.31 s | 0.97 s: 26% faster |
+| Most memory | 273 MB | 293 MB |
+| **Wrong words, real Indian English** (80 sentences) | 8.4% | **15.6%: 7.2 points worse**, allowed is 0.5 |
+| **Wrong words, other real English** (60 sentences) | 5.0% | **16.0%: 11.0 points worse**, allowed is 0.5 |
+
+**Why it failed:** it left out 10 of the 140 sentences of real people completely; the current model left out none. In the Indian English part that is the whole difference: without the 6 lost sentences both models have 8.0% wrong words. In the other part 4 sentences were lost completely and one in half; without those five it still has 8.3% against 5.0%.
+
+**What is probably behind it, not proven:** a fifth of the examples taught it to write nothing, and real speech with an echo or from a little further away resembles those. It lost only 1 of the 536 requests by computer voices, so tests with computer voices alone would have hidden this.
+
+After this result the 140 sentences are no longer unseen by those who plan a training. Another try needs new sentences of real people for its test, fixed beforehand.
+
+Raw results, the training log and the checks of the model file: [eval/speech-models-2026-12-30](eval/speech-models-2026-12-30/report.md). The training: 3 hours, 4710 steps, not cut off, no damage found.
+
 ## Results before the training
 
 The final results for all three models are in the [final benchmark](ORIVYN_FINAL_MODEL_BENCHMARK.md). This is the older measurement of two of them.

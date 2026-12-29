@@ -1,0 +1,32 @@
+{
+ "step": 4710,
+ "hours": 3.0,
+ "tensors": 168,
+ "numbers": 1867776,
+ "largest": 0.234,
+ "loss_first": [
+  1,
+  1.633
+ ],
+ "loss_last": [
+  4710,
+  0.926
+ ],
+ "bytes": 22601599,
+ "sha256": "7078d9e029d7caff377af3d96ad015223d988e5e9d6207e34ec732fbdea1aa71",
+ "log_sha256": "d6fefeb17c8bcfd55a926d482fd157c3db28cba716551cf5679a34cbce7ae9c1",
+ "shape": [
+  51865,
+  1500,
+  512,
+  8,
+  6,
+  448,
+  512,
+  8,
+  6,
+  80,
+  1009
+ ],
+ "problems": []
+}
