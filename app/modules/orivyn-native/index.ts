@@ -30,7 +30,8 @@ interface VoiceNative {
   earHold(why: string): void;
   earRelease(why: string): void;
   chime(start: boolean): void;
-  voiceShow(state: string, heard: string, say: string, question: string): void;
+  /** `yes`: the word on the button that agrees. `options`: names to choose from instead. */
+  voiceShow(state: string, heard: string, say: string, question: string, yes: string, options: string[]): void;
   dictationLanguages(): Promise<{ installed: string[]; fetchable: string[] }>;
   fetchDictation?(language: string): void;
   openAssistantSettings?(): boolean;

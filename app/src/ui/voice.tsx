@@ -7,11 +7,11 @@ import { useEffect, type ReactNode } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Linking, Platform, Pressable, ScrollView, View, type ViewStyle } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { specOf, type ActionName } from '@core/voice/actions';
+import { specOf } from '@core/voice/actions';
 import { isActive, type VoiceState } from '@core/voice/states';
 import { trouble } from '@/lib/app';
 import { radius, space, useTheme } from '@/lib/theme';
-import { clearReply, enough, interrupt, refreshStatus, setVoice, stopTalking, talk, tellVoice, useVoice, wayOfWords } from '@/lib/voice';
+import { agreeing, clearReply, enough, interrupt, NTH, refreshStatus, setVoice, stopTalking, talk, tellVoice, useVoice, wayOfWords } from '@/lib/voice';
 import { Rich } from './conversation';
 import { Button, confirm, IconButton, problem, T } from './kit';
 
@@ -20,10 +20,6 @@ const TITLE: Record<VoiceState, string> = {
   AWAITING_CONFIRMATION: 'Shall I?', EXECUTING: 'Doing it', RESPONDING: 'Answering', FOLLOW_UP: 'Anything else?', INTERRUPTED: 'Paused', ERROR: 'That did not work',
 };
 const WHY: Record<string, string> = { call: 'A call has the microphone.', restarted: 'Android had stopped it. Open ORIVYN once to go on.', 'microphone taken': 'Another app has the microphone, or it is switched off in quick settings.', recording: 'The recorder has the microphone.', microphone: 'The microphone did not answer.', transcription: 'The words could not be written down. Check Orivy Voice in Settings.', understanding: 'Please try again.', action: 'Nothing was changed. Please try again.' };
-/** What the button says that agrees. A deletion is named, so that nobody taps it away. */
-const AGREE: Partial<Record<ActionName, string>> = { delete_task: 'Delete', delete_expense: 'Delete', dial: 'Open dialler', write_message: 'Open message', share_item: 'Choose who' };
-/** Said instead of the label: two tasks may share their words. */
-const NTH = ['the first', 'the second', 'the third', 'the fourth'];
 const HEARS = new Set<VoiceState>(['LISTENING', 'FOLLOW_UP', 'AWAITING_CONFIRMATION']);
 const WORKS = new Set<VoiceState>(['TRANSCRIBING', 'UNDERSTANDING', 'PLANNING_ACTION', 'EXECUTING']);
 
@@ -53,7 +49,7 @@ export function VoicePanel() {
   useEffect(() => { if (active) void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined); }, [active]);
   if (!open) return null;
   const { state, reply } = view, asks = state === 'AWAITING_CONFIRMATION', cut = state === 'INTERRUPTED' && view.cut;
-  const deletes = view.acts.some((a) => a.startsWith('delete_')), agree = view.acts.length === 1 ? AGREE[view.acts[0]!] ?? 'Yes' : 'Yes';
+  const deletes = view.acts.some((a) => a.startsWith('delete_')), agree = agreeing(view);
   const close = () => { stopTalking(); clearReply(); };
   return (
     <Rise style={{ position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: t.raised, borderTopLeftRadius: radius.l, borderTopRightRadius: radius.l, borderTopWidth: 1, borderColor: t.line, paddingBottom: inset.bottom + space.m, paddingTop: space.s, elevation: 12, boxShadow: '0 -4px 24px rgba(0,0,0,0.14)' }}>

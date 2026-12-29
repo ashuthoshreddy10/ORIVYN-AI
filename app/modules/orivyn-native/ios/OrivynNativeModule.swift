@@ -134,7 +134,7 @@ public final class OrivynNativeModule: Module {
     Function("earHold") { (why: String) in self.ear.hold(why) }
     Function("earRelease") { (why: String) in self.ear.release(why) }
     Function("chime") { (start: Bool) in if self.chimes { DispatchQueue.main.async { self.chime.play(start) } } }
-    Function("voiceShow") { (_: String, _: String, _: String, _: String) in }
+    Function("voiceShow") { (_: String, _: String, _: String, _: String, _: String, _: [String]) in }
 
     /// Asks for speech recognition the first time. Only languages that Apple recognises on this phone itself are listed.
     AsyncFunction("dictationLanguages") { (promise: Promise) in

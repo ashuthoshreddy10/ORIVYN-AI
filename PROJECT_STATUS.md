@@ -115,7 +115,9 @@ Say "Hey Orivy" and then what you want. Off until you turn it on in *Settings, O
 | Choosing another model for spoken requests on the hub, with checks and a way back | Tested with made-up files. No new model is in use ([guide](docs/ORIVY_MODEL_DEPLOYMENT.md)) |
 | Test plan for the Galaxy A13 | Written, **nothing in it done** ([plan](docs/ORIVY_VOICE_DEVICE_TEST_PLAN.md)) |
 
-Waiting for the trained model: its evaluation, its speed, and the owner's decision about using it. Waiting for the phone: battery, distance, noise, Bluetooth, interruptions, delay.
+The panel that opens over other apps offers the names too since the afternoon. That part is Android code and **not compiled yet**.
+
+All of it, stage by stage, with evidence: [engineering report](docs/ENGINEERING_REPORT_2026-12-29.md). Waiting for people who speak Hindi or Telugu: the [evaluation with them](docs/eval/voice-native-protocol.md). Waiting for the trained model: its evaluation, its speed, and the owner's decision about using it. Waiting for the phone: battery, distance, noise, Bluetooth, interruptions, delay.
 
 A hub from before 27 December cannot write down spoken requests. The app then does it itself. Update the hub as in [Deployment](docs/DEPLOYMENT.md).
 

@@ -12,7 +12,7 @@ The trained model will be measured only when the training has ended **and** the 
 
 ## How it is measured
 
-[`wakeword/compare.py`](../wakeword/compare.py) does it, [`wakeword/compare.json`](../wakeword/compare.json) says what and by which rule. The rule was written before the trained model existed, so that it cannot be bent to fit.
+[`wakeword/compare.py`](../wakeword/compare.py) does it, [`wakeword/compare.json`](../wakeword/compare.json) says what and by which rule. The rule was written before the trained model existed, so that it cannot be bent to fit that one. The results of the other two were known.
 
 ```bash
 # in the data folder (wakeword/README.md), with the hub's Python

@@ -12,7 +12,7 @@ import type { VoiceAction } from '../core/voice/actions';
 import { newRepo } from './helpers';
 
 type Lang = 'en' | 'hi' | 'te';
-interface Want { a: string; title?: string; date?: string; time?: string; minor?: number; minutes?: number }
+interface Want { a: string; title?: string; /** Its new name. */ to?: string; date?: string; time?: string; minor?: number; minutes?: number }
 interface Heard { lang: Lang; i: number; answer: boolean; voice: string; way: string; sound: string; text: string }
 const at = (f: string) => join(__dirname, 'spoken', f), S = JSON.parse(readFileSync(at(process.env.SENTENCES ?? 'sentences.json'), 'utf8')) as { tasks: string[]; answers: Record<Lang, [string, 'yes' | 'no' | 'again'][]> } & Record<Lang, [string, Want][]>;
 const LANGS: Lang[] = ['en', 'hi', 'te'], now = new Date(2026, 11, 28, 10, 0), signal = new AbortController().signal;
@@ -38,6 +38,7 @@ function wrong(t: Turn, want: Want): string | null {
   const p = a.parameters as Record<string, unknown>, title = (p.title ?? p.merchant ?? p.body ?? p.screen ?? '') as string;
   if (want.date && (p.due_date ?? p.spent_on) !== want.date) return `date ${String(p.due_date ?? p.spent_on)}`;
   if (want.time && p.due_time !== want.time) return `time ${String(p.due_time)}`;
+  if (want.to && !near(String(p.to), want.to)) return `new name “${String(p.to)}”`;
   if (want.minor && p.amount_minor !== want.minor) return `amount ${String(p.amount_minor)}`;
   if (want.minutes && p.minutes !== want.minutes) return `minutes ${String(p.minutes)}`;
   // The names of what is there must be right. A new title may have a misheard letter.

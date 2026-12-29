@@ -1,6 +1,6 @@
 # Orivy Voice: how well it understands English, Hindi and Telugu
 
-29 December 2026. **Hindi and Telugu are not finished until people who speak them have checked the [sheet](eval/voice-native-check.md). Nobody has yet.** No real person's request was measured. The requests below were spoken by 11 computer voices and written down by the recogniser of the hub. Computer voices with foreign accents speak less clearly than people, so the true numbers may be better; they may also be worse in ways no computer voice shows.
+29 December 2026. **Hindi and Telugu are not finished until people who speak them have checked the [sheet](eval/voice-native-check.md). Nobody has yet.** How that will be done: [protocol](eval/voice-native-protocol.md). No real person's request was measured. The requests below were spoken by 11 computer voices and written down by the recogniser of the hub. Computer voices with foreign accents speak less clearly than people, so the true numbers may be better; they may also be worse in ways no computer voice shows.
 
 Three things can go wrong, and each is measured by itself: the recogniser writes something else down, the rules misread what was written, and a "no" is taken for a "yes".
 

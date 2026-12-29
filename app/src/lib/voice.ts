@@ -6,6 +6,7 @@ import { useSyncExternalStore } from 'react';
 import { AppState, Platform } from 'react-native';
 import { converse, startConversation } from '@core/assistant';
 import type { Language } from '@core/language';
+import type { ActionName } from '@core/voice/actions';
 import { Brain, type Outside } from '@core/voice/brain';
 import { NoEngine, START, VoiceSession, type EarEvent, type Ears, type Interruption, type View } from '@core/voice/session';
 import { isActive } from '@core/voice/states';
@@ -18,6 +19,11 @@ import { askRecord } from './quick';
 
 /** How sure the engine must be. Measured in docs/ORIVY_VOICE_TEST_RESULTS.md. */
 export const THRESHOLD = { calm: 0.7, normal: 0.5, keen: 0.3 } as const;
+/** What the button says that agrees. A deletion is named, so that nobody taps it away. */
+const AGREE: Partial<Record<ActionName, string>> = { delete_task: 'Delete', delete_expense: 'Delete', dial: 'Open dialler', write_message: 'Open message', share_item: 'Choose who' };
+export const agreeing = (v: View): string => (v.acts.length === 1 ? AGREE[v.acts[0]!] ?? 'Yes' : 'Yes');
+/** Said instead of the label: two tasks may share their words. The panel over other apps, Assistant.kt, says the same. */
+export const NTH = ['the first', 'the second', 'the third', 'the fourth'];
 const TAG: Record<Language, string> = { en: 'en-US', hi: 'hi-IN', te: 'te-IN' };
 export interface Live { view: View; level: number; /** The phone's voice is heard at this moment. */ speaking: boolean; /** What the phone reports, not what was asked for. */ status: ReturnType<typeof native.voiceStatus> }
 let live: Live = { view: START, level: 0, speaking: false, status: native.voiceStatus() };
@@ -152,7 +158,7 @@ function theSession(): VoiceSession {
     // Words that come in live change the view many times a second; the phone is asked about its microphone only when the state changes.
     set({ view, ...(view.state === live.view.state ? {} : { status: native.voiceStatus() }), ...(isActive(view.state) ? {} : { level: 0 }) });
     // The phone's own panel calls whatever is left at the end "Done", which a failure is not.
-    native.voiceShow(!isActive(view.state) && view.reply?.failed ? 'ERROR' : view.state, view.heard, view.reply?.show ?? '', view.question);
+    native.voiceShow(!isActive(view.state) && view.reply?.failed ? 'ERROR' : view.state, view.heard, view.reply?.show ?? '', view.question, agreeing(view), view.options);
   }, trouble);
   return session;
 }

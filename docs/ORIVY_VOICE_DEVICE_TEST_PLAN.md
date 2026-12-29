@@ -141,7 +141,7 @@ ORIVYN uses the phone's own microphone also when headphones are connected. That 
 | 7.8 | A call in the middle of a conversation | says that it was cut off, with a way to try again | |
 | 7.9 | The start screen, during all of that | shows the same state as the panel | |
 | 7.10 | *Remove animations* on, largest letters, TalkBack | everything can be read and pressed; the ring stands still | |
-| 7.11 | The panel over other apps (as the assistant app), two like names | **not adapted yet**: may still show Yes and No. Write down what it shows | |
+| 7.11 | The panel over other apps (as the assistant app), two like names | the names to choose from and "None of them", never a bare Yes. A tap on a name asks once more before it deletes | |
 
 ## 8. Safety, with made-up tasks only
 

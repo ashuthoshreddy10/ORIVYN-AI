@@ -51,4 +51,4 @@ Found in the same days by the language tests: "डेढ़ घंटे का 
 
 - Real voices, a real microphone, a real room: nothing of this has been tried on the phone.
 - Speakers of Hindi and Telugu have not checked the words. An everyday way to refuse that is missing here would be asked about again and not be taken as a yes, unless it contains a clear yes.
-- The panel that Android opens over other apps has not been adapted to "which one?" and may still show Yes and No. The rules behind it are the same.
+- The panel that Android opens over other apps now offers the names for "which one?" too. That was written on 29 December and has not been compiled or seen yet. The rules behind it are the same.
