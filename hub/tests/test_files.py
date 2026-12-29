@@ -174,6 +174,7 @@ def test_long_speech_is_cut_where_it_is_quiet():
     assert all(b == c for (_, b), (c, _) in zip(cuts, cuts[1:])) and all(b - a <= 14 * 16000 for a, b in cuts)
 
 
+@pytest.mark.models
 async def test_silence_is_not_turned_into_words(ana, no_ai):
     item, chunks = await run(ana, samples.silent_wav(), "silence.wav", "voice")
     assert chunks == [] and item["status"] == "ready" and "No speech was heard" in item["error"]
