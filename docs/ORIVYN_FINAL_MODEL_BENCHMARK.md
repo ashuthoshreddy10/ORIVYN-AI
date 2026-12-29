@@ -34,7 +34,7 @@ In this report, numbers are **measured** unless they are called an estimate or n
 
 ## 2. Evidence that the training was completed
 
-Six hours of computing (6.001) and 2668 steps, ending with "done" and exit code 0. The log is [training.log](eval/speech-models-2026-12-29/training.log).
+Six hours of computing (6.001) and 2668 steps, ending with "done" and exit code 0. The log is [training-log.txt](eval/speech-models-2026-12-29/training-log.txt).
 
 **It did not run in one piece.** It stopped three times and went on from the last saved step:
 
@@ -254,7 +254,7 @@ In [`docs/eval/speech-models-2026-12-29/`](eval/speech-models-2026-12-29/):
 | `events.jsonl` | Start, disturbances, pauses, end |
 | `en.jsonl` | The 856 recordings: truth, voice, condition, checksum. sha256 `b4f03337dd87db3518d8d1a3388752ebcd5a0191193518ee046a4f0ec752e58c` |
 | `report.md` | The report as the program wrote it |
-| `training.log`, `checkpoint.json`, `trained-model.json` | Evidence of the training. Personal paths were taken out of the log |
+| `training-log.txt`, `checkpoint.json`, `trained-model.json` | Evidence of the training. Personal paths were taken out of the log |
 
 The report can be made again from these files, without any model:
 
