@@ -2,7 +2,7 @@
 Run it in the data folder (README) with the hub's Python. What is measured, and the rule for keeping a model, stand in compare.json.
 compare.py manifest <out.jsonl>                      every recording with its truth, kind of speaker, condition and checksum
 compare.py apart <manifest>                          fails when a test sentence, voice or recording was used for training
-compare.py unheard                                   makes the pieces without a request that the training never had. With the Python of the training (README)
+compare.py unheard [unheard_again]                   makes the pieces without a request that the training never had. With the Python of the training (README)
 compare.py run <model,model,...> <manifest> <folder>     loads the models, which take turns on every recording. Refuses while a training runs, on a busy
                                                      computer or on battery, and for a trained model without permission. Started again, it goes on
 compare.py report <out.md> <run.json ...>            words wrong, requests understood, noise taken for an order, time, and the verdict
@@ -54,11 +54,12 @@ def lines():
             for i in np.linspace(0,len(l)-1,s['count']).astype(int): yield dict(set=name,kind='speech',file=str(l[i][0]),truth=l[i][1],speaker=l[i][0].name.split('-')[0],group=s['group'],condition='quiet')
         else:
             for i in range(len(np.load(s['file'],mmap_mode='r'))): yield dict(set=name,kind='noise',file=f"{s['file']}#{i}",truth='',speaker='',group='nobody',condition=s['conditions'][i%len(s['conditions'])])
-    u=C['unheard']; kinds=[k for k,n in u['pieces'].items() for _ in range(n)] # after the 736, so that these keep their numbers
-    for i,k in enumerate(kinds if Path(u['file']).exists() else []): yield dict(set='unheard',kind='extra',file=f"{u['file']}#{i}",truth='',speaker='',group='nobody',condition=k)
-def unheard():
-    import random; sys.path[:0]=[str(HERE)]; import mix; u=C['unheard']; n=RATE*u['seconds']; R=random.Random(29); g=lambda p:sorted(glob.glob(p,recursive=True)); out=[]
-    meet=[mix.load(f'ami/{m}.wav',RATE*300) for m in u['meetings']]
+    for name in ('unheard','unheard_again'): # after the 736, so that these keep their numbers
+        u=C[name]; kinds=[k for k,n in u['pieces'].items() for _ in range(n)]
+        for i,k in enumerate(kinds if Path(u['file']).exists() else []): yield dict(set=name,kind='extra',file=f"{u['file']}#{i}",truth='',speaker='',group='nobody',condition=k)
+def unheard(name='unheard'):
+    import random; sys.path[:0]=[str(HERE)]; import mix; u=C[name]; n=RATE*u['seconds']; R=random.Random(u.get('seed',29)); a=RATE*u.get('from_second',0); g=lambda p:sorted(glob.glob(p,recursive=True)); out=[]
+    meet=[mix.load(f'ami/{m}.wav',a+RATE*(800 if a else 300))[a:] for m in u['meetings']]
     def talk(i): # the loudest of six places: a meeting has pauses
         x=meet[i%len(meet)]; return max((x[a:a+n] for a in (R.randrange(len(x)-n) for _ in range(6))),key=mix.rms)
     held=[f for i,f in enumerate(g('RIRS_NOISES/pointsource_noises/*.wav')) if i%11 in (0,5)]; music=[mix.load(f,RATE*30) for f in g('musan/music/**/*.wav')[::4][:12]]; noise=[mix.load(f) for f in held[:40]]
@@ -233,7 +234,7 @@ def report(out,*files):
         if sorted(H)!=list(range(len(L))): raise SystemExit(f'{n}: {len(H)} of {len(L)} recordings were heard')
         noise={}; s=S[n]=dict(share={},agreed=0,acted=0,confirm={},kinds={},said={},false={},rows={},speech={})
         for i,x in enumerate(L):
-            if x['kind']!='requests': noise.setdefault({'noise':x['condition']+', of the 736','extra':x['condition']+', never heard in the training','speech':'read sentences of real people'}[x['kind']],[]).append(H[i]['text'])
+            if x['kind']!='requests': noise.setdefault({'noise':x['condition']+', of the 736','extra':x['condition']+(', never heard in the training' if x['set']=='unheard' else ', new pieces'),'speech':'read sentences of real people'}[x['kind']],[]).append(H[i]['text'])
         for k,q in C['sets'].items():
             I=[i for i,x in enumerate(L) if x['set']==k]
             if q['kind']=='requests':
@@ -281,7 +282,7 @@ def report(out,*files):
         if all(w(n,0) for n in N): T+=[row('clock speed, % of the ordinary one, middle and lowest',*(f"{np.median(w(n,0)):.0f}, {min(w(n,0)):.0f}" for n in N)),row('recordings while Windows limited the processor',*(f"{sum(v<100 for v in w(n,1))} of {len(w(n,1))}" for n in N)),row('least free memory',*(f"{min(w(n,3)):.0f} MB" for n in N))]
         a=next(iter(runs.values())); T+=['',f"The same for all: {json.dumps(a['same'],ensure_ascii=False)}. The models took turns on every recording, in every order equally often; {WARM} recordings before the count were for warming up; started {a['starts']} time(s). The temperature is not known: this computer shows none to programs."]
     T+=['','## Verdict','']
-    for a,b in (('current','larger'),('larger','trained'),('current','trained')):
+    for a,b in (('current','larger'),('larger','trained'),('current','trained'),('current','retrained')):
         if a in S and b in S:
             why=verdict(S[a],S[b],C['keep']); T.append(f"- **{b} in place of {a}: {'no' if why else 'yes'}**{': '+'; '.join(why) if why else ', every condition of compare.json holds'}. "+' '.join('{}: {:+.1f} points of wrong words (95 %: {:+.1f} to {:+.1f}).'.format(g,*(100*x for x in difference(S[a]['rows'][g],S[b]['rows'][g]))) for g in S[a]['speech']))
     T+=['','Not measured here: '+', '.join(C['missing'])+'. Mistaken wakes belong to the wake phrase and not to these models: `bench.py`.']; Path(out).write_text('\n'.join(T)+'\n',encoding='utf8',newline='\n'); print(out)

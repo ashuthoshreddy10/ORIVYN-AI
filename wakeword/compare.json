@@ -3,9 +3,10 @@
  "models": {
   "current": {"file": "../.local/models/ggml-base-q5_1.bin", "about": "Whisper base, 8-bit parts of 5 bits: what the hub uses today"},
   "larger": {"file": "asr/dl/ggml-small.en-q8_0.bin", "sha256": "67a179f608ea6114bd3fdb9060e762b588a3fb3bd00c4387971be4d177958067", "about": "Whisper small.en as published, untrained"},
-  "trained": {"file": "asr/small-trained-q8_0.bin", "sha256": "d63ae5e0c9f81d828f200ca94c5a0aba3a27506b3647828a8f9c4a51785f97fe", "permission": true, "about": "small.en after six hours of training on this computer. permission: the owner allowed measuring it on 29 December 2026, and only that. Using it needs a permission of its own"}
+  "trained": {"file": "asr/small-trained-q8_0.bin", "sha256": "d63ae5e0c9f81d828f200ca94c5a0aba3a27506b3647828a8f9c4a51785f97fe", "permission": true, "about": "small.en after six hours of training on this computer. permission: the owner allowed measuring it on 29 December 2026, and only that. Using it needs a permission of its own"},
+  "retrained": {"file": "asr/base-trained-q8_0.bin", "about": "The model of today, trained like small.en but with much more talk that is not meant for the app. The owner allowed training and measuring it on 29 December 2026, after the results of the other three. Using it needs a permission of its own"}
  },
- "training": {"checkpoint": "asr/small.pt", "texts": ["asr/syn_*.json", "asr/real_in.json", "asr/real_en.json"], "speakers": ["aup", "gka", "slp"], "folders": ["LibriSpeech/dev-clean"],
+ "training": {"checkpoint": "asr/base.pt", "texts": ["asr/syn_*.json", "asr/real_in.json", "asr/real_en.json", "asr/talk.json"], "speakers": ["aup", "gka", "slp"], "folders": ["LibriSpeech/dev-clean"],
   "heard_as_background": ["LibriSpeech/test-clean/1284/1180/1284-1180-0009.flac", "LibriSpeech/test-clean/260/123288/260-123288-0020.flac", "LibriSpeech/test-clean/3575/170457/3575-170457-0050.flac", "LibriSpeech/test-clean/672/122797/672-122797-0034.flac", "LibriSpeech/test-clean/908/31957/908-31957-0025.flac"]},
  "sets": {
   "requests-fourth": {"kind": "requests", "sentences": "fourth.json", "folder": "spoken_fourth"},
@@ -15,6 +16,7 @@
   "nobody-speaks": {"kind": "noise", "file": "noise60.npy", "conditions": ["television", "music", "noise", "quiet"]}
  },
  "unheard": {"about": "Beside the 736: talk, television, music and noise that the training never had. Only for false activations", "file": "unheard.npy", "seconds": 6, "pieces": {"conversation": 60, "television": 30, "music": 15, "noise": 15}, "meetings": ["EN2002b", "IS1008b", "TS3007b", "ES2011a"]},
+ "unheard_again": {"about": "Made before the model \"retrained\" was trained, because the results with the 120 pieces above led to its training. Other places of the same four meetings, which no training has. Only for false activations", "file": "unheard2.npy", "seconds": 6, "seed": 30, "from_second": 300, "pieces": {"conversation": 120, "television": 60}, "meetings": ["EN2002b", "IS1008b", "TS3007b", "ES2011a"]},
  "groups": {"libritts7": "American English, synthetic", "libritts23": "American English, synthetic", "libritts250": "American English, synthetic", "libritts612": "American English, synthetic", "vctk40": "British English, synthetic", "vctk77": "British English, synthetic", "vctk11": "British English, synthetic", "indian-rohan": "Indian English, synthetic", "indian-meera": "Indian English, synthetic"},
  "missing": ["the owner's own voice", "real people speaking requests", "children and older people", "a phone's microphone at arm's length", "a Bluetooth headset", "real Hindi and Telugu requests"],
  "keep": {"requests_at_least": 0.0, "real_words_worse_by_at_most": 0.005, "slower_by_at_most": 1.1}

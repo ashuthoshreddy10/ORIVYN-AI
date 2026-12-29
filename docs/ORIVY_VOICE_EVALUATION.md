@@ -74,6 +74,18 @@ Mistaken wakes belong to the wake phrase, not to these models. `wakeword/bench.p
 
 On 29 December the owner made two of these stricter, before the trained model was measured: refusals may not be understood less often than now, and ordinary talk counts like noise. Nothing was made easier. **A better recognition of words alone does not decide.** Even a "yes" here only says that a model may be used; the owner decides whether it is.
 
+## The next try: today's model, trained
+
+Fixed on the evening of 29 December, after the results of the first three models and **before this training began**. The owner allowed the training and the measuring. Using the model needs a permission of its own.
+
+- **Model:** Whisper base, the one in use, with small additions trained as before. It is for English requests only; Hindi and Telugu would stay with the present model.
+- **Why:** the trained larger model was too slow, and acted on background talk.
+- **What is different:** a fifth of the examples lead to no words, most of them talk: people across a room, or a television. Close talk from meetings must be written down in full, so that the model does not learn to swallow what people say. LibriSpeech test-clean is no longer in the background, so that nothing is shared with the test.
+- **Rule:** the same, number by number (`keep` in `compare.json`).
+- **Test:** the same 856 recordings, and **180 new background pieces** (120 of conversation, 60 of television), because the first 120 led to this training and are no longer unseen by those who plan it. They come from other places of the same four test meetings.
+- **No picking:** the model at the end of the training is measured, not the best of several.
+- **What the test cannot show:** whether the model leaves out words of a person who speaks freely to the app from far away. There are no such recordings. That has to be tried with real people before any use.
+
 ## Results before the training
 
 The final results for all three models are in the [final benchmark](ORIVYN_FINAL_MODEL_BENCHMARK.md). This is the older measurement of two of them.
