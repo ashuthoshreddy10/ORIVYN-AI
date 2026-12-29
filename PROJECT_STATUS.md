@@ -38,7 +38,7 @@ The runs need a quiet computer, because the emulator's microphone drops sound un
 | Area | How it was tested |
 |---|---|
 | Records, sync, search, dates, money, task and reminder rules, the features added on 24 December, and voice | 674 unit tests. One needs a running hub and is skipped without it |
-| Hub: accounts, separation of users, sync, files, limits, deletion | 52 tests against a real PostgreSQL |
+| Hub: accounts, separation of users, sync, files, limits, deletion | 53 tests against a real PostgreSQL |
 | App core and hub together, with real models | 6 live tests, against the hub from source and in Docker |
 | The six journeys above | Emulator, release build |
 | Reading a Word file and a receipt photo with no hub | Emulator, by hand, airplane mode |

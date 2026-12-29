@@ -51,7 +51,7 @@ def hear(folder,way,out,part='0/1'):
         if way.startswith('hub'):
             kw={'hint':True} if way=='hub-hint' else {}
             text=' '.join(s['text'] for s in parse.transcribe(x,str(M/'ggml-base-q5_1.bin'),load,lang,**kw)[0])
-        else: text=' '.join(s.text.strip() for s in load(M/f"ggml-{way.split('-')[0]}-q5_1.bin").transcribe(np.pad(x,(0,max(0,19200-len(x)))),language=lang,no_context=True,**({'initial_prompt':parse.HINT[lang]} if way.endswith('-hint') and lang in parse.HINT else {}))); text='' if re.fullmatch(r'\s*[\[(].*[\])]\s*',text) else text
+        else: text=' '.join(s.text.strip() for s in load(M/f"ggml-{way.split('-')[0]}-q5_1.bin").transcribe(np.pad(x,(0,max(0,19200-len(x)))),language=lang,no_context=True,initial_prompt=parse.prompt(lang,way.endswith('-hint')))); text='' if re.fullmatch(r'\s*[\[(].*[\])]\s*',text) else text
         R.append(dict(lang=lang,i=int(id[1:]),answer=id[0]=='a',voice=voice,way=way,sound='quiet' if sound=='quiet' else 'TV 15 dB',text=text))
     json.dump(R,open(out,'w',encoding='utf8'),ensure_ascii=False)
 def join(out,*parts):

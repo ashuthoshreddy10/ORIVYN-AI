@@ -145,6 +145,25 @@ async def test_telugu_photo(ana, no_ai):
     assert "మొత్తం" in text and "1,314.00" in text
 
 
+def test_a_hint_does_not_stay_for_the_next_request(tmp_path):
+    # The library keeps every setting for later calls. So each call has to say it, also "no hint".
+    np = pytest.importorskip("numpy")
+    from orivyn.parse import HINT, transcribe
+
+    class Keeps:
+        given = {}
+
+        def transcribe(self, audio, **kw):
+            self.given = {**self.given, **kw}
+            return []
+
+    model, sound = Keeps(), np.ones(32000, np.float32)
+    for lang, hint, want in (("hi", True, HINT["hi"]), ("en", True, ""), ("hi", True, HINT["hi"]), ("hi", False, "")):
+        transcribe(sound, tmp_path / "base.bin", lambda _: model, lang, hint)
+        assert model.given["initial_prompt"] == want
+        (tmp_path / "whisper-small-hi-q8_0.bin").touch()  # from here on Hindi has its own model
+
+
 def test_long_speech_is_cut_where_it_is_quiet():
     np = pytest.importorskip("numpy")
     from orivyn.parse import pieces

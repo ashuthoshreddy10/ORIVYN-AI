@@ -53,12 +53,18 @@ Whisper can be told beforehand which words to expect.
 | Single words, Hindi | Requests in quiet from 83 to 94 % on the second set, from 83 to 92 % on the first. **Used**, for spoken requests only. It holds no word for deleting |
 | Single words, Telugu | No gain. Not used |
 
+**Does the hint make requests out of nothing?** 60 sounds without a request (television, music, noise, near silence; 15 each) went to the hub's Hindi model with and without it. The model writes Hindi sentences for such sounds either way, mostly like the news. A word from the hint was in 2 of 60 with it, in none without. Given to the app, none of the 120 texts led to an action, and none counted as a yes or a no to a deletion. That is a small sample.
+
+**A fault found by this check (29 December), fixed:** the library keeps the hint for every later call of the same model. On a hub without the separate Hindi model, one Hindi request would have left the Hindi words in place for English ones. The hub now says with every call whether there is a hint, and a test checks it. The app on the phone sets it afresh for each request. The hub figures in this report were not affected, because each language had its own model.
+
 ## Hindi and Telugu with the small models on the phone
 
 | Model on the phone, third set, quiet | English | Hindi | Telugu |
 |---|---|---|---|
 | Whisper base (57 MB) | 54 % | 11 % | 11 % |
 | Whisper tiny (32 MB) | 53 % | 11 % | 11 % |
+
+Telugu was measured again on 29 December, because the Hindi hint had stayed on in the first run. The result is the same.
 
 The 11 % are the requests to which nothing has to be done. **So these models are of no use for Hindi and Telugu.** The voice settings now say so when nothing better is set up. What works: Android's own recogniser for the language, or the person's own hub, which has a model for each.
 

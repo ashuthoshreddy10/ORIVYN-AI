@@ -195,6 +195,11 @@ HINT = {
 }
 
 
+def prompt(lang, hint):
+    """Always given, also when it is empty: the library keeps what it was given for every later call of the same model."""
+    return HINT.get(lang, "") if hint else ""
+
+
 def transcribe_plain(audio, lang, m, hint=False):
     """For models trained without time marks. Asked for them, they get far more words wrong, so the times come from the pieces instead."""
     import re
@@ -208,7 +213,7 @@ def transcribe_plain(audio, lang, m, hint=False):
         if len(part) < 1.2 * 16000:
             part = np.pad(part, (0, int(1.2 * 16000) - len(part)))
         said = m.transcribe(part, language=lang, extract_probability=True, no_context=True, suppress_nst=True, no_timestamps=True, single_segment=True, temperature_inc=0.0,
-                            **({"initial_prompt": HINT[lang]} if hint and lang in HINT else {}))
+                            initial_prompt=prompt(lang, hint))
         t = " ".join(s.text.strip() for s in said).replace("\ufffd", "").strip()
         t = re.sub(r"(.{1,40}?)\1{4,}", r"\1", t)  # a model that got stuck
         if not t or (t[0] in "[(" and t[-1] in "])"):
@@ -258,7 +263,7 @@ def transcribe(audio, model_path, load=load_whisper, lang=None, hint=False):
         return transcribe_plain(audio, lang, load(own), hint), lang
     out = []
     for s in load(model_path).transcribe(audio, language=lang, extract_probability=True, no_context=True, suppress_nst=True,
-                                          **({"initial_prompt": HINT[lang]} if hint and lang in HINT else {})):
+                                          initial_prompt=prompt(lang, hint)):
         t = s.text.strip()
         if not t or (t[0] in "[(" and t[-1] in "])"):  # "[BLANK_AUDIO]", "(music)"
             continue
