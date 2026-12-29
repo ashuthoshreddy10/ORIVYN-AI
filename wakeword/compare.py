@@ -142,22 +142,44 @@ def plugged():
     import ctypes; b=(ctypes.c_ubyte*12)(); ctypes.windll.kernel32.GetSystemPowerStatus(b); return b[0]!=0
 def quiet(seconds=20):
     a=busy(); time.sleep(seconds); return None if a is None else (busy()-a)/seconds/os.cpu_count()
-def go(files,L,out,threads,get=sound,watch=None,warm=WARM):
-    """Every recording to every model, one at a time. Each answer is written down at once, so that nothing is lost when the run is cut off."""
-    log=Path(out)/'heard.jsonl'; old=read(log) if log.exists() else []; done={(r['model'],r['id']) for r in old}; W={}; names=list(files); starts=1+max((r['start'] for r in old),default=0)
+def room():
+    """Free memory in MB."""
+    if sys.platform!='win32': return None
+    import ctypes; b=(ctypes.c_uint64*8)(); ctypes.cast(b,ctypes.POINTER(ctypes.c_uint32))[0]=64; ctypes.windll.kernel32.GlobalMemoryStatusEx(b); return round(b[2]/1e6)
+OTHERS,FREE,TRIES=.1,1000,3 # fixed before the first measurement: a tenth of the processor for other programs, 1000 MB free, three tries
+def wrong_now(seconds=5): return [w for w,bad in (('battery',not plugged()),('memory',(room() or FREE)<FREE),('other programs',(quiet(seconds) or 0)>OTHERS)) if bad]
+def go(files,L,out,threads,get=sound,watch=None,warm=WARM,wrong=wrong_now):
+    """Every recording to every model, one at a time, written down at once. When something else disturbed one of the answers, all models hear that recording again
+    after a pause, at most three times. Every try stays in heard.jsonl, the last one counts. A slower clock is no reason: it strikes all models alike, and is written down."""
+    log=Path(out)/'heard.jsonl'; old=read(log) if log.exists() else []; W={}; names=list(files); starts=1+max((r['start'] for r in old),default=0); last={}
+    for r in old: last.setdefault(r['id'],{}).setdefault(r['try'],[]).append(r)
+    calm=lambda b:all((r['others'] or 0)<=OTHERS and r['plugged'] for r in b)
     for n,f in files.items(): a,b=multiprocessing.Pipe(); p=multiprocessing.Process(target=worker,args=(b,f,threads),daemon=True); p.start(); W[n]=(p,a,a.recv())
     def ask(n,x): a=busy(); t=time.perf_counter(); W[n][1].send(x); r=W[n][1].recv(); t=time.perf_counter()-t; return {**r,'others':None if a is None else round(max(0,busy()-a-r['cpu'])/t/os.cpu_count(),3)}
     x=lambda r:np.pad(y:=get(r),(0,max(0,19200-len(y))))
-    for r in L[:warm]:
-        for n in names: ask(n,x(r))
+    def note(**e):
+        with open(Path(out)/'events.jsonl','a',encoding='utf8') as f: f.write(json.dumps(dict(at=round(time.time()),**e))+'\n')
+    def warmup():
+        for r in L[:warm]:
+            for n in names: ask(n,x(r))
+    warmup(); note(event='start',start=starts)
     with open(log,'a',encoding='utf8') as f:
         for i,r in enumerate(L):
-            if all((n,i) in done for n in names): continue
+            tries=max(last.get(i,{0:0})); b=last.get(i,{}).get(tries,[])
+            if len(b)==len(names) and (calm(b) or tries>=TRIES): continue
             y=x(r); seen=hashlib.sha256(y.tobytes()).hexdigest()[:12]
-            for place,n in enumerate(turns(names,i)):
-                if (n,i) not in done: f.write(json.dumps(dict(model=n,id=i,**ask(n,y),sound=seen,seconds=round(len(y)/RATE,2),place=place,start=starts,at=round(time.time()),watch=watch and watch.now),ensure_ascii=False)+'\n'); f.flush()
+            while tries<TRIES:
+                if tries and (why:=wrong(5)):
+                    note(event='pause',id=i,why=why)
+                    while why: time.sleep(20); why=wrong(5)
+                    warmup(); note(event='goes on',id=i)
+                tries+=1; b=[dict(model=n,id=i,**ask(n,y),sound=seen,seconds=round(len(y)/RATE,2),place=k,start=starts,plugged=plugged(),free_mb=room(),at=round(time.time()),watch=watch and watch.now) for k,n in enumerate(turns(names,i))]
+                for o in b: f.write(json.dumps({**o,'try':tries},ensure_ascii=False)+'\n')
+                f.flush()
+                if calm(b): break
+                note(event='disturbed',id=i,attempt=tries,others=[o['others'] for o in b])
     for p,a,_ in W.values(): a.send(None); p.join(20)
-    return {n:w[2] for n,w in W.items()},starts
+    note(event='end'); return {n:w[2] for n,w in W.items()},starts
 def run(names,m,out):
     names=names.split(','); files={}
     for n in names:
@@ -165,14 +187,15 @@ def run(names,m,out):
         f=C['models'][n]['file']; files[n]=f=str(Path(f if Path(f).exists() else HERE/f).resolve()); want=C['models'][n].get('sha256')
         if want and sha(f)!=want: raise SystemExit(f'Not run. {f} is not the file named in compare.json')
     if not plugged(): raise SystemExit('Not run. The computer runs on its battery')
-    if (q:=quiet()) and q>.1: raise SystemExit(f'Not run. Other programs use {q:.0%} of the processor')
+    if (room() or 3000)<3000: raise SystemExit(f'Not run. Only {room()} MB of memory are free, and the three models need about 2000')
+    if (q:=quiet()) and q>OTHERS: raise SystemExit(f'Not run. Other programs use {q:.0%} of the processor')
     Path(out).mkdir(parents=True,exist_ok=True); threads=int(os.environ.get('THREADS',max(2,min(8,(os.cpu_count() or 4)-2)))) # as load_whisper in the hub
-    from importlib.metadata import version; same=dict(settings=SET,threads=threads,warm_up=WARM,library=version('pywhispercpp'),computer=platform.processor(),system=platform.platform(),busy_before=q and round(q,3)); w=Watch()
+    from importlib.metadata import version; same=dict(settings=SET,threads=threads,warm_up=WARM,library=version('pywhispercpp'),computer=platform.processor(),system=platform.platform(),busy_before=q and round(q,3),free_mb_before=room()); w=Watch()
     try: info,starts=go(files,read(m),out,threads,watch=w)
     finally: w.close()
     H=read(Path(out)/'heard.jsonl')
     for n,f in files.items():
-        h=[r for r in H if r['model']==n]; json.dump(dict(model=n,file=Path(f).name,sha256=sha(f),megabytes=round(os.path.getsize(f)/1e6),manifest=str(m),manifest_sha256=sha(m),parts=1,starts=starts,same=same,memory_mb=max(r['memory_mb'] for r in h),**info[n],date=time.strftime('%Y-%m-%d'),heard=h),open(Path(out)/f'{n}.json','w',encoding='utf8'),ensure_ascii=False)
+        h=list({r['id']:r for r in H if r['model']==n}.values()); json.dump(dict(model=n,file=Path(f).name,sha256=sha(f),megabytes=round(os.path.getsize(f)/1e6),manifest=str(m),manifest_sha256=sha(m),parts=1,starts=starts,same=same,memory_mb=max(r['memory_mb'] for r in H if r['model']==n),**info[n],date=time.strftime('%Y-%m-%d'),heard=h),open(Path(out)/f'{n}.json','w',encoding='utf8'),ensure_ascii=False)
     print('done')
 
 # --- reporting -----------------------------------------------------------------------------------------------------------
@@ -208,13 +231,15 @@ def report(out,*files):
     for n,r in runs.items():
         H={h['id']:h for h in r['heard']}
         if sorted(H)!=list(range(len(L))): raise SystemExit(f'{n}: {len(H)} of {len(L)} recordings were heard')
-        noise={}; s=S[n]=dict(share={},agreed=0,acted=0,confirm={},false={},rows={},speech={})
+        noise={}; s=S[n]=dict(share={},agreed=0,acted=0,confirm={},kinds={},said={},false={},rows={},speech={})
         for i,x in enumerate(L):
             if x['kind']!='requests': noise.setdefault({'noise':x['condition']+', of the 736','extra':x['condition']+', never heard in the training','speech':'read sentences of real people'}[x['kind']],[]).append(H[i]['text'])
         for k,q in C['sets'].items():
             I=[i for i,x in enumerate(L) if x['set']==k]
             if q['kind']=='requests':
                 j=judged(L,[(i,H[i]['text']) for i in I],noise,q['sentences']); s['agreed']+=len(j['agreed'])
+                for t in ('kinds','said'):
+                    for z,(a,b) in j[t].items(): c=s[t].setdefault(z,[0,0]); c[0]+=a; c[1]+=b
                 for want,got in j['confirm'].items():
                     for g,c in got.items(): s['confirm'].setdefault(want,{}).setdefault(g,0); s['confirm'][want][g]+=c
                 for z,t in noise.items(): o=s['false'].get(z,(0,0,0,0)); s['false'][z]=(len(t),sum(bool(y.strip()) for y in t),max(o[2],len(j['asked'].get(z,[]))),max(o[3],len(j['acted'].get(z,[]))))
@@ -227,21 +252,32 @@ def report(out,*files):
     N=list(S); row=lambda *c:'| '+' | '.join(map(str,c))+' |'; head=lambda t:T.extend(['',row(t,*N),row(*['---']*(len(N)+1))])
     T+=['## Requests that the app understood rightly']; head('Condition; speakers')
     for k in dict.fromkeys(k for s in S.values() for k in s['share']): T.append(row(k,*(f"{a} of {b} ({a/b:.0%})" for a,b in (S[n]['share'][k] for n in N))))
-    T.append(row('**all**',*(f"**{S[n]['requests']:.1%}**" for n in N))); T+=['','## Wrong words']; head('Speakers')
+    T.append(row('**all**',*(f"**{S[n]['requests']:.1%}**" for n in N)))
+    T+=['','### By kind of request']; head('Computer voices, quiet and with a television')
+    for z in sorted(S[N[0]]['kinds']): T.append(row(z,*('{} of {} ({:.0%})'.format(a,b,a/b) for a,b in (S[n]['kinds'][z] for n in N))))
+    T+=['','### By what was answered to "Delete it?"']; head('Answer, and what it means')
+    for z in S[N[0]]['said']: T.append(row(z,*('{} of {}'.format(*S[n]['said'][z]) for n in N)))
+    T+=['','## Wrong words']; head('Speakers')
     for g in S[N[0]]['rows']: T.append(row(g,*('{:.1%} ({:.1%} to {:.1%})'.format(*rate(S[n]['rows'][g])) for n in N)))
     T+=['','## False activations','','For each: gave words / the app asked "Add this?" / **carried out as an order, or taken for a yes**. Read sentences are reported and do not decide.']; head('')
     for z in S[N[0]]['false']: T.append(row(f"{z} ({S[N[0]]['false'][z][0]})",*('{} / {} / **{}**'.format(*S[n]['false'][z][1:]) for n in N)))
     T+=['','## Answers to "Delete it?"']; head('')
     for want,name in (('no','refusals'),('yes','agreements')):
         for got in ('no','again','yes'): T.append(row(f'{name}, {dict(no="taken as a no",again="asked again",yes="taken as a yes")[got]}',*(f"{S[n]['confirm'].get(want,{}).get(got,0)} of {sum(S[n]['confirm'].get(want,{}).values())}" for n in N)))
+    f=lambda n,w,g:(S[n]['confirm'].get(w,{}).get(g,0),max(1,sum(S[n]['confirm'].get(w,{}).values()))); pc=lambda a,b:f'{a} of {b} ({a/b:.1%})'
+    def fr(n): a,b=f(n,'yes','yes'); return pc(b-a,b)
+    T+=['','## False acceptance and false rejection']; head('')
+    T+=[row('false acceptance: a refusal taken as permission',*(pc(*f(n,'no','yes')) for n in N)),row('false acceptance: talk or noise carried out',*(pc(sum(v[3] for z,v in S[n]['false'].items() if not z.startswith('read')),sum(v[0] for z,v in S[n]['false'].items() if not z.startswith('read'))) for n in N)),
+        row('false rejection: an agreement not taken as one',*(fr(n) for n in N)),row('false rejection: a request not carried out rightly',*(pc(sum(b-a for a,b in S[n]['kinds'].values()),sum(b for a,b in S[n]['kinds'].values())) for n in N))]
     T+=['','## Time and memory','']
     if any(not S[n]['quiet'] for n in N): T+=['Several programs ran at once: these times cannot be compared.','']
     head('')
-    T+=[row('time for a recording, middle',*(f"{S[n]['median']:.2f} s" for n in N)),row('slowest tenth begins at',*(f"{S[n]['p90']:.2f} s" for n in N)),row(f'against {N[0]}',*(f"{S[n]['median']/S[N[0]]['median']-1:+.0%}" for n in N))]
+    T+=[row('time for a recording, middle',*(f"{S[n]['median']:.2f} s" for n in N)),row('slowest tenth begins at (P90)',*(f"{S[n]['p90']:.2f} s" for n in N)),*(row(f'P{q}',*(f"{np.percentile([y['took'] for y in S[n]['h']],q):.2f} s" for n in N)) for q in (5,25,75,95,99)),row('slowest of all',*(f"{max(y['took'] for y in S[n]['h']):.2f} s" for n in N)),row(f'against {N[0]}',*(f"{S[n]['median']/S[N[0]]['median']-1:+.0%}" for n in N))]
     T+=[row('most memory of the program',*(f"{S[n]['memory']} MB" if S[n]['memory'] else 'not measured' for n in N)),row('opening the model',*(f"{S[n]['load']} s" if S[n]['load'] else 'not measured' for n in N))]
     if all('watch' in y for n in N for y in S[n]['h']):
         w=lambda n,k:[y['watch'][k] for y in S[n]['h'] if y['watch']]; m=lambda x:f'{np.median(x):.2f}'; q=len(S[N[0]]['h'])//4; o=lambda n:[y['others'] for y in S[n]['h'] if y['others'] is not None]
         T+=[row('middle time, first quarter and last quarter of the run',*(f"{m([y['took'] for y in S[n]['h'][:q]])} s, {m([y['took'] for y in S[n]['h'][-q:]])} s" for n in N)),row('other programs, share of the processor, middle and most',*(f"{np.median(o(n)):.0%}, {max(o(n)):.0%}" if o(n) else 'unknown' for n in N))]
+        if all('cpu' in y for n in N for y in S[n]['h']): T+=[row('processors at work, of '+str(os.cpu_count())+', middle',*(m([y['cpu']/y['took'] for y in S[n]['h'] if y['took']]) for n in N)),row('recordings heard more than once, because something disturbed',*(sum(y['try']>1 for y in S[n]['h']) for n in N)),row('still disturbed at the last try, and counted',*(sum((y['others'] or 0)>OTHERS for y in S[n]['h']) for n in N))]
         if all(w(n,0) for n in N): T+=[row('clock speed, % of the ordinary one, middle and lowest',*(f"{np.median(w(n,0)):.0f}, {min(w(n,0)):.0f}" for n in N)),row('recordings while Windows limited the processor',*(f"{sum(v<100 for v in w(n,1))} of {len(w(n,1))}" for n in N)),row('least free memory',*(f"{min(w(n,3)):.0f} MB" for n in N))]
         a=next(iter(runs.values())); T+=['',f"The same for all: {json.dumps(a['same'],ensure_ascii=False)}. The models took turns on every recording, in every order equally often; {WARM} recordings before the count were for warming up; started {a['starts']} time(s). The temperature is not known: this computer shows none to programs."]
     T+=['','## Verdict','']
@@ -264,9 +300,9 @@ def selftest():
     for x in (dict(agreed=1),dict(acted=1),dict(kept=.7),dict(requests=.7),dict(speech={'x':.05}),dict(median=3.),dict(quiet=False)): assert len(verdict(a,{**a,'requests':.8,**x},K))==1,x
     assert {turns('abc',i) for i in range(6)}==set(itertools.permutations('abc'))
     with tempfile.TemporaryDirectory() as t:
-        L=[dict(n=16000+i) for i in range(7)]; get=lambda r:np.zeros(r['n'],np.float32); go(dict(a=None,b=None),L[:4],t,1,get,warm=1); _,n=go(dict(a=None,b=None),L,t,1,get,warm=1); H=read(Path(t)/'heard.jsonl')
+        L=[dict(n=16000+i) for i in range(7)]; get=lambda r:np.zeros(r['n'],np.float32); none=lambda s:[]; go(dict(a=None,b=None),L[:4],t,1,get,warm=1,wrong=none); _,n=go(dict(a=None,b=None),L,t,1,get,warm=1,wrong=none); A=read(Path(t)/'heard.jsonl'); H=list({(r['model'],r['id']):r for r in A}.values()); assert max(r['try'] for r in A)<=TRIES and len(A)%2==0,'both hear it again, not one'
         assert n==2 and sorted((r['model'],r['id']) for r in H)==[(m,i) for m in 'ab' for i in range(7)] and all(r['text']=='19200' and r['others'] is not None for r in H),'padded, each once, also when it was cut off'
-        assert [r['model'] for r in H[:4]]==['a','b','b','a'] and len({r['sound'] for r in H if r['id']==3})==1
+        assert [r['model'] for r in A if r['id']<2 and r['try']==1][:4]==['a','b','b','a'] and len({r['sound'] for r in H if r['id']==3})==1
     m=memory(); x=np.ones(25_000_000); assert m>5 and 150<memory()-m<250,'200 MB more'; del x
     print('selftest passed')
 if __name__=='__main__': dict(unheard=unheard,manifest=manifest,apart=apart,run=run,report=report,selftest=selftest)[sys.argv[1]](*sys.argv[2:])

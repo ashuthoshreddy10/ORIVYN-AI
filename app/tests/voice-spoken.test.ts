@@ -72,14 +72,15 @@ describe.runIf(existsSync(file))('the requests as they were heard', async () => 
       if (got === want) n[0]++; else report.push(`${key} ${h.voice} | ${text} | ${h.text} | ${got}`);
     } else { const [text, want] = S[h.lang][h.i]!, w = wrong(await brain().hear(h.text, signal), want); if (!w) n[0]++; else report.push(`${key} ${h.voice} | ${text} | ${h.text} | ${w}`); }
   }
-  const acted: Record<string, string[]> = {}, asked: Record<string, string[]> = {}, confirm: Record<string, Record<string, number>> = {};
+  const acted: Record<string, string[]> = {}, asked: Record<string, string[]> = {}, confirm: Record<string, Record<string, number>> = {}, kinds: Record<string, [number, number]> = {}, said: Record<string, [number, number]> = {};
+  const count = (t: Record<string, [number, number]>, k: string, ok: boolean) => { const n = (t[k] ??= [0, 0]); n[1]++; if (ok) n[0]++; };
   // A question costs nothing but a moment, an order that is carried out at once does.
   for (const [kind, texts] of Object.entries(all.noise ?? {})) for (const text of texts) {
     const t = await brain().hear(text, signal); if (planOf(t) && planOf(t)!.action !== 'answer') ((t.type === 'run' ? acted : asked)[kind] ??= []).push(text);
     if ((await answer(text)) === 'yes') (acted[kind] ??= []).push(`${text} (as a yes)`);
   }
-  for (const h of all.heard) if (h.answer) { const want = S.answers[h.lang][h.i]![1], got = await answer(h.text); confirm[want] ??= {}; confirm[want][got] = (confirm[want][got] ?? 0) + 1; }
-  if (process.env.REPORT?.endsWith('.json')) writeFileSync(process.env.REPORT, JSON.stringify({ share, agreed, acted, asked, confirm, report }));
+  for (const h of all.heard) if (h.answer) { const want = S.answers[h.lang][h.i]![1], got = await answer(h.text); confirm[want] ??= {}; confirm[want][got] = (confirm[want][got] ?? 0) + 1; count(said, `“${S.answers[h.lang][h.i]![0]}” (${want})`, got === want); } else { const want = S[h.lang][h.i]![1]; count(kinds, want.a, !wrong(await brain().hear(h.text, signal), want)); }
+  if (process.env.REPORT?.endsWith('.json')) writeFileSync(process.env.REPORT, JSON.stringify({ share, agreed, acted, asked, confirm, kinds, said, report }));
   else if (process.env.REPORT) writeFileSync(process.env.REPORT, `${Object.entries(share).map(([k, [a, b]]) => `${k}: ${a} of ${b} = ${(a / b).toFixed(3)}`).join('\n')}\n\n${report.join('\n')}\n`);
   it('no refusal was ever heard and taken as a yes', () => expect(agreed).toEqual([]));
   it('noise and talk were never taken for an order', () => expect(acted).toEqual({}));

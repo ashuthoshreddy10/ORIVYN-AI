@@ -30,6 +30,8 @@ compare.py report report.md results/current.json results/larger.json results/tra
 
 **Taking turns.** The models are not measured one after another but take turns on every recording, in all six orders equally often. Heat, a slower clock or another program then strike all three alike. Each runs in a program of its own, so that its memory can be told apart. Five recordings before the count warm them up. With every answer the clock speed, Windows' own limit on the processor, the free memory and the work of other programs are written down. **The temperature is not known**: this computer shows none to programs (its only sensor stands still at 10 °C). A processor that is too hot shows in the clock and the limit.
 
+**When something disturbs.** Fixed before the first measurement: if other programs used more than a tenth of the processor during an answer, or the computer went onto its battery, all three models hear that recording again, at most three times, after a pause until it is quiet, plugged in and 1000 MB of memory are free. Every try stays in `heard.jsonl`, the last one counts, and pauses stand in `events.jsonl`. A slower clock is no reason to repeat: it strikes all three alike and is reported. Nothing is filled in or estimated: the report refuses a result with a recording missing.
+
 ## What is heard
 
 736 recordings. Their list is made anew from the data and is not in the repository, because the recordings are not.
@@ -62,7 +64,8 @@ The real Indian speakers, the synthetic test voices and all sentences of the req
 | Refusals taken as a yes | Must be 0 |
 | Refusals understood as a no | Not fewer than with the present model |
 | Talk or noise carried out as an order | Must be 0, given by kind: conversation, television, music, noise, silence. What the app only asks about ("Add this?") is counted by itself |
-| Time | Middle and slowest tenth, for each recording |
+| False acceptance, false rejection | A refusal taken as permission, talk carried out; an agreement not taken as one, a request not carried out rightly |
+| Time | Middle, slowest tenth (P90) and further points of the distribution, for each recording |
 | Memory | The most the program had, with the model open. Reported only; it is no part of the rule |
 
 Mistaken wakes belong to the wake phrase, not to these models. `wakeword/bench.py` counts them: [test results](ORIVY_VOICE_TEST_RESULTS.md).
