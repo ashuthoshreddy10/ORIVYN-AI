@@ -37,7 +37,7 @@ export default function Home() {
           )}
           {voice && <View style={{ marginTop: space.s }}><ListeningLine canStop onPress={() => router.push('/settings/voice')} /></View>}
           <SyncLine />
-          {!!drafts?.length && <Notice tone="due" icon={FileWarning} action="Look at it" onAction={() => router.push('/drafts')}>{`A note you changed was deleted on another device. What you wrote is kept on this phone only, until you restore or discard it.`}</Notice>}
+          {!!drafts?.length && <Notice tone="due" icon={FileWarning} action="Look at it" onAction={() => router.push('/drafts')}>{`A note you changed was deleted on another device. What you wrote is on this phone only and in no backup, until you restore or discard it.`}</Notice>}
           {signedOut && <Notice tone="due" icon={UserRoundX} action="Sign in again" onAction={() => router.push('/settings/hub')}>Your hub signed this phone out. Your data is still here, but it is not syncing.</Notice>}
           {b.failed.map((i) => <Notice key={i.id} tone="bad" icon={AlertCircle} action="Look at it" onAction={() => router.push(`/item/${i.id}`)}>{`“${i.title || 'Untitled'}” could not be read. ${i.error ?? ''}`}</Notice>)}
           {fresh && (
