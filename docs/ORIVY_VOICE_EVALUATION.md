@@ -172,6 +172,37 @@ Fixed on 30 December, after the result above and **before this model was measure
 - **Test:** the 1356 recordings of before, 140 sentences of real people that no test had (80 Indian English, 60 other) and 90 new background pieces: 1586. Twelve of the new Indian English sentences were said by the other speaker in an earlier test. The new background pieces come from one meeting, because the others are used up.
 - **What the test cannot show:** the same as before: people who speak freely to the app, the owner's voice, a phone's microphone.
 
+## The fourth try: result
+
+Measured on 30 December, 12:15 to 13:41, on all 1586 recordings. **The blended model does not meet the rule. The current model stays.** Nothing was deployed.
+
+| | current | half of the training |
+|---|---|---|
+| Requests and answers understood (computer voices, 536) | 56.0% | **81.0%** |
+| Refusals taken as a yes (112) | 0 | 0 |
+| Refusals understood as a no (112) | 78 | 105 |
+| **Background acted on** (630 pieces) | 0 | **1: not allowed** |
+| Background that gave words at all (630) | 630 | 435 |
+| Middle time for a recording, slowest tenth from | 1.31 s, 1.50 s | 0.97 s, 1.03 s: 25% faster |
+| Most memory | 274 MB | 295 MB |
+| Sentences of real people left out completely (420) | 0 | 0 |
+| Wrong words, real Indian English (80) | 8.4% | 6.2%: better (0.4 to 4.1 points) |
+| Wrong words, other real English (60) | 5.0% | 5.4%: 0.4 points worse, allowed is 0.5 |
+| Wrong words, new Indian English (80) | 8.9% | 8.0% |
+| Wrong words, new other English (60) | 6.4% | 6.2% |
+| Wrong words, newest Indian English (80) | 10.5% | 8.2% |
+| **Wrong words, newest other English** (60) | 5.4% | **5.9%: 0.53 points worse**, allowed is 0.5 |
+
+**Why it failed:** two things, both narrow, and both count.
+- One piece of a recorded meeting. People in it said "Yeah, yeah, that's right", and the app's rules take that as a yes to an open question. Today's model wrote down more of the same talk, and that was not taken as a yes. Any background acted on is a failure.
+- Six more wrong words of 1130 in one of six groups of real people. The difference is within chance (between 0.5 better and 1.6 worse), but the rule goes by the number itself.
+
+**What got better:** the drift of the third try is gone. Over all 240 Indian English sentences it has 157 wrong words of 2104 (7.5%) against 195 (9.3%); over the 180 others 199 of 3404 (5.8%) against 190 (5.6%). So for Indian English 92.5% of the words are right, which is **still short of the 95% that is the goal now**.
+
+72 measurements of each model were disturbed by other programs and made again; none of the disturbed ones is counted.
+
+Raw results: [eval/speech-models-2026-12-30-fourth](eval/speech-models-2026-12-30-fourth/report.md).
+
 ## Results before the training
 
 The final results for all three models are in the [final benchmark](ORIVYN_FINAL_MODEL_BENCHMARK.md). This is the older measurement of two of them.
