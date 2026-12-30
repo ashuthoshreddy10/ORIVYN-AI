@@ -38,6 +38,11 @@ function newHub() {
     row.seq = ++seq;
     return { status: 'applied' };
   };
+  /** What the hub itself writes. */
+  const say = (r: Required<Change>, fields: Record<string, unknown>) => {
+    const stamp = `${String(Date.now() + 1).padStart(13, '0')}-0000-hub`;
+    Object.assign(r, { seq: ++seq, clock: { ...r.clock, ...Object.fromEntries(Object.keys(fields).map((f) => [f, stamp])) }, fields: { ...r.fields, ...fields } });
+  };
   const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
   const no = (status: number, message: string) => answer(status, { error: { code: 'no', message } });
   const fetcher = async (url: string, init: Record<string, unknown>) => {
@@ -55,10 +60,16 @@ function newHub() {
       if (!r || r.deleted) return no(404, 'That file does not exist.');
       if (bad) return no(...bad);
       files.set(id, (init.body as Uint8Array).length);
-      Object.assign(r, { seq: ++seq, clock: { ...r.clock, uploaded: `${String(Date.now()).padStart(13, '0')}-0000-hub` }, fields: { ...r.fields, uploaded: true } });
+      say(r, { uploaded: true });
       return answer(200, {});
     }
-    if (path.endsWith('/process')) { started.push(id); return rows.has(`item:${id}`) ? answer(202, {}) : no(404, 'That item does not exist.'); }
+    if (path.endsWith('/process')) {
+      started.push(id);
+      const r = rows.get(`item:${id}`);
+      if (!r || r.deleted) return no(404, 'That item does not exist.');
+      say(r, { status: 'processing' });
+      return answer(202, {});
+    }
     return no(404, path);
   };
   const live = (kind: Kind) => [...rows.values()].filter((r) => r.kind === kind && !r.deleted);
@@ -180,6 +191,55 @@ describe('a note that is edited', () => {
     expect((await repo.list('chunk', 'item_id = ?', [whole1])).map((c) => c.id)).toEqual(untouched);
     expect(await repairPassages(repo)).toBe(0);
   });
+});
+
+// --- finding 5 -----------------------------------------------------------------------------------------------------
+
+describe('files on their way to the hub', () => {
+  it('a file the hub refuses is sent once, and the others arrive', async () => {
+    const hub = newHub(), a = await phone(hub), bad = await photo(a, 'queued', 1), good = await photo(a);
+    hub.refuse.set(bad.file, [413, 'Files can be up to 50 MB.']);
+    await a.sync();
+    expect(await a.repo.get('item', bad.item)).toMatchObject({ status: 'failed', error: 'Files can be up to 50 MB.' });
+    a.kicked.n = 0;
+    for (let i = 0; i < 4; i++) await a.sync();
+    expect(hub.uploads).toEqual([bad.file, good.file]);
+    expect(a.kicked.n).toBe(0); // nothing that would start another round
+    expect(hub.started).toEqual([good.item]);
+  });
+
+  it('"Try again" sends it once more', async () => {
+    const hub = newHub(), a = await phone(hub), { item, file } = await photo(a);
+    hub.refuse.set(file, [413, 'Too large.']); await a.sync(); await a.sync();
+    await a.repo.put('item', item, { status: 'queued', error: null, engine: null }); // what the button does
+    await a.sync(); await a.sync();
+    expect(hub.uploads).toEqual([file, file]);
+    hub.refuse.clear(); await a.repo.put('item', item, { status: 'queued', error: null, engine: null }); await a.sync();
+    expect([hub.files.has(file), hub.started]).toEqual([true, [item]]);
+  });
+
+  it('a refused original does not spoil an item that was read on the phone', async () => {
+    const hub = newHub(), a = await phone(hub), { item, file } = await photo(a, 'ready');
+    hub.refuse.set(file, [415, 'This type of file is not supported.']); await a.sync();
+    expect(await a.repo.get('item', item)).toMatchObject({ status: 'ready', error: 'This type of file is not supported.' });
+  });
+
+  it('a file that is gone from the phone holds up nothing else', async () => {
+    const hub = newHub(), a = await phone(hub), gone = await photo(a, 'queued', 1), good = await photo(a);
+    a.files.data.delete(gone.file);
+    await a.sync(); await a.sync();
+    expect([...hub.files.keys()]).toEqual([good.file]);
+    expect(await a.repo.get('item', gone.item)).toMatchObject({ status: 'failed', error: expect.stringMatching(/phone/) });
+  });
+
+  it('a busy hub is not a refusal: the file goes later', async () => {
+    const hub = newHub(), a = await phone(hub), { file } = await photo(a);
+    hub.refuse.set(file, [503, 'Busy.']);
+    await expect(a.sync()).rejects.toMatchObject({ status: 503 });
+    hub.refuse.clear(); await a.sync();
+    expect(hub.files.has(file)).toBe(true);
+  });
+
 });
 
 // --- finding 9 ------------------------------------------------------------------------------------------------------------

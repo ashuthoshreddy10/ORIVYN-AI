@@ -322,7 +322,7 @@ async def upload(attachment_id: uuid.UUID, request: Request, me: Me, db: DB):
     data = bytes(data)
     digest = hashlib.sha256(data).hexdigest()
     if digest != a.sha256:
-        raise error(409, "checksum_mismatch", "The upload was incomplete. It will be retried.")
+        raise error(409, "checksum_mismatch", "The file did not arrive whole. Try again.")
     try:
         mime, _ = sniff(data, a.name)
     except Unsupported as e:

@@ -4,6 +4,9 @@ import type { Repo } from './repo';
 export interface Files { read(uri: string): Promise<Uint8Array>; remove(uri: string): Promise<void> }
 export interface SyncReport { pushed: number; pulled: number; uploaded: number; started: number; conflicts: number; rejected: string[] }
 
+/** The words of a refusal that will be the same next time: too large, unsupported. Anything else is thrown on, to be tried again later. */
+const lasting = (e: unknown): string => { if (!(e instanceof HubError) || e.transient || e.status === 401) throw e; return e.message; };
+
 /** Push, pull, then move files. Every step can stop anywhere and be repeated without harm. */
 export class SyncEngine {
   private running: Promise<SyncReport> | null = null;
@@ -33,24 +36,29 @@ export class SyncEngine {
     }
   }
 
+  /** Says on the item what went wrong with it. One that was read on the phone stays as it is. */
+  private async refuse(itemId: string, error: string, file?: string): Promise<void> {
+    await this.repo.tx(async (t) => {
+      if (file) await t.setKv(`refused:attachment:${file}`, error);
+      const item = await t.get('item', itemId);
+      if (item) await t.put('item', itemId, item.status === 'ready' ? { error } : { status: 'failed', error });
+    });
+  }
+
   private async once(): Promise<SyncReport> {
     const report: SyncReport = { pushed: 0, pulled: 0, uploaded: 0, started: 0, conflicts: 0, rejected: [] };
     await this.exchange(report);
-    const waiting = await this.repo.db.all<{ id: string; item_id: string; uri: string }>(
-      'SELECT a.id, a.item_id, f.uri FROM attachment a JOIN file f ON f.attachment_id = a.id WHERE a.deleted = 0 AND a.uploaded IS NOT 1 ORDER BY a.size');
+    // What this hub has refused is not sent again, until the person asks for it: then the item is queued.
+    const waiting = await this.repo.db.all<{ id: string; item_id: string; uri: string }>(`SELECT a.id, a.item_id, f.uri FROM attachment a JOIN file f ON f.attachment_id = a.id JOIN item i ON i.id = a.item_id
+      WHERE a.deleted = 0 AND a.uploaded IS NOT 1 AND (i.status = 'queued' OR NOT EXISTS (SELECT 1 FROM kv WHERE key = 'refused:attachment:' || a.id)) ORDER BY a.size`);
     for (const a of waiting) {
-      try {
-        await this.hub.upload(a.id, await this.files.read(a.uri));
-        report.uploaded++;
-      } catch (e) {
-        if (!(e instanceof HubError) || e.transient || e.status === 401) throw e;
-        await this.repo.put('item', a.item_id, { status: 'failed', error: e.message }); // too large, unsupported: retrying cannot help
-      }
+      const data = await this.files.read(a.uri).catch(() => null);
+      if (!data) { await this.refuse(a.item_id, 'The original could not be read on this phone.', a.id); continue; }
+      try { await this.hub.upload(a.id, data); report.uploaded++; } catch (e) { await this.refuse(a.item_id, lasting(e), a.id); }
     }
     if (report.uploaded) await this.exchange(report); // learn about our own uploads before asking for processing
     for (const { id } of await this.repo.list('item', "status = 'queued' AND NOT EXISTS (SELECT 1 FROM attachment a WHERE a.item_id = item.id AND a.deleted = 0 AND a.uploaded IS NOT 1)")) {
-      await this.hub.process(id);
-      report.started++;
+      try { await this.hub.process(id); report.started++; } catch (e) { await this.refuse(id, lasting(e)); }
     }
     if (report.started || (await this.repo.pending())) await this.exchange(report);
     return report;
