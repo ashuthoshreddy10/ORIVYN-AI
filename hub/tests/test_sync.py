@@ -228,13 +228,15 @@ async def test_an_accepted_task_outlives_its_deleted_note_on_a_new_hub(ana):
 
 
 async def test_the_deleted_text_itself_does_not_come_back_as_a_copy(ana):
-    """A phone that was away sends everything it has, also what was deleted meanwhile. Only words the hub never saw are kept."""
+    """A phone that was away sends everything it has, also what was deleted meanwhile. Only what was written after the deletion is kept."""
     n = str(uuid.uuid4())
     await ana.sync(note(ana, n, stamp(1), title="Secret", body="private text"))
     await ana.sync(ana.op("item", n, stamp(5), deleted=True))
     assert (await ana.sync(note(ana, n, stamp(1), title="Secret", body="private text")))["results"][0]["status"] == "conflict"
     assert [x for x in await ana.rows("item") if not x["deleted"]] == []
-    await ana.sync(note(ana, n, stamp(3, "b"), title="Secret", body="written on the other phone before it knew"))
+    await ana.sync(note(ana, n, stamp(3, "b"), title="Secret", body="private text, and more"))
+    assert [x for x in await ana.rows("item") if not x["deleted"]] == []
+    await ana.sync(note(ana, n, stamp(7, "b"), title="Secret", body="written on the other phone before it knew"))
     assert [x["fields"]["body"] for x in await ana.rows("item") if not x["deleted"]] == ["written on the other phone before it knew"]
 
 
