@@ -84,7 +84,7 @@ export function start(): Promise<void> {
       if (session && repo.connected) attach(session);
       repo.subscribe(() => kick(900));
       set({ phase: 'ready' });
-      void repairCurrencies(repo).then(() => repairPassages(repo)).catch((e: unknown) => trouble('repair', e));
+      void repo.sweep().then(() => repairCurrencies(repo)).then(() => repairPassages(repo)).catch((e: unknown) => trouble('repair', e));
       void recordTime(repo, 'Open the database', performance.now() - t0).catch(() => undefined);
     } catch (e) {
       starting = null;

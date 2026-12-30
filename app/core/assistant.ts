@@ -11,7 +11,7 @@ import { isIndic } from './language';
 import { cleanTaskTitle, numbersSupported, rulesExtract, words } from './extract';
 import { EXPENSE_TOPICS, expenseTopic, findMoney, formatMoney, monthlyMinor, nextRenewal, toMinor, totals } from './money';
 import type { Repo } from './repo';
-import type { AnswerState, Citation, Conversation, Expense, Item, ItemKind, Message, SuggestionBody, Task, TaskPayload } from './schema';
+import { quotedItems, type AnswerState, type Citation, type Conversation, type Expense, type Item, type ItemKind, type Message, type SuggestionBody, type Task, type TaskPayload } from './schema';
 import { missingTerms, queryTerms, search, searchTerms, type Hit } from './search';
 import { isOverdue } from './tasks';
 import { myPromises, promisedToMe, reviewWeek, sayClash, sayEvent } from './week';
@@ -128,6 +128,7 @@ async function recall(question: string, range: Range | null, d: AskDeps, today: 
     const said = a && a.state !== 'error' && a.state !== 'action' ? a.content.replace(/\s*\[\d+\]/g, '').replace(/\s+/g, ' ').trim() : '', n = lines.length + 1;
     lines.push(`- “${m.content.replace(/\s+/g, ' ').slice(0, 140)}”, ${sayDate(isoDate(new Date(m.created_at)), today)}.${said ? ` The answer then: ${said.slice(0, 160)}${said.length > 160 ? '…' : ''}` : ''} [${n}]`);
     citations.push({ n, kind: 'conversation', id: m.conversation_id, item_id: null, label: m.content.slice(0, 80), page: null, t0: null, quote: said.slice(0, 280) });
+    if (said) for (const item of quotedItems(a!.citations)) citations.push({ n: 0, kind: 'item', id: item, item_id: item, label: '', page: null, t0: null, quote: '' }); // so that this goes too when that note is deleted
   }
   return { content: lines.length ? `You asked before:\n${lines.join('\n')}` : `I found no earlier question${terms.length ? ' about that' : ''}${range ? ` from ${range.label}` : ''}.`, citations, state: 'data', engine: null };
 }

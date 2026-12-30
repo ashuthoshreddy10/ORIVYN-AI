@@ -51,7 +51,7 @@ describe('conversation memory', () => {
     const first = await converse('What is the boiler code?', null, { repo, llm: scripted('The boiler code is 7731 [1].'), embedder: null, now });
     const { answer, conversation } = await converse('What did I ask you about the boiler?', null, { repo, ...none });
     expect(answer.content).toBe('You asked before:\n- “What is the boiler code?”, today. The answer then: The boiler code is 7731. [1]');
-    expect(answer.citations).toMatchObject([{ kind: 'conversation', id: first.conversation }]);
+    expect(answer.citations).toMatchObject([{ n: 1, kind: 'conversation', id: first.conversation }, { n: 0, kind: 'item', item_id: first.answer.citations[0]!.item_id, quote: '' }]); // the second is not shown: it ties this answer to the note
     expect((await converse('What did I ask you about the passport?', conversation, { repo, ...none })).answer.content).toBe('I found no earlier question about that.');
   });
 });

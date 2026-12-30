@@ -2,7 +2,7 @@ import type { Db, Param } from './db';
 import { foldIndic } from './indic';
 import { Clock } from './hlc';
 import { derivedId, uuid } from './ids';
-import { CHILDREN, KINDS, SCHEMA, type Kind, type RowOf } from './schema';
+import { CHILDREN, KINDS, SCHEMA, quotedItems, type Kind, type RowOf } from './schema';
 import { sound, soundly } from './text';
 import { decodeVector, type Vector } from './vector';
 
@@ -135,7 +135,7 @@ export class Repo {
       if (!cur && values.created_at === undefined) values.created_at = Date.now();
       for (const [f, v] of Object.entries(values)) if (typeof v === 'string') values[f] = sound(v); else if (v && typeof v === 'object') values[f] = JSON.parse(JSON.stringify(v, soundly));
       const names = Object.keys(values).filter((f) => values[f] !== undefined && f in SCHEMA[kind] && stamp > (clocks[f] ?? ''));
-      if (!names.length) return;
+      if (!names.length || (await t.belongsToDeleted(kind, values))) return;
       const base = kind === 'item' && names.includes('body') ? clocks.body ?? null : null;
       for (const f of names) clocks[f] = stamp;
       await t.write(kind, rowId, Object.fromEntries(names.map((f) => [f, values[f]])), clocks);
@@ -153,11 +153,28 @@ export class Repo {
       if (!(await t.db.all(`SELECT 1 FROM "${kind}" WHERE id = ? AND deleted = 0`, [id])).length) return;
       const stamp = t.clock.next();
       await t.scrub(kind, id, stamp);
-      if (t.s.connected) {
-        // Unsent edits of a deleted row would only carry private text to the hub for nothing.
-        await t.db.run('DELETE FROM outbox WHERE kind = ? AND id = ?', [kind, id]);
-        await t.enqueue({ kind, id, clock: stamp, fields: {}, deleted: true, base_body: null });
+      if (t.s.connected) await t.enqueue({ kind, id, clock: stamp, fields: {}, deleted: true, base_body: null });
+    });
+  }
+
+  /** Something that is part of a deleted record, or an answer made from a deleted note: slow work that ends after the deletion, or an older hub, may still bring it. */
+  private async belongsToDeleted(kind: Kind, fields: Record<string, unknown>): Promise<boolean> {
+    const parents: [Kind, unknown][] = Object.entries(CHILDREN).flatMap(([parent, list]) => list.filter(([child]) => child === kind).map(([, fk]): [Kind, unknown] => [parent as Kind, fields[fk]]));
+    if (kind === 'message') parents.push(...quotedItems(fields.citations).map((id): [Kind, unknown] => ['item', id]));
+    for (const [parent, id] of parents) if (typeof id === 'string' && (await this.db.all(`SELECT 1 FROM "${parent}" WHERE id = ? AND deleted = 1`, [id])).length) return true;
+    return false;
+  }
+
+  /** What earlier versions left of deleted records on this phone, above all answers that quote them. The hub does the same in `sweep` of hub/orivyn/sync.py. */
+  async sweep(): Promise<number> {
+    return this.tx(async (t) => {
+      const left: [Kind, string][] = [];
+      for (const [parent, list] of Object.entries(CHILDREN)) for (const [child, fk] of list) {
+        for (const { id } of await t.db.all<{ id: string }>(`SELECT c.id FROM "${child}" c JOIN "${parent}" p ON p.id = c."${fk}" WHERE c.deleted = 0 AND p.deleted = 1`)) left.push([child, id]);
       }
+      for (const m of await t.list('message', "citations LIKE '%item_id%'")) if (await t.belongsToDeleted('message', { citations: m.citations })) left.push(['message', m.id]);
+      for (const [kind, id] of left) await t.remove(kind, id);
+      return left.length;
     });
   }
 
@@ -165,15 +182,16 @@ export class Repo {
     for (const [child, fk] of CHILDREN[kind] ?? []) {
       for (const { id: c } of await this.db.all<{ id: string }>(`SELECT id FROM "${child}" WHERE "${fk}" = ? AND deleted = 0`, [id])) await this.scrub(child, c, stamp);
     }
+    if (kind === 'item') for (const m of await this.list('message', 'citations LIKE ?', [`%${id}%`])) if (quotedItems(m.citations).includes(id)) await this.scrub('message', m.id, stamp);
     if (kind === 'attachment') await this.db.run("INSERT INTO kv SELECT 'trash:' || attachment_id, uri FROM file WHERE attachment_id = ? ON CONFLICT DO NOTHING", [id]);
     if (kind === 'attachment') await this.db.run('DELETE FROM file WHERE attachment_id = ?', [id]);
     if (kind === 'item') await this.db.run('DELETE FROM opened WHERE item_id = ?', [id]);
     if (kind === 'conversation') await this.setKv(`about:${id}`, null);
     await this.setKv(`refused:${kind}:${id}`, null);
-    const [cur] = await this.db.all<{ clock: string }>(`SELECT clock FROM "${kind}" WHERE id = ?`, [id]), { body } = JSON.parse(cur!.clock) as Clocks;
-    // Which version of a text was deleted is kept, so that a hub knows that text again when another phone still sends it.
+    // Unsent changes would only carry private text to the hub for nothing. One made after the deletion, on this phone that did not know, is still sent.
+    await this.db.run('DELETE FROM outbox WHERE kind = ? AND id = ? AND clock <= ?', [kind, id, stamp]);
     await this.db.run(`UPDATE "${kind}" SET deleted = 1, clock = ?, ${Object.keys(SCHEMA[kind]).map((f) => `"${f}" = NULL`).join(', ')} WHERE id = ?`,
-      [JSON.stringify({ body, deleted: stamp }), id]);
+      [JSON.stringify({ deleted: stamp }), id]);
     await this.unindex(id);
     this.s.vectors?.delete(id);
     this.s.touched.add(kind);
@@ -260,7 +278,7 @@ export class Repo {
         for (const raw of await t.db.all<Raw>(`SELECT * FROM "${kind}"`)) {
           const clocks = JSON.parse(raw.clock) as Clocks;
           if (raw.deleted) { // the hub may still have it, and another phone too
-            await t.enqueue({ kind, id: raw.id, clock: clocks.deleted || t.clock.next(), fields: {}, deleted: true, base_body: clocks.body ?? null });
+            await t.enqueue({ kind, id: raw.id, clock: clocks.deleted || t.clock.next(), fields: {}, deleted: true, base_body: null });
             continue;
           }
           if (clocks.uploaded) { // only a hub can say which files it has
@@ -323,10 +341,11 @@ export class Repo {
         Object.values(ch.clock).forEach((c) => t.clock.observe(c));
         if (cur?.deleted) continue;
         if (ch.deleted) {
-          if (!cur) await t.db.run(`INSERT INTO "${ch.kind}" (id, deleted, clock) VALUES (?, 1, ?)`, [ch.id, JSON.stringify({ body: ch.clock.body, deleted: ch.clock.deleted ?? '' })]);
-          else await t.scrub(ch.kind, ch.id, ch.clock.deleted ?? t.clock.next());
+          if (!cur) await t.db.run(`INSERT INTO "${ch.kind}" (id) VALUES (?)`, [ch.id]);
+          await t.scrub(ch.kind, ch.id, ch.clock.deleted ?? t.clock.next());
           continue;
         }
+        if (await t.belongsToDeleted(ch.kind, ch.fields)) continue;
         const clocks: Clocks = cur ? JSON.parse(cur.clock) : {};
         const take = Object.keys(ch.clock).filter((f) => f in SCHEMA[ch.kind] && ch.clock[f]! > (clocks[f] ?? ''));
         if (!take.length) continue;

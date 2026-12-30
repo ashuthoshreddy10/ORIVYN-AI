@@ -291,7 +291,7 @@ export class Brain {
         const r = await this.d.ask(a.parameters.question, signal);
         if (signal.aborted) throw new Error('stopped');
         this.ctx.question = a.parameters.question;
-        const task = r.citations.filter((c) => c.kind === 'task'), item = r.citations.find((c) => c.item_id);
+        const task = r.citations.filter((c) => c.kind === 'task'), item = r.citations.find((c) => c.n && c.item_id);
         if (task.length === 1) this.ctx.task = task[0]!.id;
         if (item?.item_id) this.ctx.item = { id: item.item_id, title: item.label };
         return ok(forEar(forSpeech(r.content), languageOf(r.content)), { show: r.content, citations: r.citations, lang: languageOf(r.content) });
