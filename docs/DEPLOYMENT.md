@@ -106,6 +106,8 @@ git pull && docker compose up -d --build
 
 Database changes run before the new version starts. Back up first.
 
+**A hub with several accounts, updated from a version of before 31 December 2026:** it refused the name of a person, organisation or place that another account already had. Nothing on the phones was lost, but they do not send it again by themselves. After the update, press *Try again* in *Settings, Hub* on phones that list records under *Not on your hub*. On phones with an older app, disconnect the hub and connect it again. Once two accounts have the same name, the way back to the older version is the backup.
+
 ## Android app
 
 `bash scripts/android.sh release` builds an APK for 64-bit ARM phones and x86 emulators. For phones with a 32-bit Android, name that kind too: `bash scripts/android.sh release armeabi-v7a,arm64-v8a`. Without your own key it is signed with Android's public debug key, and then anyone can make a file that installs over your app and reads its data.

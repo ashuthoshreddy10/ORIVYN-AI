@@ -19,7 +19,7 @@ import uuid
 from typing import Any
 
 from pydantic import BaseModel, Field
-from sqlalchemy import BigInteger, Boolean, Float, Integer, String, func, or_, select, text
+from sqlalchemy import BigInteger, Boolean, Float, Integer, String, and_, func, or_, select, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -121,6 +121,11 @@ async def lock_user(db: AsyncSession, user_id: uuid.UUID) -> User:
     return (await db.execute(select(User).where(User.id == user_id).with_for_update())).scalar_one()
 
 
+async def _find(db: AsyncSession, user: User, kind: str, row_id: uuid.UUID):
+    """A name is looked up in this account only: another one may have it with the same id. Any other row may turn out to be another account's."""
+    return await db.get(SYNCED[kind], {"id": row_id, "user_id": user.id} if kind == "entity" else row_id)
+
+
 def _touch(user: User, row) -> None:
     user.seq += 1
     row.seq = user.seq
@@ -158,8 +163,8 @@ async def tombstone(db: AsyncSession, user: User, kind: str, row, clock: str) ->
 async def _forget_name(db: AsyncSession, user: User, entity_id: Any) -> None:
     """Empties a name that no note mentions any more. It is not marked as deleted: a later note may have it again. Without a clock it tells
     the phones to do the same, unless they have such a note, and the next phone that sends the name fills it. Older apps pass over it."""
-    row, mention = await db.get(SYNCED["entity"], entity_id) if entity_id else None, SYNCED["mention"]
-    if row is None or row.user_id != user.id or row.deleted or not row.clock:
+    row, mention = await _find(db, user, "entity", entity_id) if entity_id else None, SYNCED["mention"]
+    if row is None or row.deleted or not row.clock:
         return
     if (await db.execute(select(mention.id).where(mention.user_id == user.id, mention.entity_id == row.id, mention.deleted.is_(False)).limit(1))).first():
         return
@@ -192,7 +197,7 @@ async def sweep() -> int:
             up, fk = SYNCED[parent], next(f for f, p in PARENTS.items() if p == parent)
             for child in children:
                 model = SYNCED[child]
-                for user_id, row_id in (await db.execute(select(model.user_id, model.id).join(up, up.id == getattr(model, fk)).where(up.deleted, model.deleted.is_(False)))).all():
+                for user_id, row_id in (await db.execute(select(model.user_id, model.id).join(up, and_(up.id == getattr(model, fk), up.user_id == model.user_id)).where(up.deleted, model.deleted.is_(False)))).all():
                     left.setdefault(user_id, []).append((child, row_id))
         for user_id, row_id in (await db.execute(text("""
                 select distinct m.user_id, m.id from messages m
@@ -211,7 +216,7 @@ async def sweep() -> int:
         async with session() as db:
             user = await lock_user(db, user_id)
             for kind, row_id in rows:
-                row = await db.get(SYNCED[kind], row_id)
+                row = await _find(db, user, kind, row_id)
                 if kind == "entity":
                     await _forget_name(db, user, row_id)
                     n += 1
@@ -285,7 +290,7 @@ async def _apply(db: AsyncSession, user: User, op: Op) -> dict:
     values.pop("uploaded", None)  # only the upload itself says so: a phone may mean an earlier hub
     for name, parent in PARENTS.items():
         if (pid := values.get(name)) is not None:
-            p = await db.get(SYNCED[parent], pid)
+            p = await _find(db, user, parent, pid)
             if p is None or p.user_id != user.id:
                 raise Invalid(f"missing {parent}")
     if not op.deleted and await _belongs_to_deleted(db, user, op.kind, values):
@@ -293,7 +298,7 @@ async def _apply(db: AsyncSession, user: User, op: Op) -> dict:
             await _forget_name(db, user, values.get("entity_id"))
         return {"status": "conflict", "reason": "deleted"}  # not "rejected": there is nothing for the person to put right
 
-    row = await db.get(model, op.id)
+    row = await _find(db, user, op.kind, op.id)
     if row is not None and row.user_id != user.id:
         raise Invalid("not found")
     if op.kind == "entity" and values.get("name") == "":  # a phone has let go of the name

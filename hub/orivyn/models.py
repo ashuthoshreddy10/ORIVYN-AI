@@ -15,6 +15,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     String,
@@ -204,6 +205,8 @@ class Fact(Synced, Base):
 
 class Entity(Synced, Base):
     __tablename__ = "entities"
+    # Phones calculate the id from the name, so two accounts may have the same one: only here the account is part of the key.
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     name: Mapped[str] = mapped_column(String(200), server_default="")
     type: Mapped[str] = mapped_column(String(12), server_default="topic")
 
@@ -211,9 +214,12 @@ class Entity(Synced, Base):
 class Mention(Synced, Base):
     __tablename__ = "mentions"
     item_id: Mapped[uuid.UUID] = _item_fk()
-    entity_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("entities.id", ondelete="CASCADE"), index=True)
+    entity_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), index=True)
     origin: Mapped[str] = mapped_column(String(8), server_default="llm")
+    __table_args__ = (
+        ForeignKeyConstraint(["entity_id", "user_id"], ["entities.id", "entities.user_id"], name="mentions_entity_id_fkey", ondelete="CASCADE"),
+        Index("ix_mentions_pull", "user_id", "seq"),
+    )
 
 
 class Task(Synced, Base):
