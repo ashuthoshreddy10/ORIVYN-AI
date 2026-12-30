@@ -1,4 +1,4 @@
-/** What the running app does by itself. The phone's own parts are stand-ins, the app and the database are real. */
+/** What the running app does by itself. The phone's own parts are stand-ins, the app and the database are real. Not in the type check: it needs the names of the app and of Node at once. */
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { indexText } from '../core/pipeline';
 import type { Repo } from '../core/repo';
