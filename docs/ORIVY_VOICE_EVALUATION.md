@@ -124,6 +124,37 @@ Fixed on 30 December, after the result above and **before this training began**.
 - **No picking:** the model at the end of the training is measured.
 - **What the test cannot show:** people who speak freely to the app, the owner's voice, a phone's microphone. That has to be tried with real people before any use.
 
+## The third try: result
+
+Measured on 30 December, 10:06 to 11:25, on all 1356 recordings. **The trained model does not meet the rule. The current model stays.** Nothing was deployed.
+
+| | current | trained, third try |
+|---|---|---|
+| Requests and answers understood (computer voices, 536) | 55.6% | **82.6%** |
+| Refusals taken as a yes (112) | 0 | 0 |
+| Refusals understood as a no (112) | 77 | 102 |
+| Background acted on (540 pieces, 180 of them new) | 0 | 0 |
+| Background that gave words at all (540) | 540 | 232 |
+| Middle time for a recording, slowest tenth from | 1.31 s, 1.49 s | 0.97 s, 1.03 s: 26% faster |
+| Most memory | 275 MB | 293 MB |
+| Sentences of real people left out completely (280) | 0 | 0 |
+| Wrong words, real Indian English (80) | 8.4% | 7.6%: met |
+| **Wrong words, other real English** (60) | 5.0% | **8.6%: 3.5 points worse**, allowed is 0.5 |
+| **Wrong words, new Indian English** (80) | 8.9% | **11.4%: 2.5 points worse** (between 0.6 better and 6.0 worse) |
+| **Wrong words, new other English** (60) | 6.4% | **10.1%: 3.7 points worse** |
+
+**What got better:** the mistake of the second try is gone. No sentence was left out, against 10 of 140 before.
+
+**What it cost:** far more background talk gives words again (232 of 540, nearly all of it conversation and television). None was acted on. One sentence that a real person read aloud was carried out as an order; the current model did that with none. By the rules of this test read sentences are counted and do not decide.
+
+**Why it failed, as far as the recordings show:** two things.
+- It changes ordinary words into others that sound alike, sometimes into a request: "Such is my passage engaged on the steamer" became "Set a cheeseburger on this timer". It has drifted from ordinary English towards our requests.
+- It stops early in two of the longest recordings (20 and 30 seconds): 39 of the 82 additional wrong words in the two groups of other real English are from these two. The training had nothing longer than 14.5 seconds.
+
+The training was cut off once, at 06:51, when the program it ran under started again. It went on from its copy at step 500 and had its full three hours: 5061 steps, no damage found. 146 measurements were disturbed by other programs and made again; none of them is counted.
+
+Raw results, the training log and the checks of the model file: [eval/speech-models-2026-12-30-third](eval/speech-models-2026-12-30-third/report.md).
+
 ## Results before the training
 
 The final results for all three models are in the [final benchmark](ORIVYN_FINAL_MODEL_BENCHMARK.md). This is the older measurement of two of them.
