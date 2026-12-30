@@ -1,7 +1,7 @@
 import type { Db, Param } from './db';
 import { foldIndic } from './indic';
 import { Clock } from './hlc';
-import { uuid } from './ids';
+import { derivedId, uuid } from './ids';
 import { CHILDREN, KINDS, SCHEMA, type Kind, type RowOf } from './schema';
 import { decodeVector, type Vector } from './vector';
 
@@ -103,6 +103,17 @@ export class Repo {
   }
   async count(kind: Kind, where = '1=1', params: Param[] = []): Promise<number> {
     return (await this.db.all<{ n: number }>(`SELECT count(*) n FROM "${kind}" WHERE deleted = 0 AND (${where})`, params))[0]!.n;
+  }
+
+  /**
+   * The id for a row that is derived from others. A deleted id never comes back, on any device, so a row that is derived again after it
+   * was dropped takes the next id in line. Every device counts the same way.
+   */
+  async freshId(kind: Kind, ...parts: (string | number)[]): Promise<string> {
+    for (let n = 0; ; n++) {
+      const id = derivedId(kind, ...parts, ...(n ? [n] : []));
+      if (!(await this.db.all(`SELECT 1 FROM "${kind}" WHERE id = ? AND deleted = 1`, [id])).length) return id;
+    }
   }
 
   /**

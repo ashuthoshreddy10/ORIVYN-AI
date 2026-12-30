@@ -30,7 +30,7 @@ export async function completeTask(repo: Repo, id: string, now: Date = new Date(
     const series = t.series_id ?? t.id, first = (await tx.get('task', series))?.due_date ?? t.due_date;
     const due = nextDue(t.due_date, t.recurrence, isoDate(now), Number(first.slice(8)));
     const shift = fromIso(due).getTime() - fromIso(t.due_date).getTime();
-    await tx.put('task', derivedId('task', series, due), {
+    await tx.put('task', await tx.freshId('task', series, due), {
       title: t.title, notes: t.notes, priority: t.priority, category: t.category, item_id: t.item_id, recurrence: t.recurrence,
       due_date: due, due_time: t.due_time, remind_at: t.remind_at ? t.remind_at + shift : null, done_at: null, series_id: series, created_at: now.getTime(),
     });
