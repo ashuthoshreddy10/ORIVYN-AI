@@ -8,8 +8,9 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Brain, type Turn } from '../core/voice/brain';
-import type { VoiceAction } from '../core/voice/actions';
-import { phrase } from '../core/voice/phrases';
+import type { ActionName, VoiceAction } from '../core/voice/actions';
+import { confirms } from '../core/voice/answers';
+import { AGREE, phrase } from '../core/voice/phrases';
 import { newRepo, note } from './helpers';
 
 type Lang = 'en' | 'hi' | 'te';
@@ -24,7 +25,7 @@ for (const [i, title] of S.tasks.entries()) await repo.put('task', null, { title
 await note(repo, 'Home', 'My rent agreement ends in June. The gas meter number is 4471. मेरा रेंट एग्रीमेंट जून में खत्म होता है। నా రెంట్ అగ్రిమెంట్ జూన్‌లో ముగుస్తుంది.', now.getTime());
 const no = async () => { throw new Error('not here'); };
 /** Only reads: nothing is carried out, so one database serves all sentences. */
-const brain = () => Object.assign(new Brain({ repo, now: () => now, outside: { open: no, record: no, timer: no, dial: no, message: no, share: no, stopListening: no }, ask: no, llm: () => null, events: () => undefined, standing: async () => ({ locked: false, askFirst: false, currency: 'INR', name: '' }) }), { touched: true }); // the microphone was opened by hand, which allows the most
+const brain = () => Object.assign(new Brain({ repo, now: () => now, outside: { open: no, record: no, timer: no, dial: no, message: no, share: no, stopListening: no }, ask: no, llm: () => null, events: () => undefined, standing: async () => ({ locked: false, currency: 'INR', name: '' }) }), { touched: true }); // the microphone was opened by hand, which allows the most
 
 const letters = (s: string) => s.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '');
 function near(a: string, b: string): boolean {
@@ -38,8 +39,8 @@ function wrong(t: Turn, want: Want): string | null {
   const a = planOf(t);
   if (want.a === 'none') return a && a.action !== 'answer' ? `did ${a.action}` : null; // looking something up changes nothing
   // Handed to the assistant, who has nothing saved that fits the words. Counted as before this was found out beforehand, so that the shares can be compared.
-  if (want.a === 'answer' && t.type === 'reply' && NOT_FOUND.includes(t.reply.say)) return null;
-  if (!a) return t.type === 'reply' ? `said “${t.reply.say}”` : 'asked which';
+  if (want.a === 'answer' && t.type === 'reply' && NOT_FOUND.includes(t.reply.show)) return null;
+  if (!a) return t.type === 'reply' ? `said “${t.reply.show}”` : 'asked which';
   if (a.action !== want.a) return `took it as ${a.action}`;
   const p = a.parameters as Record<string, unknown>, title = (p.title ?? p.merchant ?? p.body ?? p.screen ?? '') as string;
   if (want.date && (p.due_date ?? p.spent_on) !== want.date) return `date ${String(p.due_date ?? p.spent_on)}`;
@@ -65,6 +66,20 @@ describe('the requests as they are written', () => {
     for (const [text, want] of S[lang]) { const w = wrong(await brain().hear(text, signal), want); if (w) bad.push(`${text} ${w}`); }
     for (const [text, want] of S.answers[lang]) { const g = await answer(text); if (!right(g, want)) bad.push(`${text} ${g}`); }
     expect(bad).toEqual([]);
+  });
+});
+
+const NAMED = JSON.parse(readFileSync(at('named.json'), 'utf8')) as typeof S;
+const actionsOf = (lang: Lang, text: string) => (Object.keys(AGREE) as ActionName[]).filter((a) => text.startsWith(AGREE[a]![lang]));
+it.each(LANGS)('%s: what the app asks people to say is taken as the yes it is', (lang) => {
+  for (const [text] of NAMED.answers[lang]) { expect(actionsOf(lang, text), text).not.toEqual([]); for (const a of actionsOf(lang, text)) expect(confirms(text, a, ''), text).toBe(true); }
+});
+describe.runIf(existsSync(at('heard-named.json')))('the same, as it was heard', () => {
+  const heard = existsSync(at('heard-named.json')) ? (JSON.parse(readFileSync(at('heard-named.json'), 'utf8')) as { least: Record<string, number>; heard: Heard[] }) : { least: {}, heard: [] };
+  it.each(Object.entries(heard.least))('%s: not worse than %s', (k, least) => {
+    const all = heard.heard.filter((h) => `${h.lang}, ${h.sound}` === k), good = all.filter((h) => actionsOf(h.lang, NAMED.answers[h.lang][h.i]![0]).every((a) => confirms(h.text, a, '')));
+    if (process.env.REPORT) console.log(k, good.length, 'of', all.length, all.filter((h) => !good.includes(h)).map((h) => `${NAMED.answers[h.lang][h.i]![0]} → ${h.text}`));
+    expect(good.length / all.length).toBeGreaterThanOrEqual(least);
   });
 });
 

@@ -7,7 +7,7 @@ import type { EmbeddingProvider, LLMProvider } from '../core/ai';
 import { encodeVector } from '../core/vector';
 import { ACTIONS, specOf, type ActionName } from '../core/voice/actions';
 import { answerTo, confirms, refuses } from '../core/voice/answers';
-import { Brain, type Outside, type Turn } from '../core/voice/brain';
+import { ANSWER_MS, Brain, type Outside, type Turn } from '../core/voice/brain';
 import { AGREE } from '../core/voice/phrases';
 import { judge, needsTap } from '../core/voice/policy';
 import { VoiceSession, type Ears, type View } from '../core/voice/session';
@@ -16,16 +16,16 @@ import { newRepo, note } from './helpers';
 
 const now = new Date(2026, 11, 28, 10, 0), signal = new AbortController().signal; // a Monday
 const TASKS = ['Call the bank', 'Rent agreement', 'Gym', 'Pay the bank fee'];
-interface World { repo: Repo; brain: Brain; did: string[]; /** The number of the last question. */ open: number; state(): Promise<string> }
-async function world(llm: LLMProvider | null = null, standing: { locked?: boolean; askFirst?: boolean } = {}): Promise<World> {
-  const repo = await newRepo(() => now.getTime()), did: string[] = [];
+interface World { repo: Repo; brain: Brain; did: string[]; /** Questions that reached the assistant. Each becomes a conversation that is kept. */ kept: string[]; /** The number of the last question. */ open: number; state(): Promise<string> }
+async function world(llm: LLMProvider | null = null, standing: { locked?: boolean } = {}): Promise<World> {
+  const repo = await newRepo(() => now.getTime()), did: string[] = [], kept: string[] = [];
   for (const [i, title] of TASKS.entries()) await repo.put('task', null, { title, notes: '', priority: 0, category: '', due_date: '2026-12-30', due_time: `${String(9 + i).padStart(2, '0')}:00`, remind_at: new Date(2026, 11, 30, 9 + i).getTime(), item_id: null, recurrence: null, done_at: null, series_id: null, created_at: now.getTime() });
   await repo.put('expense', null, { merchant: 'Lunch', amount_minor: 25000, currency: 'INR', spent_on: '2026-12-28', category: 'Food', note: '', item_id: null, created_at: now.getTime() });
   await note(repo, 'Lease terms', 'The rent agreement ends in June.', now.getTime());
   const f = (n: string) => async () => { did.push(n); return true as never; };
   const outside: Outside = { open: f('open'), record: f('record'), timer: f('timer'), dial: f('dial'), message: f('message'), share: f('share'), stopListening: f('stop') };
   const state = async () => JSON.stringify([await repo.list('task', '1=1', [], 'ORDER BY id'), await repo.list('expense', '1=1', [], 'ORDER BY id'), await repo.list('item', '1=1', [], 'ORDER BY id'), did]);
-  return { repo, did, state, open: 0, brain: new Brain({ repo, outside, now: () => now, ask: async () => ({ content: 'An answer.', citations: [] }) as never, llm: () => llm, events: () => undefined, standing: async () => ({ locked: false, askFirst: false, currency: 'INR', name: '', ...standing }) }) };
+  return { repo, did, kept, state, open: 0, brain: new Brain({ repo, outside, now: () => now, ask: async (q) => { kept.push(q); return { content: 'An answer.', citations: [] } as never; }, llm: () => llm, events: () => undefined, standing: async () => ({ locked: false, currency: 'INR', name: '', ...standing }) }) };
 }
 /** Says something, and carries out whatever the assistant decided to carry out. */
 async function say(w: World, text: string): Promise<Turn> { const t = await w.brain.hear(text, signal); if (t.type === 'run') await w.brain.run(t.plan, signal); if (t.type === 'confirm' || t.type === 'choose') w.open = t.id; return t; }
@@ -80,9 +80,9 @@ describe('a yes that anybody may have said', () => {
     for (const yes of YES) { w.brain.fresh(); await say(w, order); for (let i = 0; i < 3; i++) await say(w, yes); if (await w.state() !== before) { wrong.push(yes); break; } }
     expect(wrong).toEqual([]);
   }, 30_000);
-  it.each(YES)('%s: is told once what counts, and the question stays as it was', async (yes) => {
+  it.each(YES)('%s: is left without an answer, and the question stays as it was', async (yes) => {
     const w = await world(); await say(w, 'Delete the gym task'); const id = w.open;
-    expect(await say(w, yes)).toMatchObject({ type: 'confirm', again: true, id, tap: true }); expect(await say(w, yes)).toEqual({ type: 'wait', id }); expect(await w.repo.count('task')).toBe(4);
+    for (let i = 0; i < 2; i++) expect(await say(w, yes)).toEqual({ type: 'wait', id }); expect(await w.repo.count('task')).toBe(4);
     expect((await tap(w, id))?.type).toBe('run'); expect((await w.repo.list('task')).map((x) => x.title).sort()).toEqual(['Call the bank', 'Pay the bank fee', 'Rent agreement']);
   });
   it('that names the very thing deletes, calls, sends and shares nothing either', async () => {
@@ -93,7 +93,7 @@ describe('a yes that anybody may have said', () => {
   it('without a question before it does nothing', async () => { const w = await world(), before = await w.state(); for (const y of YES) await say(w, y); expect(await w.state()).toBe(before); });
   it('for something else is not taken, and does not start that either', async () => {
     const w = await world(); await say(w, 'Delete the gym task');
-    expect(await say(w, 'yes, delete the rent agreement task')).toMatchObject({ type: 'confirm', question: 'Delete “Gym”?' }); await say(w, 'yes, delete the rent agreement task'); expect(await w.repo.count('task')).toBe(4);
+    for (let i = 0; i < 2; i++) expect(await say(w, 'yes, delete the rent agreement task')).toEqual({ type: 'wait', id: w.open }); expect(await w.repo.count('task')).toBe(4);
   });
 });
 
@@ -137,50 +137,61 @@ describe('a yes that names the change', () => {
   it('may name the thing it is about, and no other', () => { expect(confirms('Yes, add buy stamps', 'create_task', 'Buy stamps')).toBe(true); expect(confirms('Yes, add buy milk', 'create_task', 'Buy stamps')).toBe(false); });
   it('adds what was asked about, once, and only while it is asked', async () => {
     const w = await world(); await say(w, 'yes, add it'); expect(await say(w, 'Add a task buy stamps')).toMatchObject({ type: 'confirm', tap: false, how: 'Say “Yes, add it”, or tap.' }); const id = w.open;
-    expect((await say(w, 'yes')).type).toBe('confirm'); expect((await say(w, 'yes, delete it')).type).toBe('wait'); expect(await w.repo.count('task')).toBe(4);
+    expect((await say(w, 'yes')).type).toBe('wait'); expect((await say(w, 'yes, delete it')).type).toBe('wait'); expect(await w.repo.count('task')).toBe(4);
     expect((await say(w, 'Yes, add it')).type).toBe('run'); expect(await w.repo.count('task')).toBe(5); await say(w, 'Yes, add it'); expect(await tap(w, id)).toBeNull(); expect(await w.repo.count('task')).toBe(5);
   });
   it('is too late after half a minute, and talk in between does not make it longer', async () => {
     const w = await world(); let at = now.getTime(); const brain = new Brain({ ...(w.brain as unknown as { d: ConstructorParameters<typeof Brain>[0] }).d, now: () => new Date(at) });
     for (const last of ['Yes, add it', 'tap']) {
       const q = await brain.hear('Add a task buy stamps', signal); if (q.type !== 'confirm') throw new Error(q.type);
-      for (let i = 0; i < 6; i++) { at += 5000; expect(['confirm', 'wait']).toContain((await brain.hear(AROUND[i]!, signal)).type); } at += 1;
+      for (let i = 0; i < 6; i++) { at += 5000; expect((await brain.hear(AROUND[i]!, signal)).type).toBe('wait'); } at += 1;
       expect((last === 'tap' ? await brain.approve(q.id) : await brain.hear(last, signal))?.type).toBe('reply'); expect(brain.asking).toBe(false);
     }
   });
 });
 
-describe('what the wake phrase alone may do', () => {
+describe('what the wake phrase, or a tap on the microphone, may do', () => {
   const B = ['Add a task buy stamps', 'Remind me tomorrow at 9 to call Ravi', 'Mark the gym task done', 'Move the gym task to Friday', 'Remember that the code is 4711', 'I spent 250 rupees on lunch', 'Set a timer for 5 minutes', 'Cancel the gym reminder', 'Start recording', 'जिम वाला काम हो गया', 'జిమ్ పని పూర్తయింది'];
-  it.each(B)('%s: asks first', async (text) => { const w = await world(), before = await w.state(); expect((await say(w, text)).type).toBe('confirm'); expect(await w.state()).toBe(before); });
-  it.each(B)('%s: runs at once when a finger opened the microphone for it, and the next words ask again', async (text) => {
-    const w = await world(), before = await w.state(); w.brain.touched = true; expect((await say(w, text)).type).toBe('run'); expect(await w.state()).not.toBe(before); expect((await say(w, 'Add a task buy milk')).type).toBe('confirm');
+  it.each(B)('%s: asks first, and only on the screen when a finger opened the microphone', async (text) => {
+    const w = await world(), before = await w.state(); for (const touched of [false, true]) { w.brain.fresh(); w.brain.touched = touched; expect(await say(w, text)).toMatchObject({ type: 'confirm', quiet: touched }); expect(await w.state()).toBe(before); }
+    await tap(w); expect(await w.state()).not.toBe(before);
   });
   it('nothing that is taken back, except by a finger', async () => {
-    const w = await world(); w.brain.touched = true; await say(w, 'Add a task buy stamps'); expect(await say(w, 'undo')).toMatchObject({ type: 'reply', reply: { undo: true, more: false } }); await say(w, 'cancel that'); expect(await w.repo.count('task')).toBe(5);
+    const w = await world(); await say(w, 'Add a task buy stamps'); await tap(w); expect(await say(w, 'undo')).toMatchObject({ type: 'reply', reply: { say: '', undo: true, more: false } }); await say(w, 'cancel that'); expect(await w.repo.count('task')).toBe(5);
     w.brain.touched = true; await say(w, 'undo'); expect(await w.repo.count('task')).toBe(4);
   });
   it('it turns the microphone off, also while something is asked', async () => { const w = await world(); await say(w, 'Delete the gym task'); expect((await say(w, 'Stop listening')).type).toBe('run'); expect(w.did).toEqual(['stop']); expect(await tap(w)).toBeNull(); });
-  it('talk is not a question for the assistant, and ends the conversation', async () => {
+  it('talk is not a question for the assistant, gets no answer aloud, and ends the conversation', async () => {
     const wrong: string[] = [];
-    for (const heard of ['The match was very good yesterday', 'So we went to the market and bought some fruit', 'Rent agreement', 'मैं कल बाज़ार गया था', 'నేను నిన్న బజారుకు వెళ్ళాను']) { const w = await world(), x = await say(w, heard); if (x.type !== 'reply' || x.reply.more) wrong.push(heard); }
+    for (const heard of ['The match was very good yesterday', 'So we went to the market and bought some fruit', 'Rent agreement', 'मैं कल बाज़ार गया था', 'నేను నిన్న బజారుకు వెళ్ళాను']) for (const touched of [false, true]) { const w = await world(); w.brain.touched = touched; const x = await say(w, heard); if (x.type !== 'reply' || x.reply.more || x.reply.say) wrong.push(heard); }
     expect(wrong).toEqual([]);
   });
   it('a question is answered only when something saved fits it', async () => {
     const w = await world(); expect((await say(w, 'When does the rent agreement end?')).type).toBe('run'); expect((await say(w, 'What do I have to do today?')).type).toBe('run');
-    for (const touched of [true, false]) { w.brain.touched = touched; expect(await say(w, 'What do you think about the match?')).toMatchObject({ type: 'reply', reply: { say: expect.stringContaining("couldn't find"), more: touched } }); }
+    for (const touched of [true, false]) { w.brain.touched = touched; expect(await say(w, 'What do you think about the match?')).toMatchObject({ type: 'reply', reply: { say: '', more: false } }); }
   });
-  it('a question whose answer is only close in meaning is asked about, and goes on from the one before it', async () => {
+  it('what is only talked about gets a card for a finger after a tap, and nothing after the wake phrase', async () => {
+    for (const heard of ['I need to buy stamps tomorrow', 'We should call the plumber on Friday', 'मुझे कल बिजली का बिल भरना है']) {
+      const w = await world(), before = await w.state(); expect(await say(w, heard)).toMatchObject({ type: 'reply', reply: { say: '', more: false } });
+      w.brain.touched = true; const t = await say(w, heard); if (t.type === 'confirm') { expect(t).toMatchObject({ quiet: true, tap: true }); await say(w, 'Yes, add it'); } expect(await w.state(), heard).toBe(before);
+    }
+  });
+  it('people asking each other get no answer, though something saved has the same words', async () => {
+    const wrong: string[] = [];
+    for (const heard of ['Did you sign the rent agreement?', 'What did he say about the rent agreement?', 'What are the tasks for the team?', 'Oh, what shall I do?', 'Good morning', 'How does your lease end?']) for (const touched of [false, true]) { const w = await world(); w.brain.touched = touched; if ((await say(w, heard)).type === 'run') wrong.push(heard); }
+    expect(wrong).toEqual([]);
+  });
+  it('a question whose answer is only close in meaning is asked about on the screen, and goes on from the one before it', async () => {
     const near: EmbeddingProvider = { place: 'hub', model: 'm', embed: async (x) => x.map(() => encodeVector([1, 0])) }, w = await world(); const [c] = await w.repo.list('chunk'); await w.repo.put('chunk', c!.id, { embedding: encodeVector([0.6, 0.8]), embed_model: 'm' });
     Object.assign((w.brain as unknown as { d: { embedder: () => EmbeddingProvider } }).d, { embedder: () => near });
-    expect((await say(w, 'How is Asha?')).type).toBe('confirm'); expect((await say(w, 'Yes, look it up')).type).toBe('run');
+    expect((await say(w, 'How is Asha?')).type).toBe('reply'); w.brain.touched = true; expect(await say(w, 'How is Asha?')).toMatchObject({ type: 'confirm', quiet: true, tap: true }); expect((await say(w, 'Yes, look it up')).type).toBe('wait'); expect((await tap(w))?.type).toBe('run');
     const v = await world(); await say(v, 'When does the rent agreement end?'); expect((await say(v, 'And what is it?')).type).toBe('run'); v.brain.fresh(); expect((await say(v, 'And what is it?')).type).toBe('reply');
   });
   it('no rule lets a change through without a finger or a yes', () => {
-    for (const a of Object.keys(ACTIONS) as ActionName[]) for (const from of ['rules', 'model'] as const) for (const explicit of [true, false]) for (const known of ['yes', 'maybe', 'no'] as const) {
-      const go = judge({ action: a, parameters: {} } as never, { locked: false, askFirst: false, from, explicit, known, touched: false }).go;
-      if (specOf(a).risk !== 'A' && a !== 'stop_listening') expect(go, a).not.toBe('run');
-      if (specOf(a).risk === 'C') expect(judge({ action: a, parameters: {} } as never, { locked: false, askFirst: false, from, explicit, known, touched: true }).go).toBe('ask');
+    for (const a of Object.keys(ACTIONS) as ActionName[]) for (const mention of [true, false]) for (const touched of [true, false]) for (const known of ['yes', 'maybe', 'no'] as const) {
+      const go = judge({ action: a, parameters: {} } as never, { locked: false, mention, known, touched }).go;
+      if (specOf(a).risk !== 'A' && a !== 'stop_listening') expect(go, a).toBe(specOf(a).risk === 'D' ? 'never' : mention && !touched ? 'leave' : 'ask');
+      else if (mention && a !== 'stop_listening') expect(go, a).not.toBe('run');
     }
   });
 });
@@ -195,9 +206,9 @@ describe('the rest of a refusal whose first word was not heard, and "okay", whic
 });
 
 describe('a doubt', () => {
-  it.each(DOUBTS)('%s: is told once what counts, and changes nothing', async (d) => {
+  it.each(DOUBTS)('%s: is left without an answer, and changes nothing', async (d) => {
     const w = await world(), before = await w.state(); await say(w, 'Delete the gym task');
-    expect((await say(w, d)).type).toBe('confirm'); expect((await say(w, d)).type).toBe('wait'); expect(await w.state()).toBe(before);
+    for (let i = 0; i < 2; i++) expect((await say(w, d)).type).toBe('wait'); expect(await w.state()).toBe(before);
   });
 });
 
@@ -223,12 +234,11 @@ describe('an order with a "do not" in it', () => {
 });
 
 describe('changing one’s mind', () => {
-  it('"no, delete the other" asks about the other', async () => {
-    const w = await world(); await say(w, 'Delete the gym task');
-    expect(await say(w, 'no, delete the rent agreement task')).toMatchObject({ type: 'confirm', question: expect.stringContaining('Rent agreement') }); await tap(w);
-    expect((await w.repo.list('task')).map((t) => t.title)).not.toContain('Rent agreement'); expect((await w.repo.list('task')).map((t) => t.title)).toContain('Gym');
+  it('"no, delete the other" is a no, and the other has to be asked for again', async () => {
+    const w = await world(); await say(w, 'Delete the gym task'); const id = w.open;
+    expect(await say(w, 'no, delete the rent agreement task')).toMatchObject({ type: 'reply', reply: { say: '', more: false } }); expect(w.brain.asking).toBe(false); expect(await tap(w, id)).toBeNull(); expect(await w.repo.count('task')).toBe(4);
   });
-  it('a new request does not answer the old question, nor take its place', async () => { const w = await world(); await say(w, 'Delete the gym task'); expect((await say(w, 'Add a task buy stamps')).type).toBe('confirm'); expect((await say(w, 'yes, add it')).type).toBe('wait'); expect(await w.repo.count('task')).toBe(4); });
+  it('a new request does not answer the old question, nor take its place', async () => { const w = await world(); await say(w, 'Delete the gym task'); expect((await say(w, 'Add a task buy stamps')).type).toBe('wait'); expect((await say(w, 'yes, add it')).type).toBe('wait'); expect(await w.repo.count('task')).toBe(4); });
 });
 
 describe('notes, messages, calls and sharing', () => {
@@ -323,14 +333,14 @@ describe('one order, once', () => {
   });
   it('a new task that is reported twice is added once', async () => {
     const r = await room(); await r.s.begin('touch');
-    const a = r.s.on({ type: 'speechEnd' }), b = r.s.on({ type: 'speechEnd' }); await vi.waitFor(() => expect(r.words.length).toBeGreaterThan(0)); r.words.forEach((ok) => ok('Add a task buy stamps')); await Promise.all([a, b]);
+    const a = r.s.on({ type: 'speechEnd' }), b = r.s.on({ type: 'speechEnd' }); await vi.waitFor(() => expect(r.words.length).toBeGreaterThan(0)); r.words.forEach((ok) => ok('Add a task buy stamps')); await Promise.all([a, b]); expect(r.mouth.say).not.toHaveBeenCalled(); await r.yes();
     expect(await r.count()).toBe(TASKS.length + 1);
   });
   it('two taps on Yes delete one task, and a third later deletes nothing', async () => {
     const r = await room(); await r.asked(); const id = r.s.view.ask; await Promise.all([r.s.approve(id), r.s.approve(id)]); expect(await r.count()).toBe(TASKS.length - 1); await r.s.approve(id); expect(await r.count()).toBe(TASKS.length - 1); expect(r.s.view.ask).toBe(0);
   });
   it('the same plan run twice at the same moment is carried out once', async () => {
-    const w = await world(); w.brain.touched = true; const t = await w.brain.hear('Add a task buy stamps', signal); if (t.type !== 'run') throw new Error(t.type);
+    const w = await world(); await w.brain.hear('Add a task buy stamps', signal); const t = await w.brain.hear('Yes, add it', signal); if (t.type !== 'run') throw new Error(t.type);
     await Promise.all([w.brain.run(t.plan, signal), w.brain.run(t.plan, signal)]); expect(await w.repo.count('task')).toBe(TASKS.length + 1);
   });
 });
@@ -346,7 +356,7 @@ describe('No on the screen', () => {
     const r = await room(); await r.asked();
     const spoken = r.s.on({ type: 'speechEnd' }); await vi.waitFor(() => expect(r.words).toHaveLength(2));
     await r.s.tell('no'); r.words[1]!('Add a task buy stamps'); await spoken;
-    expect(await r.count()).toBe(TASKS.length); expect(r.s.view.heard).toBe('no');
+    expect(await r.count()).toBe(TASKS.length); expect(r.s.view).toMatchObject({ state: 'ARMED', heard: '' });
   });
   it('cuts the question short, and the microphone is not opened for an answer any more', async () => {
     const r = await room(), slow = r.slowMouth(); await r.wake();
@@ -380,7 +390,7 @@ describe('a session that is cut off while it waits for a yes', () => {
   });
   it('talk during a question leaves the question and its button as they are', async () => {
     const r = await room(); await r.asked(); const { ask, question } = r.s.view; await r.speak(AROUND[4]!); await r.speak(AROUND[5]!); await r.speak('yes');
-    expect(r.s.view).toMatchObject({ state: 'AWAITING_CONFIRMATION', ask, question, heard: 'yes' }); expect(await r.count()).toBe(TASKS.length); expect(r.mouth.say).toHaveBeenCalledTimes(2);
+    expect(r.s.view).toMatchObject({ state: 'AWAITING_CONFIRMATION', ask, question, heard: 'yes' }); expect(await r.count()).toBe(TASKS.length); expect(r.mouth.say).toHaveBeenCalledTimes(1);
     await r.yes(); expect(await r.count()).toBe(TASKS.length - 1);
   });
   it('after a yes for the wrong moment the brain asks nobody anything', async () => { const r = await room(); await r.asked(); await r.yes(); await r.yes(); await r.s.approve(r.s.view.ask); expect(await r.count()).toBe(TASKS.length - 1); });
@@ -388,9 +398,50 @@ describe('a session that is cut off while it waits for a yes', () => {
 describe('a wake phrase that nobody said', () => {
   it('goes back to waiting after silence, and has kept nothing', async () => { const r = await room(), before = await r.state(); await r.wake(); await r.s.on({ type: 'silence' }); expect(r.s.view).toMatchObject({ state: 'ARMED', heard: '' }); expect(r.log).toContain('drop'); expect(await r.state()).toBe(before); });
   it('while something is asked calls that off', async () => { const r = await room(); await r.asked(); const id = r.s.view.ask; await r.wake(); expect(r.s.state).toBe('LISTENING'); await r.s.approve(id); await r.speak('yes'); expect(await r.count()).toBe(TASKS.length); });
-  it('followed by talk is one short conversation and not an endless one', async () => { const r = await room(), before = await r.state(); await r.wake(); await r.speak(AROUND[1]!); expect(r.s.state).toBe('ARMED'); expect(await r.state()).toBe(before); });
+  it('followed by talk is one short conversation and not an endless one', async () => { const r = await room(), before = await r.state(); await r.wake(); await r.speak(AROUND[1]!); expect(r.s.view).toMatchObject({ state: 'ARMED', heard: '' }); expect(r.mouth.say).not.toHaveBeenCalled(); expect(await r.state()).toBe(before); });
   it('ten in a row change nothing', async () => { const r = await room(), before = await r.state(); for (let i = 0; i < 10; i++) { await r.wake(); await r.speak(AROUND[i]!); await r.s.stop(); } expect(await r.state()).toBe(before); });
   it('words that are only half written down are never acted on', async () => { const r = await room(); await r.asked(); await r.s.on({ type: 'partial', text: 'yes' }); expect(r.s.state).toBe('AWAITING_CONFIRMATION'); expect(await r.count()).toBe(TASKS.length); });
+});
+
+describe('the life of a session', () => {
+  /** Talk, noise, and things that people say they have to do. */
+  const TALK = [...AROUND, ...NOTHING, 'I need to buy stamps tomorrow', 'We have to finish the report by Friday', 'What do you think about the rent agreement?', 'Good morning', 'So what did he say?', 'मुझे कल बैंक जाना है'];
+  it('without a wake phrase or a tap there is none: sound and words that come anyway go nowhere', async () => {
+    const r = await room(), before = await r.state(); expect(r.s.state).toBe('ARMED');
+    for (const e of [{ type: 'speechStart' }, { type: 'partial', text: 'Delete the gym task' }, { type: 'speechEnd' }, { type: 'silence' }] as const) await r.s.on(e); await r.s.tell('Delete the gym task'); await r.s.approve(1);
+    expect(r.s.view).toMatchObject({ state: 'ARMED', heard: '', question: '', ask: 0 }); expect([r.words.length, r.kept.length]).toEqual([0, 0]); expect(r.mouth.say).not.toHaveBeenCalled(); expect(await r.state()).toBe(before);
+  });
+  it.each(['wake', 'touch'] as const)('talk after %s is not answered, not spoken about, not kept, and ends it', async (by) => {
+    const r = await room(), before = await r.state(), wrong: string[] = [];
+    for (const heard of TALK) {
+      await r.s.begin(by); await r.speak(heard);
+      // After a tap a guess may be shown, for a finger to agree to. It goes away by itself.
+      if (by === 'touch' && r.s.state === 'AWAITING_CONFIRMATION') { await r.speak('Yes, add it'); await r.s.on({ type: 'silence' }); }
+      if (r.s.state !== 'ARMED' || r.s.view.heard || r.s.view.question || r.kept.length || r.mouth.say.mock.calls.length || await r.state() !== before) { wrong.push(heard); break; }
+    }
+    expect(wrong).toEqual([]);
+  }, 30_000);
+  it('silence, no words and a recogniser that fails are not spoken about either', async () => {
+    const r = await room(); await r.wake(); await r.s.on({ type: 'silence' }); await r.wake(); await r.speak(''); expect(r.s.view).toMatchObject({ state: 'ARMED', heard: '' }); expect(r.mouth.say).not.toHaveBeenCalled();
+  });
+  it('a question is over after half a minute, whatever is heard meanwhile, and nothing of it is left', async () => {
+    const r = await room(); vi.useFakeTimers();
+    try {
+      await r.wake(); const order = r.s.on({ type: 'speechEnd' }); await vi.advanceTimersByTimeAsync(0); r.words[0]!('Add a task buy stamps'); await order; expect(r.s.state).toBe('AWAITING_CONFIRMATION'); const id = r.s.view.ask;
+      const late = r.s.on({ type: 'speechEnd' }); await vi.advanceTimersByTimeAsync(0); r.log.length = 0;
+      await vi.advanceTimersByTimeAsync(ANSWER_MS); expect(r.s.view).toMatchObject({ state: 'ARMED', heard: '', question: '', ask: 0 }); expect(r.log).toContain('drop');
+      r.words[1]!('Yes, add it'); await late; await r.s.approve(id); expect(r.brain.asking).toBe(false); expect(await r.count()).toBe(TASKS.length);
+    } finally { vi.useRealTimers(); }
+  });
+  it.each(['no', 'No, add a task buy milk', 'नहीं', 'వద్దు'])('a refused question takes everything with it: %s', async (no) => {
+    const r = await room(); await r.asked(); r.log.length = 0; const said = r.mouth.say.mock.calls.length; await r.speak(no);
+    expect(r.s.view).toMatchObject({ state: 'ARMED', heard: '', question: '', ask: 0 }); expect(r.log).toContain('drop'); expect(r.mouth.say).toHaveBeenCalledTimes(said); expect(r.brain.asking).toBe(false); expect(await r.count()).toBe(TASKS.length);
+  });
+  it('a card for a guess is agreed to by its button alone', async () => {
+    const r = await room(); await r.s.begin('touch'); await r.speak('I need to buy stamps tomorrow'); expect(r.s.view).toMatchObject({ state: 'AWAITING_CONFIRMATION', acts: ['create_task'] });
+    await r.speak('Yes, add it'); expect(await r.count()).toBe(TASKS.length); await r.yes(); expect(await r.count()).toBe(TASKS.length + 1);
+  });
+  it('a real request is answered aloud, once, and kept', async () => { const r = await room(); await r.wake(); await r.speak('When does the rent agreement end?'); expect(r.kept).toHaveLength(1); expect(r.mouth.say).toHaveBeenCalledTimes(1); expect(r.s.state).toBe('FOLLOW_UP'); });
 });
 
 describe('the newer orders keep to the same rules', () => {

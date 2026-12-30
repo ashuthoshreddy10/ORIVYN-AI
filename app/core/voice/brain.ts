@@ -15,7 +15,7 @@ import type { Repo } from '../repo';
 import type { Task } from '../schema';
 import { completeTask, defaultReminder, planReminders, reopenTask } from '../tasks';
 import { checkAction, SCREENS, type VoiceAction } from './actions';
-import { afterNo, answerTo, confirms, refuses } from './answers';
+import { answerTo, confirms, refuses, startsWithNo } from './answers';
 import { choose, cleanHeard, noContext, read, smallTalk, stopsListening, type Choice, type Context, type Plan, type Reading } from './intent';
 import { forbids } from './orders';
 import { about, forEar, howToAgree, phrase, sayMinutes, sayWhen } from './phrases';
@@ -39,13 +39,13 @@ export interface BrainDeps {
   events(): ReadEvents | undefined;
   /** The lock at this moment, and what the person has chosen. */
   /** Keeps a note of a fault, for the list of problems. Never of what was said. */ trouble?(where: string, e: unknown): void;
-  standing(): Promise<{ locked: boolean; askFirst: boolean; currency: string; name: string }>;
+  standing(): Promise<{ locked: boolean; currency: string; name: string }>;
 }
-export interface Reply { say: string; show: string; lang: Language; /** Whether a follow-up makes sense. */ more: boolean; citations?: Answer['citations']; /** Can be taken back with "undo". */ undo?: boolean; failed?: boolean; done?: VoiceAction['action'][] }
+export interface Reply { /** Only a valid request gets a spoken answer. For everything else this is empty, and `show` says what was missing. */ say: string; show: string; lang: Language; /** Whether a follow-up makes sense. */ more: boolean; citations?: Answer['citations']; /** Can be taken back with "undo". */ undo?: boolean; failed?: boolean; done?: VoiceAction['action'][] }
 /** One question about one plan. */
-interface Asked { question: string; /** What to say or do to agree. */ how: string; /** Only a finger agrees to it. */ tap: boolean; lang: Language; plan: Plan }
-export type Turn = { type: 'reply'; reply: Reply } | ({ type: 'confirm'; /** Is on the button of this question, and no other question ever has it. */ id: number; /** Asked before: only what to say or do has to be said now. */ again: boolean } & Asked) | { type: 'run'; plan: Plan } | { type: 'choose'; id: number; question: string; options: string[]; lang: Language }
-  | { /** Not an answer to what was asked. The question stays. */ type: 'wait'; id: number };
+interface Asked { question: string; /** What to say or do to agree. */ how: string; /** Only a finger agrees to it. */ tap: boolean; /** Shown and not spoken. */ quiet: boolean; lang: Language; plan: Plan }
+export type Turn = { type: 'reply'; reply: Reply } | ({ type: 'confirm'; /** Is on the button of this question, and no other question ever has it. */ id: number } & Asked) | { type: 'run'; plan: Plan } | { type: 'choose'; id: number; question: string; options: string[]; quiet: boolean; lang: Language }
+  | { /** Not an answer to what was asked. The question stays, and nothing is said. */ type: 'wait'; id: number };
 /** Counts on from the clock, so that a button left over from before the app was started again fits nothing. */
 let serial = Date.now();
 /** How long a question can be agreed to. Hearing something else does not make it longer. */
@@ -71,7 +71,6 @@ export class Brain {
   private choice: Choice | null = null;
   /** Of the one or the other that is open. */ private id = 0;
   private until = 0;
-  /** What to say or do was already said once. */ private told = false;
   /** A finger opened the microphone, or tapped the words. It counts for the next words only. */ touched = false;
   private back: (() => Promise<void>)[] = [];
   private last: Reply | null = null;
@@ -83,88 +82,87 @@ export class Brain {
   fresh(): void { this.ctx = { ...noContext(this.ctx.currency), task: this.ctx.task }; this.waiting = null; this.choice = null; this.last = null; this.touched = false; }
   get asking(): boolean { return !!this.waiting || !!this.choice; }
   private get late(): boolean { return this.now.getTime() > this.until; }
-  private opened(): void { this.id = ++serial; this.until = this.now.getTime() + ANSWER_MS; this.told = false; }
+  private opened(): void { this.id = ++serial; this.until = this.now.getTime() + ANSWER_MS; }
   private drop(): void { this.waiting = null; this.choice = null; }
 
-  private reply(say: string, lang: Language, x: Partial<Reply> = {}): { type: 'reply'; reply: Reply } { const r: Reply = { say, show: say, lang, more: true, ...x }; this.last = r; return { type: 'reply', reply: r }; }
+  /** Part of the answer to a valid request. */
+  private reply(say: string, lang: Language, x: Partial<Reply> = {}): { type: 'reply'; reply: Reply } { return { type: 'reply', reply: (this.last = { say, show: say, lang, more: true, ...x }) }; }
+  /** No valid request, or none any more. It is shown to whoever is there and never spoken, and the conversation is over: a television or people nearby cannot keep it going. */
+  private over(show: string, lang: Language, x: Partial<Reply> = {}): { type: 'reply'; reply: Reply } { return { type: 'reply', reply: { say: '', show, lang, more: false, ...x } }; }
 
   /** Reads one utterance. Changes nothing yet. */
   async hear(text: string, signal: AbortSignal): Promise<Turn> {
-    const { locked, askFirst, currency } = await this.d.standing(), touched = this.touched, s = { locked, askFirst, touched };
+    const { locked, currency } = await this.d.standing(), touched = this.touched, s = { locked, touched };
     this.ctx.currency = currency; this.touched = false;
     const waiting = this.waiting, choice = this.choice, lang = waiting?.lang ?? choice?.lang ?? languageOf(text);
-    let said = text;
     // Turning the microphone off goes before everything else, also before an answer.
     if ((waiting || choice) && !stopsListening(text, this.now)) {
-      const heard = cleanHeard(text), small = smallTalk(text), answer = answerTo(heard) ?? (isIndic(heard) && forbids(heard) ? 'no' : null);
-      if (this.late || small === 'no' || small === 'end' || small === 'undo' || answer === 'no') { const more = !this.late; this.drop(); return this.reply(phrase('cancelled', lang), lang, { more }); }
-      if (waiting && !waiting.tap && !refuses(text) && confirms(heard, waiting.plan.actions[0]!.action, nameOf(waiting.plan.actions[0]!))) { this.drop(); return this.agreed(waiting, locked); }
+      const heard = cleanHeard(text), small = smallTalk(text), no = startsWithNo(heard) || answerTo(heard) === 'no' || (refuses(text) && answerTo(heard) !== 'unclear') || (isIndic(heard) && forbids(heard));
+      // Whatever follows a no in the same breath goes with it.
+      if (this.late || small === 'no' || small === 'end' || small === 'undo' || no) { this.drop(); return this.over(phrase('cancelled', lang), lang); }
+      if (waiting && !waiting.tap && confirms(heard, waiting.plan.actions[0]!.action, nameOf(waiting.plan.actions[0]!))) { this.drop(); return this.agreed(waiting.plan, locked); }
       const picked = choice && choose(text, choice);
       if (picked) { this.drop(); return this.settle(picked, s); }
-      // A no with something new after it goes on with that. Whatever else is said, by whomever, answers nothing: a bare yes, talk, a television.
-      if (answer === 'unclear' || !refuses(text)) {
-        if (this.told) return { type: 'wait', id: this.id };
-        this.told = true;
-        return waiting ? { type: 'confirm', id: this.id, again: true, ...waiting } : { type: 'choose', id: this.id, question: phrase('which', lang, { t: names(choice!) }), options: choice!.options.map((o) => o.label), lang };
-      }
-      said = afterNo(heard);
+      // Whatever else is said, by whomever, answers nothing: a bare yes, talk, a television.
+      return { type: 'wait', id: this.id };
     }
     this.drop();
 
     let r: Reading;
-    try { r = await read(said, { repo: this.d.repo, now: this.now, ctx: this.ctx, llm: this.d.llm(), embedder: this.d.embedder?.() ?? null }); } catch (e) { this.d.trouble?.('voice, understanding', e); return this.reply(phrase('failed', lang), lang, { failed: true }); }
-    if (signal.aborted) return this.reply('', lang, { more: false });
+    try { r = await read(text, { repo: this.d.repo, now: this.now, ctx: this.ctx, llm: this.d.llm(), embedder: this.d.embedder?.() ?? null }); } catch (e) { this.d.trouble?.('voice, understanding', e); return this.over(phrase('failed', lang), lang, { failed: true }); }
+    if (signal.aborted) return this.over('', lang);
     this.ctx.pending = null;
     if (r.type === 'plan') return this.settle(r.plan, s);
     if (r.type === 'choose') {
       if (locked) return this.reply(phrase('unlock', r.choice.lang), r.choice.lang, { more: false });
       this.choice = r.choice; this.opened();
-      return { type: 'choose', id: this.id, question: phrase('which', r.choice.lang, { t: names(r.choice) }), options: r.choice.options.map((o) => o.label), lang: r.choice.lang };
+      return { type: 'choose', id: this.id, question: phrase('which', r.choice.lang, { t: names(r.choice) }), options: r.choice.options.map((o) => o.label), quiet: touched, lang: r.choice.lang };
     }
-    if (r.type === 'say') { if (r.need) this.ctx.pending = r.need; return this.reply(phrase(r.key, r.lang), r.lang); }
-    if (r.type === 'thanks') return this.reply(phrase('welcome', r.lang), r.lang, { more: false });
-    if (r.type === 'repeat') return locked ? this.reply(phrase('unlock', r.lang), r.lang, { more: false }) : this.last ? { type: 'reply', reply: this.last } : this.reply(phrase('nothingToRepeat', r.lang), r.lang);
-    if (r.type === 'help') return this.reply(phrase('help', r.lang), r.lang);
-    if (r.type === 'end') return this.reply('', r.lang, { more: false });
-    if (r.type === 'undo') { if (locked) return this.reply(phrase('unlock', r.lang), r.lang, { more: false }); return this.undo(r.lang, touched); }
+    if (r.type === 'say') { if (!r.need) return this.over(phrase(r.key, r.lang), r.lang); this.ctx.pending = r.need; return this.reply(touched ? '' : phrase(r.key, r.lang), r.lang, { show: phrase(r.key, r.lang) }); }
+    if (r.type === 'thanks') return this.over(phrase('welcome', r.lang), r.lang);
+    if (r.type === 'repeat') return this.last && !locked ? { type: 'reply', reply: this.last } : this.over(phrase(locked ? 'unlock' : 'nothingToRepeat', r.lang), r.lang);
+    if (r.type === 'help') return this.over(phrase('help', r.lang), r.lang);
+    if (r.type === 'end') return this.over('', r.lang);
+    if (r.type === 'undo') return locked ? this.over(phrase('unlock', r.lang), r.lang) : this.undo(r.lang, touched);
     // "Cancel that" right after something was done takes it back. Otherwise there is nothing to cancel, and the conversation ends.
-    if (r.type === 'no') return /\b(?:that|it|this)\b/i.test(text) && this.last?.undo && !locked ? this.undo(r.lang, touched) : this.reply(phrase('cancelled', r.lang), r.lang, { more: false });
-    return this.reply(phrase('unheard', r.lang), r.lang);
+    if (r.type === 'no') return /\b(?:that|it|this)\b/i.test(text) && this.last?.undo && !locked ? this.undo(r.lang, touched) : this.over(phrase('cancelled', r.lang), r.lang);
+    return this.over(phrase('unheard', r.lang), r.lang);
   }
 
   /** The last check before anything happens: the action must be on the list, complete and still possible. */
   private vet(p: Plan): Exclude<Turn, { type: 'wait' }> | null {
-    for (const a of p.actions) { const c = checkAction(a, this.now.getTime()); if (!c.ok && !/has passed/.test(c.why)) this.d.trouble?.('voice, check', new Error(`${a.action}: ${c.why}`)); if (!c.ok) return this.reply(phrase(/has passed/.test(c.why) ? 'past' : 'failed', p.lang), p.lang, { failed: true }); }
+    for (const a of p.actions) { const c = checkAction(a, this.now.getTime()); if (!c.ok && !/has passed/.test(c.why)) this.d.trouble?.('voice, check', new Error(`${a.action}: ${c.why}`)); if (!c.ok) return this.over(phrase(/has passed/.test(c.why) ? 'past' : 'failed', p.lang), p.lang, { failed: true }); }
     return null;
   }
   /** Agreed to, by its name or by its button. The phone may have been locked since it was asked. */
-  private agreed(w: Asked, locked: boolean): Exclude<Turn, { type: 'wait' }> {
-    if (w.plan.actions.some((a) => judge(a, { ...w.plan, locked, askFirst: false, touched: false }).go === 'unlock')) return this.reply(phrase('unlock', w.lang), w.lang, { more: false });
-    return this.vet(w.plan) ?? { type: 'run', plan: w.plan };
+  private agreed(p: Plan, locked: boolean): Exclude<Turn, { type: 'wait' }> {
+    if (p.actions.some((a) => judge(a, { ...p, mention: false, locked, touched: true }).go === 'unlock')) return this.reply(phrase('unlock', p.lang), p.lang, { more: false });
+    return this.vet(p) ?? { type: 'run', plan: p };
   }
   /** The button of question `id`, or the name of that number under "Which one?". Null when it is no longer open. It is taken away before anything else, so a second tap finds nothing. */
   async approve(id: number, option = 0): Promise<Exclude<Turn, { type: 'wait' }> | null> {
     const w = this.waiting, c = this.choice, open = w ?? c;
     if (!open || this.id !== id) return null;
     this.drop();
-    if (this.late) return this.reply(phrase('cancelled', open.lang), open.lang, { more: false });
-    const { locked, askFirst } = await this.d.standing();
-    return w ? this.agreed(w, locked) : c?.options[option] ? this.settle(c.options[option].plan, { locked, askFirst, touched: true }) : null;
+    if (this.late) return this.over(phrase('cancelled', open.lang), open.lang);
+    const { locked } = await this.d.standing(), p = w?.plan ?? c?.options[option]?.plan;
+    // A finger on a name says which one. What deletes or leaves the app is still asked about by itself.
+    return !p ? null : c && needsTap(p.actions) ? this.settle(p, { locked, touched: true }) : this.agreed(p, locked);
   }
-  private settle(p: Plan, s: { locked: boolean; askFirst: boolean; touched: boolean }): Exclude<Turn, { type: 'wait' }> {
+  private settle(p: Plan, s: { locked: boolean; touched: boolean }): Exclude<Turn, { type: 'wait' }> {
     const bad = this.vet(p);
     if (bad) return bad;
     const verdicts = p.actions.map((a) => judge(a, { ...p, ...s }).go);
-    if (verdicts.includes('never')) return this.reply(phrase('never', p.lang), p.lang);
+    if (verdicts.includes('never')) return this.over(phrase('never', p.lang), p.lang);
+    // Nothing is looked up, read out or kept for what nobody asked, or for a question that nothing saved can answer.
+    if (verdicts.includes('leave')) return this.over(phrase(p.mention ? 'unheard' : 'noItem', p.lang), p.lang);
     if (verdicts.includes('unlock')) return this.reply(phrase('unlock', p.lang), p.lang, { more: false });
-    if (verdicts.includes('leave')) return this.reply(phrase('unheard', p.lang), p.lang, { more: false });
-    // Nothing is looked up, read out or kept for a question that nothing saved can answer.
-    if (verdicts.includes('nothing')) return this.reply(phrase('noItem', p.lang), p.lang, { more: s.touched });
     if (!verdicts.includes('ask')) return { type: 'run', plan: p };
     const question = p.actions.length > 3 ? phrase('askMany', p.lang, { t: String(p.actions.length) }) : p.actions.map((a) => this.question(a, p.lang)).join(' ');
-    const tap = needsTap(p.actions);
-    this.waiting = { question, how: howToAgree(p.actions[0]!.action, tap, p.lang), tap, lang: p.lang, plan: p }; this.opened();
-    return { type: 'confirm', id: this.id, again: false, ...this.waiting };
+    const guess = !!p.mention || p.known === 'maybe', tap = guess || needsTap(p.actions);
+    // Whoever opened the microphone by hand reads it. Aloud, it could be the answer to a television.
+    this.waiting = { question, how: howToAgree(p.actions[0]!.action, tap, p.lang), tap, quiet: guess || s.touched, lang: p.lang, plan: p }; this.opened();
+    return { type: 'confirm', id: this.id, ...this.waiting };
   }
   private question(a: VoiceAction, lang: Language): string {
     const today = isoDate(this.now), when = (d: string | null, t: string | null) => sayWhen(d, t, today, lang);
@@ -206,8 +204,8 @@ export class Brain {
 
   private async undo(lang: Language, touched: boolean): Promise<Turn> {
     const steps = this.back;
-    if (!steps.length) return this.reply(phrase('nothingToUndo', lang), lang);
-    if (!touched) return this.reply(phrase('tapUndo', lang), lang, { more: false, undo: true });
+    if (!steps.length) return this.over(phrase('nothingToUndo', lang), lang);
+    if (!touched) return this.over(phrase('tapUndo', lang), lang, { undo: true });
     this.back = [];
     try { for (const u of [...steps].reverse()) await u(); } catch { return this.reply(phrase('failed', lang), lang, { failed: true }); }
     return this.reply(phrase('undone', lang), lang);

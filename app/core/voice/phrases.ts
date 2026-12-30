@@ -91,7 +91,7 @@ export const AGREE: Partial<Record<ActionName, Say>> = {
   create_task: { en: 'Yes, add it', hi: 'हाँ, जोड़ दो', te: 'అవును, చేర్చు' }, create_reminder: { en: 'Yes, remind me', hi: 'हाँ, याद दिलाना', te: 'అవును, గుర్తు చెయ్యి' }, set_reminder: { en: 'Yes, remind me', hi: 'हाँ, याद दिलाना', te: 'అవును, గుర్తు చెయ్యి' },
   cancel_reminder: { en: 'Yes, remove it', hi: 'हाँ, हटा दो', te: 'అవును, తీసెయ్యి' }, renewal_reminder: { en: 'Yes, change it', hi: 'हाँ, बदल दो', te: 'అవును, మార్చు' }, reschedule_task: { en: 'Yes, move it', hi: 'हाँ, बदल दो', te: 'అవును, మార్చు' },
   rename_task: { en: 'Yes, change it', hi: 'हाँ, बदल दो', te: 'అవును, మార్చు' }, complete_task: { en: 'Yes, mark it done', hi: 'हाँ, पूरा हुआ', te: 'అవును, పూర్తయింది' }, save_note: { en: 'Yes, save it', hi: 'हाँ, लिख लो', te: 'అవును, రాయి' },
-  answer: { en: 'Yes, look it up', hi: 'हाँ, ढूँढो', te: 'అవును, వెతుకు' }, record_expense: { en: 'Yes, record it', hi: 'हाँ, लिख लो', te: 'అవును, రాయి' }, set_timer: { en: 'Yes, start it', hi: 'हाँ, शुरू करो', te: 'అవును, మొదలుపెట్టు' },
+  record_expense: { en: 'Yes, record it', hi: 'हाँ, लिख लो', te: 'అవును, రాయి' }, set_timer: { en: 'Yes, start it', hi: 'हाँ, शुरू करो', te: 'అవును, మొదలుపెట్టు' },
 };
 export const howToAgree = (a: ActionName, tap: boolean, lang: Language): string => (tap || !AGREE[a] ? phrase('tapIt', lang) : phrase('sayIt', lang, { t: AGREE[a][lang] }));
 /** "90 min" for the voice of each language. */

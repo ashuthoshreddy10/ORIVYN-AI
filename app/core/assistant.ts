@@ -475,3 +475,10 @@ export async function converse(question: string, conversationId: string | null, 
     engine: answer.engine, state: answer.state, created_at: Math.max(Date.now(), asked + 1) });
   return { conversation, answer };
 }
+/** For a question that was spoken: cut off before its answer, nothing of it stays, neither the question nor a conversation begun for it. */
+export async function converseAloud(question: string, known: string | null, d: AskDeps): ReturnType<typeof converse> {
+  const id = known ?? await startConversation(d.repo, question), all = () => d.repo.list('message', 'conversation_id = ?', [id]), before = new Set((await all()).map((m) => m.id));
+  try { return await converse(question, id, d); } finally {
+    if (d.signal?.aborted) { if (known) for (const m of await all()) { if (!before.has(m.id)) await d.repo.remove('message', m.id); } else await d.repo.remove('conversation', id); }
+  }
+}

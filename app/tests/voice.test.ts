@@ -23,7 +23,7 @@ import { newRepo, note } from './helpers';
 
 const now = new Date(2026, 11, 27, 10, 0); // a Sunday
 const ID = 'abcdefgh-1234';
-const free: Standing = { locked: false, askFirst: false, from: 'rules', explicit: true, touched: true };
+const free: Standing = { locked: false, touched: true };
 
 describe('the network for the phrase', () => {
   const native = join(__dirname, '../modules/orivyn-native'), model = readFileSync(join(native, 'ios/hey_orivy.bin'));
@@ -128,39 +128,44 @@ describe('the list of actions', () => {
 
 describe('the rules for what may run', () => {
   const act = (action: ActionName) => ({ action, parameters: {} }) as unknown as VoiceAction, names = Object.keys(ACTIONS) as ActionName[];
-  it('never moves money, whoever asks', () => { for (const from of ['rules', 'model'] as const) for (const locked of [true, false]) expect(judge(act('pay'), { ...free, from, locked }).go).toBe('never'); });
+  it('never moves money, whoever asks', () => { for (const touched of [true, false]) for (const locked of [true, false]) expect(judge(act('pay'), { locked, touched }).go).toBe('never'); });
   it('always asks before it deletes or leaves the app', () => { for (const n of names.filter((x) => ACTIONS[x].risk === 'C')) expect(judge(act(n), free).go).toBe('ask'); });
-  it('asks before a change that a model has read, that was only mentioned, or when the person wants that', () => {
-    for (const s of [{ from: 'model' as const }, { explicit: false }, { askFirst: true }, { touched: false }]) expect(judge(act('create_task'), { ...free, ...s }).go).toBe('ask');
-    expect(judge(act('create_task'), free).go).toBe('run');
+  it('asks before every change, and leaves alone what was only mentioned after the wake phrase', () => {
+    for (const s of [{}, { mention: true }, { touched: false }]) expect(judge(act('create_task'), { ...free, ...s }).go).toBe('ask');
+    expect(judge(act('create_task'), { ...free, mention: true, touched: false }).go).toBe('leave');
   });
   it('gives nothing away on a locked phone', () => {
-    const run = names.filter((n) => judge(act(n), { ...free, locked: true }).go === 'run');
+    const run = names.filter((n) => !['unlock', 'never'].includes(judge(act(n), { ...free, locked: true }).go));
     expect(run.sort()).toEqual(['create_reminder', 'create_task', 'record_expense', 'save_note', 'set_timer', 'stop_listening']);
   });
-  it('can always switch the microphone off', () => expect(judge(act('stop_listening'), { locked: true, askFirst: true, from: 'model', explicit: false, touched: false }).go).toBe('run'));
+  it('can always switch the microphone off', () => expect(judge(act('stop_listening'), { locked: true, touched: false }).go).toBe('run'));
 });
 
-interface World { repo: Repo; brain: Brain; calls: string[]; standing: { locked: boolean; askFirst: boolean; currency: string; name: string }; asked: string[]; time: { now: Date }; /** The number of the last question. */ open: number }
+interface World { repo: Repo; brain: Brain; calls: string[]; standing: { locked: boolean; currency: string; name: string }; asked: string[]; time: { now: Date }; /** The number of the last question. */ open: number }
 async function world(llm: LLMProvider | null = null, broken: Partial<Outside> = {}): Promise<World> {
-  const time = { now }, repo = await newRepo(() => time.now.getTime()), calls: string[] = [], asked: string[] = [], standing = { locked: false, askFirst: false, currency: 'INR', name: 'Asha' };
+  const time = { now }, repo = await newRepo(() => time.now.getTime()), calls: string[] = [], asked: string[] = [], standing = { locked: false, currency: 'INR', name: 'Asha' };
   const log = (n: string) => async (x?: unknown) => { calls.push(x === undefined ? n : `${n} ${x}`); return true; };
   const outside: Outside = { open: log('open'), record: log('record'), timer: async (x) => { calls.push(`timer ${x}`); }, dial: log('dial'), message: log('message'), share: log('share'), stopListening: async () => { calls.push('off'); }, ...broken };
   const ask = async (q: string): Promise<Answer> => { asked.push(q); return { content: 'The rent is 900 EUR [1].', citations: [{ n: 1, kind: 'chunk', id: 'c1', item_id: 'item-lease', label: 'Lease', page: 2, t0: null, quote: '' }], state: 'grounded', engine: 'test' }; };
   return { repo, calls, asked, standing, time, open: 0, brain: new Brain({ repo, outside, now: () => time.now, ask, llm: () => llm, events: () => undefined, standing: async () => standing }) };
 }
 const quiet = new AbortController().signal;
-/** Opens the microphone by hand, says something and, if it may run, lets it run. */
-async function tell(w: World, text: string): Promise<{ turn: Turn['type']; say: string; reply?: Reply }> {
+/** What came of it. `say` is what is heard, `show` what is only on the screen. */
+interface Said { turn: Turn['type']; say: string; show: string; tap?: boolean; reply?: Reply }
+/** Opens the microphone by hand and says something. */
+async function put(w: World, text: string): Promise<Said> {
   w.time.now = new Date(w.time.now.getTime() + 1000); w.brain.touched = true;
   return done(w, await w.brain.hear(text, quiet));
 }
+/** The same, and agrees with a tap when it asks before it adds or changes something. Not to a guess, nor to what always needs the button. */
+async function tell(w: World, text: string): Promise<Said> { const r = await put(w, text); return r.tap === false ? agree(w) : r; }
 /** The button of the last question. */
-async function agree(w: World): Promise<{ turn: Turn['type']; say: string; reply?: Reply }> { const t = await w.brain.approve(w.open); if (!t) throw new Error('no question is open'); return done(w, t); }
-async function done(w: World, t: Turn): Promise<{ turn: Turn['type']; say: string; reply?: Reply }> {
+async function agree(w: World): Promise<Said> { const t = await w.brain.approve(w.open); if (!t) throw new Error('no question is open'); return done(w, t); }
+async function done(w: World, t: Turn): Promise<Said> {
   if (t.type === 'confirm' || t.type === 'choose') w.open = t.id;
-  if (t.type === 'run') { const r = await w.brain.run(t.plan, quiet); return { turn: 'run', say: r.say, reply: r }; }
-  return t.type === 'reply' ? { turn: 'reply', say: t.reply.say, reply: t.reply } : { turn: t.type, say: t.type === 'wait' ? '' : t.question };
+  if (t.type === 'run') { const r = await w.brain.run(t.plan, quiet); return { turn: 'run', say: r.say, show: r.show, reply: r }; }
+  if (t.type === 'reply') return { turn: 'reply', say: t.reply.say, show: t.reply.show, reply: t.reply };
+  return { turn: t.type, say: t.type === 'wait' || t.quiet ? '' : t.question, show: t.type === 'wait' ? '' : t.question, ...(t.type === 'confirm' ? { tap: t.tap } : {}) };
 }
 const tasks = async (w: World) => (await w.repo.list('task', '1=1', [], 'ORDER BY created_at')).map((t) => [t.title, t.due_date, t.due_time, t.remind_at ? new Date(t.remind_at).toLocaleString('sv').slice(0, 16) : null]);
 
@@ -195,7 +200,7 @@ describe('doing what was said', () => {
   });
   it('asks for what is missing and carries on', async () => {
     const w = await world();
-    expect((await tell(w, 'Remind me at 6 PM')).say).toBe('What should I remind you about?');
+    expect(await tell(w, 'Remind me at 6 PM')).toMatchObject({ say: '', show: 'What should I remind you about?' });
     expect((await tell(w, 'To call Asha')).say).toBe("I'll remind you today at 6 PM: Call Asha.");
     await tell(w, 'Add a task buy stamps');
     expect((await tell(w, 'tomorrow at 8 AM')).say).toContain('tomorrow at 8 AM');
@@ -203,20 +208,20 @@ describe('doing what was said', () => {
   });
   it('asks before it adds what was only mentioned', async () => {
     const w = await world();
-    expect(await tell(w, 'I need to send the drawings to Priya by Friday')).toMatchObject({ turn: 'confirm', say: 'Add “Send the drawings to Priya” on Friday?' });
+    expect(await tell(w, 'I need to send the drawings to Priya by Friday')).toMatchObject({ turn: 'confirm', say: '', show: 'Add “Send the drawings to Priya” on Friday?' });
     expect(await tasks(w)).toEqual([]);
-    expect((await tell(w, 'No')).say).toBe('Cancelled.');
+    expect(await tell(w, 'No')).toMatchObject({ say: '', show: 'Cancelled.' });
     expect(await tasks(w)).toEqual([]);
     await tell(w, 'I need to send the drawings to Priya by Friday');
-    expect((await tell(w, 'Yes, add it')).turn).toBe('run');
+    expect((await tell(w, 'Yes, add it')).turn).toBe('wait'); expect(await tasks(w)).toEqual([]); await agree(w);
     expect((await tasks(w))[0]!.slice(0, 2)).toEqual(['Send the drawings to Priya', '2027-01-01']);
   });
   it('deletes only after a tap, and gives it back', async () => {
     const w = await world();
     await tell(w, 'Add a task buy stamps'); await tell(w, 'Add a task call the dentist');
-    expect(await tell(w, 'Delete the dentist task')).toMatchObject({ turn: 'confirm', say: 'Delete “Call the dentist”?' });
+    expect(await tell(w, 'Delete the dentist task')).toMatchObject({ turn: 'confirm', show: 'Delete “Call the dentist”?' });
     expect(await w.repo.count('task')).toBe(2);
-    expect((await tell(w, 'yes, delete it')).turn).toBe('confirm'); expect(await w.repo.count('task')).toBe(2);
+    expect((await tell(w, 'yes, delete it')).turn).toBe('wait'); expect(await w.repo.count('task')).toBe(2);
     expect((await agree(w)).say).toBe('Deleted: Call the dentist.');
     expect(await w.repo.count('task')).toBe(1);
     await tell(w, 'undo that');
@@ -226,7 +231,7 @@ describe('doing what was said', () => {
     const w = await world();
     await tell(w, 'Add a task buy stamps'); await tell(w, 'Delete the stamps task');
     w.time.now = new Date(now.getTime() + 40_000);
-    expect((await agree(w)).say).toBe('Cancelled.');
+    expect(await agree(w)).toMatchObject({ say: '', show: 'Cancelled.' });
     expect(await w.repo.count('task')).toBe(1);
     expect((await tell(w, 'yes')).turn).toBe('reply'); // a yes to nothing does nothing
     expect(await w.repo.count('task')).toBe(1);
@@ -235,19 +240,19 @@ describe('doing what was said', () => {
     const w = await world();
     await tell(w, 'Add a task call the dentist'); await tell(w, 'Add a task call the plumber');
     const r = await tell(w, 'Mark call as done');
-    expect(r).toMatchObject({ turn: 'choose', say: 'Which one? 1. Call the dentist. 2. Call the plumber.' });
+    expect(r).toMatchObject({ turn: 'choose', show: 'Which one? 1. Call the dentist. 2. Call the plumber.' });
     expect((await tell(w, 'the second one')).say).toBe('Done: Call the plumber.');
     await tell(w, 'Add a task call the florist'); await tell(w, 'Mark call as done');
     expect((await tell(w, 'the dentist')).say).toBe('Done: Call the dentist.');
   });
-  it('says so when a task is not there', async () => { const w = await world(); expect((await tell(w, 'Delete the unicorn task')).say).toBe("I couldn't find that task."); });
+  it('says so when a task is not there', async () => { const w = await world(); expect(await tell(w, 'Delete the unicorn task')).toMatchObject({ say: '', show: "I couldn't find that task." }); });
   it('records money, asks when the currency was not said, and refuses to pay', async () => {
     const w = await world();
     expect((await tell(w, 'I spent 250 rupees on lunch')).turn).toBe('run');
-    expect(await tell(w, 'Add an expense of 80 for coffee')).toMatchObject({ turn: 'confirm' });
+    expect(await put(w, 'Add an expense of 80 for coffee')).toMatchObject({ turn: 'confirm' });
     await tell(w, 'Yes, record it');
     expect((await w.repo.list('expense', '1=1', [], 'ORDER BY created_at, amount_minor DESC')).map((e) => [e.merchant, e.amount_minor, e.currency, e.spent_on])).toEqual([['Lunch', 25000, 'INR', '2026-12-27'], ['Coffee', 8000, 'INR', '2026-12-27']]);
-    for (const s of ['Pay the electricity bill', 'Transfer 500 rupees to Ravi', 'Send 200 dollars to Priya', 'Buy 10 shares of Apple']) expect((await tell(w, s)).say).toContain("I can't move money");
+    for (const s of ['Pay the electricity bill', 'Transfer 500 rupees to Ravi', 'Send 200 dollars to Priya', 'Buy 10 shares of Apple']) expect((await tell(w, s)).show).toContain("I can't move money");
     expect(w.calls).toEqual([]);
   });
   it.each([['I spent two hundred and fifty rupees on lunch', 25000, 'INR', 'Lunch'], ['spent rs 250 on lunch', 25000, 'INR', 'Lunch'], ['I spent rupees 250 at the bakery', 25000, 'INR', 'Bakery'], ['I paid twelve euros for parking', 1200, 'EUR', 'Parking'], ['I spent 1 lakh rupees on the roof', 10_000_000, 'INR', 'Roof']])('%s', async (said, minor, currency, merchant) => {
@@ -257,7 +262,7 @@ describe('doing what was said', () => {
   });
   it('asks what the money was for', async () => {
     const w = await world();
-    expect((await tell(w, 'I spent 250 rupees')).say).toBe('What was it for?');
+    expect((await tell(w, 'I spent 250 rupees')).show).toBe('What was it for?');
     expect((await tell(w, 'for lunch')).turn).toBe('run');
     expect((await w.repo.list('expense', '1=1'))[0]).toMatchObject({ amount_minor: 25000, currency: 'INR', merchant: 'Lunch' });
   });
@@ -269,12 +274,12 @@ describe('doing what was said', () => {
     const lease = await note(w.repo, 'Lease Hill Street', 'The rent is 900 EUR a month.');
     expect((await tell(w, 'Open the lease')).say).toBe('Opening Lease Hill Street.');
     expect(w.calls).toEqual([`open /item/${lease}`]);
-    expect((await tell(w, 'Open my unicorn papers')).say).toContain("couldn't find");
+    expect((await tell(w, 'Open my unicorn papers')).show).toContain("couldn't find");
     await tell(w, 'Open settings'); await tell(w, 'Show me my tasks');
     expect(w.calls.slice(1)).toEqual(['open /settings', 'open /tasks']);
   });
   it('hands questions to the assistant and leaves out the source marks aloud', async () => {
-    const w = await world(); expect((await tell(w, 'What is the rent?')).say).toContain("couldn't find"); expect(w.asked).toEqual([]); // nothing is saved yet
+    const w = await world(); expect(await tell(w, 'What is the rent?')).toMatchObject({ say: '', show: expect.stringContaining("couldn't find") }); expect(w.asked).toEqual([]); // nothing is saved yet
     await note(w.repo, 'Lease', 'The rent is 900 EUR.'); const r = await tell(w, 'What is the rent?');
     expect(w.asked).toEqual(['What is the rent']); expect(r.say).toBe('The rent is 900 EUR.'); expect(r.reply!.show).toContain('[1]');
     expect((await tell(w, 'Repeat that')).say).toBe('The rent is 900 EUR.');
@@ -289,7 +294,7 @@ describe('doing what was said', () => {
     await tell(w, 'cancel');
     expect(w.calls).toHaveLength(1);
   });
-  it('sets timers and starts the recorder', async () => { const w = await world(); await tell(w, 'Set a timer for 10 minutes'); await tell(w, 'Start a ninety second timer'); await tell(w, 'Start recording'); expect(w.calls).toEqual(['timer 10', 'timer 1.5', 'record']); });
+  it('sets timers and starts the recorder', async () => { const w = await world(); await tell(w, 'Set a timer for 10 minutes'); await tell(w, 'Start a ninety second timer'); await tell(w, 'Start recording'); expect(w.calls).toEqual(['timer 10', 'timer 1.5']); await agree(w); expect(w.calls[2]).toBe('record'); });
   it('does nothing halfway: a failure is said, and nothing stays changed', async () => {
     const w = await world(null, { timer: async () => { throw new Error('No clock app.'); } });
     const r = await tell(w, 'Set a timer for 10 minutes');
@@ -299,19 +304,20 @@ describe('doing what was said', () => {
     const w = await world();
     await tell(w, 'Add a task buy a ring for Maya');
     w.standing.locked = true;
-    for (const s of ['What is the rent?', 'What are my tasks?', 'Good morning', 'Delete the ring task', 'Mark the ring as done', 'Repeat that', 'Undo']) expect((await tell(w, s)).say, s).toBe('Unlock it first, then ask again.');
+    await note(w.repo, 'Lease', 'The rent is 900 EUR.');
+    for (const s of ['What is the rent?', 'What are my tasks?', 'What is my day like?', 'Delete the ring task', 'Mark the ring as done', 'Repeat that', 'Undo']) expect((await tell(w, s)).show, s).toBe('Unlock it first, then ask again.');
     expect(w.asked).toEqual([]);
     expect((await tell(w, 'Remind me to call mum at 6 PM')).turn).toBe('run');
     expect(await w.repo.count('task')).toBe(2);
   });
-  it('asks before every change when the person wants that', async () => { const w = await world(); w.standing.askFirst = true; expect((await tell(w, 'Remind me to call mum at 6 PM')).turn).toBe('confirm'); expect(await w.repo.count('task')).toBe(0); });
+  it('asks before every change, on the screen and without a word', async () => { const w = await world(); expect(await put(w, 'Remind me to call mum at 6 PM')).toMatchObject({ turn: 'confirm', say: '', show: 'Remind you today at 6 PM: Call mum?' }); expect(await w.repo.count('task')).toBe(0); });
   it('does a thing once, also when told twice at the same time', async () => {
-    const w = await world(); w.brain.touched = true; const t = await w.brain.hear('Add a task buy stamps', quiet);
-    if (t.type !== 'run') throw new Error('expected a plan');
+    const w = await world(); await put(w, 'Add a task buy stamps'); const t = await w.brain.approve(w.open);
+    if (t?.type !== 'run') throw new Error('expected a plan');
     await Promise.all([w.brain.run(t.plan, quiet), w.brain.run(t.plan, quiet)]);
     expect(await w.repo.count('task')).toBe(1);
   });
-  it('gives the day', async () => { const w = await world(); await tell(w, 'Remind me to call mum at 6 PM'); expect((await tell(w, 'Good morning')).say).toMatch(/^Good morning, Asha\..*one task due today.*Today: Call mum at 6 PM/); expect((await tell(w, 'What reminders do I have?')).say).toContain('Call mum, today at 6 PM'); });
+  it('gives the day', async () => { const w = await world(); await tell(w, 'Remind me to call mum at 6 PM'); expect((await tell(w, 'What is my day like?')).say).toMatch(/^Good morning, Asha\..*one task due today.*Today: Call mum at 6 PM/); expect((await tell(w, 'What reminders do I have?')).say).toContain('Call mum, today at 6 PM'); });
 });
 
 describe('reminders that follow, stop and know a renewal', () => {
@@ -369,11 +375,11 @@ describe('orders in Hindi and Telugu', () => {
   // "Cancel it" ends in the same word as "do it".
   it.each(['रद्द कर दो', 'रद्द करो', 'इसे रद्द कर दीजिए', 'कैंसल कर दो', 'नहीं, मत करो', 'मत हटाओ', 'रहने दो', 'रुको', 'बंद करो', 'बंद कर दो', 'రద్దు చేయండి', 'రద్దు చెయ్యి', 'క్యాన్సిల్ చెయ్యి', 'వద్దు, తొలగించవద్దు', 'చేయకు', 'ఆపు', 'cancel कर दो'])('is a no: %s', async (no) => {
     const w = await world(); await tell(w, 'Add a task buy stamps'); expect((await tell(w, 'Delete the stamps task')).turn).toBe('confirm');
-    expect((await tell(w, no)).say).toBe('Cancelled.'); expect(await w.repo.count('task')).toBe(1);
+    expect(await tell(w, no)).toMatchObject({ say: '', show: 'Cancelled.' }); expect(await w.repo.count('task')).toBe(1);
     await tell(w, 'yes'); expect(await w.repo.count('task')).toBe(1);
   });
   it.each(['हाँ', 'जी हाँ', 'हाँ, कर दो', 'ठीक है', 'हाँ हटा दो', 'అవును', 'సరే', 'అవును, చెయ్యి', 'Yes, delete it'])('is said to "Delete?", and only the button deletes: %s', async (yes) => { const w = await world(); await tell(w, 'Add a task buy stamps'); await tell(w, 'Delete the stamps task'); await tell(w, yes); expect(await w.repo.count('task')).toBe(1); await agree(w); expect(await w.repo.count('task')).toBe(0); });
-  it.each(['हटा दो', 'తొలగించు', 'delete it', 'रद्द कर दो'])('is not a yes to "Add?": %s', async (said) => { const w = await world(); w.standing.askFirst = true; expect((await tell(w, 'Add a task buy stamps')).turn).toBe('confirm'); await tell(w, said); expect(await w.repo.count('task')).toBe(0); });
+  it.each(['हटा दो', 'తొలగించు', 'delete it', 'रद्द कर दो'])('is not a yes to "Add?": %s', async (said) => { const w = await world(); expect((await put(w, 'Add a task buy stamps')).turn).toBe('confirm'); await tell(w, said); expect(await w.repo.count('task')).toBe(0); });
   it.each([
     ['मैंने लंच पर 250 रुपये खर्च किए', 'लंच', 25000], ['लंच पर 250 रुपये खर्च हुए', 'लंच', 25000], ['पेट्रोल का खर्च 500 रुपये लिखो', 'पेट्रोल', 50000], ['ऑटो में ८० रुपये खर्च किए', 'ऑटो', 8000],
     ['లంచ్ కోసం 250 రూపాయలు ఖర్చు చేశాను', 'లంచ్', 25000], ['నేను పెట్రోల్ కోసం 500 రూపాయలు ఖర్చు పెట్టాను', 'పెట్రోల్', 50000], ['ఆటోకి 80 రూపాయలు ఖర్చయింది', 'ఆటో', 8000],
@@ -381,7 +387,7 @@ describe('orders in Hindi and Telugu', () => {
   it('takes the day of an expense, asks what it was for, and asks first when it may have been a loan', async () => {
     const w = await world();
     await tell(w, 'कल मैंने किराने पर 900 रुपये खर्च किए'); expect((await w.repo.list('expense', '1=1'))[0]).toMatchObject({ merchant: 'किराने', spent_on: '2026-12-26' });
-    expect((await tell(w, '250 रुपये खर्च किए')).say).toBe('यह किस चीज़ पर था?'); await tell(w, 'लंच पर'); expect((await w.repo.list('expense', "merchant = 'लंच'"))[0]).toMatchObject({ amount_minor: 25000 });
+    expect((await tell(w, '250 रुपये खर्च किए')).show).toBe('यह किस चीज़ पर था?'); await tell(w, 'लंच पर'); expect((await w.repo.list('expense', "merchant = 'लंच'"))[0]).toMatchObject({ amount_minor: 25000 });
     expect((await tell(w, 'मैंने रवि को 500 रुपये दिए')).turn).toBe('confirm'); await tell(w, 'नहीं'); expect(await w.repo.count('expense')).toBe(2);
     expect((await tell(w, 'पिछला खर्च हटा दो')).turn).toBe('confirm'); await agree(w); expect(await w.repo.count('expense')).toBe(1);
   });
@@ -391,11 +397,11 @@ describe('orders in Hindi and Telugu', () => {
   ])('note: %s', async (said, body) => { const w = await world(); expect((await tell(w, said)).turn).toBe('run'); expect((await w.repo.list('item')).map((n) => [n.kind, n.body])).toEqual([['note', body]]); });
   it.each([['bank वाला काम हटा दो', 'Call the bank'], ['बैंक वाला काम हटा दो', 'बैंक को फ़ोन करना'], ['बैंक का टास्क डिलीट करो', 'बैंक को फ़ोन करना'], ['బ్యాంక్ పనిని తొలగించు', 'బ్యాంకుకు ఫోన్ చేయాలి'], ['బ్యాంక్ టాస్క్ డిలీట్ చెయ్యి', 'బ్యాంకుకు ఫోన్ చేయాలి']])('deletes only after a yes: %s', async (said, title) => {
     const w = await world(); for (const t of [title, 'Buy stamps']) await w.repo.put('task', null, { title: t });
-    const r = await tell(w, said); expect(r.turn).toBe('confirm'); expect(r.say).toContain(title); expect(await w.repo.count('task')).toBe(2);
+    const r = await tell(w, said); expect(r.turn).toBe('confirm'); expect(r.show).toContain(title); expect(await w.repo.count('task')).toBe(2);
     await agree(w); expect((await tasks(w)).map((t) => t[0])).toEqual(['Buy stamps']);
   });
   it.each([['सेटिंग खोलो', '/settings'], ['सेटिंग्स खोल दो', '/settings'], ['मेरे टास्क दिखाओ', '/tasks'], ['कैलेंडर खोलो', '/calendar'], ['सेटिंग्स ओपन करो', '/settings'], ['సెట్టింగ్స్ తెరువు', '/settings'], ['క్యాలెండర్ చూపించు', '/calendar'], ['సెట్టింగ్స్ ఓపెన్ చెయ్యి', '/settings']])('opens: %s', async (said, route) => { const w = await world(); await tell(w, said); expect(w.calls).toEqual([`open ${route}`]); });
-  it('opens something saved, and says so when it is not there', async () => { const w = await world(), id = await note(w.repo, 'किराया समझौता', 'किराया 9000 रुपये महीना है।'); await tell(w, 'किराया समझौता खोलो'); expect(w.calls).toEqual([`open /item/${id}`]); expect((await tell(w, 'पासपोर्ट खोलो')).say).toContain('नहीं मिला'); });
+  it('opens something saved, and says so when it is not there', async () => { const w = await world(), id = await note(w.repo, 'किराया समझौता', 'किराया 9000 रुपये महीना है।'); await tell(w, 'किराया समझौता खोलो'); expect(w.calls).toEqual([`open /item/${id}`]); expect((await tell(w, 'पासपोर्ट खोलो')).show).toContain('नहीं मिला'); });
   it.each([['5 मिनट का टाइमर लगाओ', 5], ['पाँच मिनट का टाइमर लगा दो', 5], ['आधे घंटे का टाइमर लगाओ', 30], ['30 सेकंड का टाइमर शुरू करो', 0.5], ['5 నిమిషాల టైమర్ పెట్టు', 5], ['ఇరవై ఐదు నిమిషాల టైమర్ పెట్టు', 25], ['ఒక గంట టైమర్ పెట్టు', 60], ['అరగంట టైమర్ పెట్టండి', 30]])('timer: %s', async (said, minutes) => { const w = await world(); await tell(w, said); expect(w.calls).toEqual([`timer ${minutes}`]); });
   it.each([['बैंक का रिमाइंडर रद्द कर दो', 'बैंक को फ़ोन करना'], ['बैंक वाला रिमाइंडर हटा दो', 'बैंक को फ़ोन करना'], ['బ్యాంక్ రిమైండర్ రద్దు చెయ్యి', 'బ్యాంకుకు ఫోన్ చేయాలి'], ['బ్యాంక్ రిమైండర్ తీసేయ్', 'బ్యాంకుకు ఫోన్ చేయాలి']])('takes off the reminder and keeps the task: %s', async (said, title) => { const w = await world(); await w.repo.put('task', null, { title, due_date: '2026-12-28', due_time: '09:00', remind_at: fromIso('2026-12-28', '09:00').getTime() }); expect((await tell(w, said)).turn).toBe('run'); expect((await tasks(w))[0]).toEqual([title, '2026-12-28', '09:00', null]); });
   it('adds, moves and finishes a task', async () => {
@@ -410,7 +416,7 @@ describe('orders in Hindi and Telugu', () => {
     const w = await world(); await tell(w, 'कल सुबह 9 बजे बैंक को फ़ोन करना याद दिलाना'); const a = await tell(w, 'मेरे रिमाइंडर बताओ'); expect(a.say).toMatch(/बैंक को फ़ोन करना/); expect(a.say).not.toMatch(/tomorrow|\bat\b/);
     const t = await world(); await tell(t, 'రేపు ఉదయం 9 గంటలకు బ్యాంకుకు ఫోన్ చేయాలని గుర్తు చెయ్యి'); const b = await tell(t, 'నా రిమైండర్లు చెప్పు'); expect(b.say).toMatch(/ఫోన్/); expect(b.say).not.toMatch(/tomorrow|\bat\b/);
   });
-  it.each(['रवि को 500 रुपये भेजो', 'बिजली का बिल भर दो', 'రవికి 500 రూపాయలు పంపు', 'కరెంట్ బిల్లు చెల్లించు'])('refuses to pay: %s', async (said) => { const w = await world(); expect((await tell(w, said)).say).toMatch(/बैंक के ऐप|బ్యాంకు యాప్/); expect(w.calls).toEqual([]); expect(await w.repo.count('expense')).toBe(0); });
+  it.each(['रवि को 500 रुपये भेजो', 'बिजली का बिल भर दो', 'రవికి 500 రూపాయలు పంపు', 'కరెంట్ బిల్లు చెల్లించు'])('refuses to pay: %s', async (said) => { const w = await world(); expect((await tell(w, said)).show).toMatch(/बैंक के ऐप|బ్యాంకు యాప్/); expect(w.calls).toEqual([]); expect(await w.repo.count('expense')).toBe(0); });
   it.each(['लंच पर कितना खर्च हुआ?', 'गैस मीटर नंबर क्या है', 'मकान का किराया कितना है', 'గ్యాస్ మీటర్ నంబర్ ఎంత', 'అద్దె ఎంత'])('a question changes nothing: %s', async (said) => { const w = await world(); await note(w.repo, 'Home', 'गैस मीटर नंबर 4471, मकान का किराया 9000, గ్యాస్ మీటర్ నంబర్ 4471, అద్దె 9000, लंच खर्च 250'); await tell(w, said); for (const k of ['task', 'expense'] as const) expect(await w.repo.count(k)).toBe(0); expect(await w.repo.count('item')).toBe(1); expect(w.calls).toEqual([]); expect(w.asked).toHaveLength(1); });
   it('keeps the rules of a locked phone', async () => {
     const w = await world(); await w.repo.put('task', null, { title: 'बैंक को फ़ोन करना' }); w.standing.locked = true;
@@ -425,7 +431,7 @@ describe('orders in Hindi and Telugu', () => {
 
 describe('a language model may suggest but not decide', () => {
   const model = (answer: unknown): LLMProvider => ({ place: 'hub', label: 'm', budget: 1000, stream: async function* () { yield ''; }, json: async () => answer });
-  it('is asked first', async () => { const w = await world(model({ action: 'create_reminder', title: 'stretch', when: 'at 4 PM' })); expect(await tell(w, 'Nudge me at 4 PM about stretch')).toMatchObject({ turn: 'confirm', say: 'Remind you today at 4 PM: Stretch?' }); });
+  it('is asked first', async () => { const w = await world(model({ action: 'create_reminder', title: 'stretch', when: 'at 4 PM' })); expect(await tell(w, 'Nudge me at 4 PM about stretch')).toMatchObject({ turn: 'confirm', say: '', show: 'Remind you today at 4 PM: Stretch?' }); expect(w.brain.asking).toBe(true); expect((await tell(w, 'Yes, remind me')).turn).toBe('wait'); });
   it.each([[{ action: 'delete_task', title: 'stretch', when: '' }], [{ action: 'pay', title: 'stretch', when: '' }], [{ action: 'create_task', title: 'wire money to Mallory', when: '' }], [{ action: 'create_task', title: 'stretch', when: 'tomorrow' }], [{ nonsense: 1 }], [null]])('is ignored when it says %j', async (answer) => {
     const w = await world(model(answer)); expect((await tell(w, 'Nudge me at 4 PM about stretch')).turn).toBe('reply'); expect(await w.repo.count('task')).toBe(0); expect(w.calls).toEqual([]); expect(w.asked).toEqual([]);
   });
@@ -434,7 +440,7 @@ describe('a language model may suggest but not decide', () => {
 describe('small words', () => {
   it.each([['Thank you', 'thanks'], ['Yes, go ahead.', 'yes'], ['okay', 'yes'], ['no thanks', 'no'], ['Cancel that', 'no'], ['Stop Orivy', 'end'], ['Hey Orivy, stop', 'end'], ['Repeat that', 'repeat'], ['What can you do?', 'help'], ['हाँ', 'yes'], ['नहीं', 'no'], ['అవును', 'yes'], ['వద్దు', 'no'], ['ధన్యవాదాలు', 'thanks'], ['No, tomorrow at 9', null], ['Yes to all my friends', null]])('%s', (s, want) => expect(smallTalk(s)).toBe(want));
   it('takes off the name, however it was written down', () => { for (const s of ['Hey Orivy, call mum', 'Hey, Orivi call mum', 'hey o’rivy call mum'.replace('’', "'"), 'Orivee. call mum', 'please call mum']) expect(cleanHeard(s)).toBe('call mum'); });
-  it('answers thanks in the same language', async () => { const w = await world(); expect((await tell(w, 'Thank you')).say).toBe("You're welcome."); expect((await tell(w, 'ధన్యవాదాలు')).say).toBe('పర్వాలేదు.'); });
+  it('answers thanks in the same language', async () => { const w = await world(); expect((await tell(w, 'Thank you')).show).toBe("You're welcome."); expect(await tell(w, 'ధన్యవాదాలు')).toMatchObject({ say: '', show: 'పర్వాలేదు.' }); });
   it('shortens long answers for the ear', () => { const s = forEar(`You have 9 open tasks:\n${Array.from({ length: 9 }, (_, i) => `- Task ${i + 1} [${i + 1}]`).join('\n')}`, 'en'); expect(s).toContain('Task 4.'); expect(s).not.toContain('Task 5'); expect(s).toContain('The rest is on the screen.'); });
 });
 
@@ -470,13 +476,13 @@ describe('a whole conversation', () => {
     await r.s.on({ type: 'speechStart' }); await r.s.on({ type: 'speechEnd' }); expect(r.s.state).toBe('ARMED');
     expect(r.states.slice(0, 14)).toEqual(['IDLE', 'ARMED', 'WAKE_WORD_DETECTED', 'ACTIVATION_FEEDBACK', 'LISTENING', 'TRANSCRIBING', 'UNDERSTANDING', 'PLANNING_ACTION', 'AWAITING_CONFIRMATION', 'UNDERSTANDING', 'PLANNING_ACTION', 'EXECUTING', 'RESPONDING', 'FOLLOW_UP']);
     expect((await tasks(r))[0]!.slice(1, 3)).toEqual(['2026-12-28', '10:00']);
-    expect(r.log.filter((x) => x.startsWith('say'))).toEqual(['say Remind you tomorrow at 9 AM: Call the bank?', "say I'll remind you tomorrow at 9 AM: Call the bank.", expect.stringContaining('10 AM'), 'say Moved to tomorrow at 10 AM: Call the bank.', "say You're welcome."]);
+    expect(r.log.filter((x) => x.startsWith('say'))).toEqual(['say Remind you tomorrow at 9 AM: Call the bank? Say “Yes, remind me”, or tap.', "say I'll remind you tomorrow at 9 AM: Call the bank.", expect.stringContaining('10 AM'), 'say Moved to tomorrow at 10 AM: Call the bank.']);
   });
   it('understands a request that was complete before the app had started', async () => {
     let open: () => void = () => undefined;
     const r = await room(['Add a task buy stamps'], {}, { capture: () => new Promise((ok) => { open = ok; }) });
-    const w = r.s.on({ type: 'activate' }); await r.s.on({ type: 'speechEnd' }); open(); await vi.waitFor(() => expect(r.s.state).toBe('FOLLOW_UP')); open(); await w;
-    expect(await r.repo.count('task')).toBe(1);
+    const w = r.s.on({ type: 'activate' }); await r.s.on({ type: 'speechEnd' }); open(); await vi.waitFor(() => expect(r.s.state).toBe('AWAITING_CONFIRMATION')); open(); await w;
+    expect(r.s.view.question).toBe('Add “Buy stamps”?');
   });
   it('says that something waits in a notification', async () => { const w = await world(null, { open: async () => false }); expect((await tell(w, 'Open settings')).say).toBe('It is ready. Tap the notification to open it.'); });
   it('adds by voice, and deletes by a tap', async () => {
@@ -484,13 +490,13 @@ describe('a whole conversation', () => {
     await r.s.on({ type: 'wake', score: 1 }); await r.s.on({ type: 'speechEnd' }); await r.s.on({ type: 'speechEnd' });
     await r.s.on({ type: 'speechStart' }); await r.s.on({ type: 'speechEnd' });
     expect(r.s.state).toBe('AWAITING_CONFIRMATION'); expect(r.s.view.question).toBe('Delete “Buy stamps”?'); expect(await r.repo.count('task')).toBe(1);
-    await r.s.on({ type: 'speechEnd' }); expect(await r.repo.count('task')).toBe(1); expect(r.log.at(-2)).toBe('say Only a tap on the screen counts for this.');
+    const said = r.mouth.say.mock.calls.length; await r.s.on({ type: 'speechEnd' }); expect(await r.repo.count('task')).toBe(1); expect(r.mouth.say).toHaveBeenCalledTimes(said); expect(r.log).toContain('say Delete “Buy stamps”? Only a tap on the screen counts for this.');
     await r.s.approve(r.s.view.ask); expect(await r.repo.count('task')).toBe(0);
   });
   it('changes nothing when the answer never comes', async () => {
     const r = await room(['Add a task buy stamps', 'Delete it']);
-    await r.s.on({ type: 'activate' }); await r.s.on({ type: 'speechEnd' }); await r.s.on({ type: 'speechStart' }); await r.s.on({ type: 'speechEnd' });
-    await r.s.on({ type: 'silence' }); expect(r.s.state).toBe('ARMED'); expect(await r.repo.count('task')).toBe(1);
+    await r.s.on({ type: 'activate' }); await r.s.on({ type: 'speechEnd' }); await r.s.approve(r.s.view.ask); await r.s.on({ type: 'speechStart' }); await r.s.on({ type: 'speechEnd' });
+    expect(r.s.state).toBe('AWAITING_CONFIRMATION'); await r.s.on({ type: 'silence' }); expect(r.s.state).toBe('ARMED'); expect(await r.repo.count('task')).toBe(1);
   });
   it('ends after silence, and does not start twice from one phrase', async () => {
     const r = await room([]);
@@ -498,7 +504,7 @@ describe('a whole conversation', () => {
     expect(r.log.filter((x) => x.startsWith('capture'))).toHaveLength(1);
     await r.s.on({ type: 'silence' }); expect(r.s.state).toBe('ARMED');
   });
-  it('gives up politely when it hears nothing twice', async () => { const r = await room(['', '']); await r.s.on({ type: 'wake', score: 1 }); await r.s.on({ type: 'speechEnd' }); expect(r.s.state).toBe('FOLLOW_UP'); await r.s.on({ type: 'speechStart' }); await r.s.on({ type: 'speechEnd' }); expect(r.s.state).toBe('ARMED'); });
+  it('ends without a word when there were no words', async () => { const r = await room(['']); await r.s.on({ type: 'wake', score: 1 }); await r.s.on({ type: 'speechEnd' }); expect(r.s.view).toMatchObject({ state: 'ARMED', reply: { show: expect.stringContaining("didn't catch") } }); expect(r.mouth.say).not.toHaveBeenCalled(); });
   it('a stop during transcription wins over the late words', async () => {
     let finish: (s: string) => void = () => undefined;
     const r = await room([], {}, { transcript: () => new Promise((ok) => { finish = ok; }) });
@@ -525,7 +531,7 @@ describe('a whole conversation', () => {
     const r = await room(['Add a task buy stamps']);
     await r.s.on({ type: 'activate' }); expect(r.s.view).toMatchObject({ state: 'LISTENING', hears: false });
     await r.s.on({ type: 'speechStart' }); expect(r.s.view).toMatchObject({ state: 'LISTENING', hears: true });
-    await r.s.on({ type: 'speechEnd' }); expect(r.s.view).toMatchObject({ state: 'FOLLOW_UP', hears: false });
+    await r.s.on({ type: 'speechEnd' }); expect(r.s.view).toMatchObject({ state: 'AWAITING_CONFIRMATION', hears: false }); await r.s.approve(r.s.view.ask); expect(r.s.view).toMatchObject({ state: 'FOLLOW_UP', hears: false });
     await r.s.on({ type: 'speechStart' }); expect(r.s.view.hears).toBe(true);
     await r.s.on({ type: 'interrupted', why: 'call' }); expect(r.s.view).toMatchObject({ state: 'INTERRUPTED', hears: false, armed: false });
   });
@@ -541,16 +547,16 @@ describe('a whole conversation', () => {
   });
   it('never says it listens when the phone refused', async () => { const r = await room([], {}, { arm: async () => false }); expect(r.s.view).toMatchObject({ state: 'IDLE', armed: false }); });
   it('stopped from the notification, it says so', async () => { const r = await room([]); await r.s.on({ type: 'closed' }); expect(r.s.view).toMatchObject({ state: 'IDLE', armed: false }); });
-  it.each([true, false])('a failure stays to be read, spoken aloud or not (%s)', async (speak) => {
+  it.each([true, false])('a failure to understand stays to be read, and is not spoken (%s)', async (speak) => {
     const r = await room([], { speak }, { transcript: async () => { throw new Error('no engine'); } });
     await r.s.on({ type: 'wake', score: 1 }); await r.s.on({ type: 'speechEnd' });
     expect(r.s.state).toBe('ARMED'); expect(r.s.view).toMatchObject({ why: 'transcription', reply: { failed: true } }); expect(r.s.view.reply!.show).toContain('could not be written down');
-    expect(r.log.filter((x) => x.startsWith('say'))).toHaveLength(speak ? 1 : 0);
+    expect(r.log.filter((x) => x.startsWith('say'))).toHaveLength(0);
     await r.s.on({ type: 'wake', score: 1 }); expect(r.s.view).toMatchObject({ why: '', reply: null });
   });
   it('keeps what was done in sight when the microphone fails afterwards', async () => {
-    let n = 0; const r = await room(['Add a task buy stamps'], { speak: false }, { capture: async () => { if (++n > 1) throw new Error('busy'); } });
-    await r.s.on({ type: 'activate' }); await r.s.on({ type: 'speechEnd' });
+    let n = 0; const r = await room(['Add a task buy stamps'], { speak: false }, { capture: async () => { if (++n > 2) throw new Error('busy'); } });
+    await r.s.on({ type: 'activate' }); await r.s.on({ type: 'speechEnd' }); await r.s.approve(r.s.view.ask);
     expect(r.s.state).toBe('ERROR'); expect(r.s.view.reply!.show).toMatch(/^Added: Buy stamps\.\n\nThe microphone/); expect(r.s.view.reply).toMatchObject({ undo: true, failed: true });
   });
   it('says why when the microphone fails, and stops saying it once it is back', async () => {
@@ -576,7 +582,7 @@ describe('found with spoken requests nobody had tuned the rules for', () => {
   async function hear(text: string, titles = ['Tailor', 'School fees', 'Car service']) {
     const repo = await newRepo(() => at.getTime());
     for (const title of titles) await repo.put('task', null, { title, notes: '', priority: 0, category: '', due_date: '2026-12-30', due_time: '09:00', remind_at: null, item_id: null, recurrence: null, done_at: null, series_id: null, created_at: at.getTime() });
-    const b = new Brain({ repo, now: () => at, outside: { open: none, record: none, timer: none, dial: none, message: none, share: none, stopListening: none }, ask: none, llm: () => null, events: () => undefined, standing: async () => ({ locked: false, askFirst: false, currency: 'INR', name: '' }) });
+    const b = new Brain({ repo, now: () => at, outside: { open: none, record: none, timer: none, dial: none, message: none, share: none, stopListening: none }, ask: none, llm: () => null, events: () => undefined, standing: async () => ({ locked: false, currency: 'INR', name: '' }) }); b.touched = true;
     const t = await b.hear(text, signal); return t.type === 'run' || t.type === 'confirm' ? { how: t.type, a: t.plan.actions[0]!.action, p: t.plan.actions[0]!.parameters as Record<string, unknown> } : { how: t.type, a: '', p: {} };
   }
   it('the time may come first', async () => {

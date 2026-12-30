@@ -3,7 +3,7 @@
  * the voice. All of them are passed in, so every path, also the ugly ones, is tested without a phone.
  */
 import type { ActionName } from './actions';
-import type { Brain, Reply, Turn } from './brain';
+import { ANSWER_MS, type Brain, type Reply, type Turn } from './brain';
 import type { Plan } from './intent';
 import { phrase, type Phrase } from './phrases';
 import { isActive, next, type VoiceEvent, type VoiceState } from './states';
@@ -35,7 +35,7 @@ export class VoiceSession {
   view: View = START;
   private turn = 0;
   private stop$ = new AbortController();
-  private deaf = 0;
+  /** Ends a question that is not answered in time, whatever is heard meanwhile. */ private expiry: ReturnType<typeof setTimeout> | undefined;
   /** The request was complete before the listening began, because the app had to be started first. */ private early = false;
   /** How long the open question waits in silence. */ private wait = WAIT_ANSWER;
   constructor(private readonly brain: Brain, private readonly ears: Ears, private readonly mouth: Mouth, private readonly options: () => Options, private readonly changed: (v: View) => void, private readonly trouble: (where: string, e: unknown) => void = () => undefined) {}
@@ -46,7 +46,11 @@ export class VoiceSession {
     const to = next(this.view.state, e);
     if (!to) return false;
     // Only the question itself has a button that agrees.
-    this.view = { ...this.view, hears: false, ...(to === 'AWAITING_CONFIRMATION' ? {} : { ask: 0 }), ...patch, state: to, armed: to === 'ARMED' || (this.view.armed && isActive(to)) };
+    if (to !== 'AWAITING_CONFIRMATION') clearTimeout(this.expiry);
+    // What was heard is kept only together with the answer to a valid request. Every other end leaves nothing to a later conversation.
+    const over = isActive(this.view.state) && !isActive(to);
+    if (over) this.brain.fresh();
+    this.view = { ...this.view, hears: false, ...(to === 'AWAITING_CONFIRMATION' ? {} : { ask: 0 }), ...(over && e !== 'SPOKEN' ? { heard: '' } : {}), ...patch, state: to, armed: to === 'ARMED' || (this.view.armed && isActive(to)) };
     this.changed(this.view);
     return true;
   }
@@ -78,7 +82,7 @@ export class VoiceSession {
     // The wake phrase during a question calls that question off.
     if (!again || this.brain.asking) this.brain.fresh();
     this.brain.touched = by === 'touch';
-    this.deaf = 0; this.early = false;
+    this.early = false;
     this.go(by === 'wake' ? 'WAKE' : 'ACTIVATE', { heard: '', question: '', why: '', cut: false, ...(again ? {} : { reply: null }) });
     if (by === 'wake') this.go('FEEDBACK');
     try {
@@ -122,13 +126,11 @@ export class VoiceSession {
     try { text = (await limit(this.ears.transcript(signal), SLOW)).trim(); } catch (e) { if (turn === this.turn) await this.fail(e, 'transcription'); return; }
     if (turn !== this.turn) return;
     if (!text) {
-      if (++this.deaf > 1) { this.go('STOP'); await this.ears.drop(); return this.rest(); }
       if (confirming) return this.ears.capture(this.wait);
-      const say = phrase('unheard', 'en');
-      this.go('NOTHING_HEARD', { heard: '', reply: { say, show: say, lang: 'en', more: true } });
-      return this.respond({ say, show: say, lang: 'en', more: true }, turn);
+      const reply: Reply = { say: '', show: phrase('unheard', 'en'), lang: 'en', more: false };
+      this.go('NOTHING_HEARD', { reply });
+      return this.respond(reply, turn);
     }
-    this.deaf = 0;
     await this.take(text, turn, signal);
   }
   /** Words that were typed or tapped take the same way as spoken ones. `touched` is false when it is not known that a finger gave them. */
@@ -167,7 +169,8 @@ export class VoiceSession {
     if (t.type === 'run') return this.execute(t.plan, turn, signal);
     this.go('CONFIRM', { question: t.question, ask: t.id, ...(t.type === 'confirm' ? { how: t.how, acts: t.plan.actions.map((a) => a.action), options: [] } : { how: '', acts: [], options: t.options }) });
     this.wait = t.type === 'confirm' && t.tap ? WAIT_TAP : WAIT_ANSWER;
-    if (this.options().speak) await this.mouth.say(t.type === 'confirm' && t.again ? t.how : t.question, t.lang).catch((e: unknown) => this.trouble('voice', e));
+    const id = t.id; this.expiry = setTimeout(() => { if (this.view.ask === id) void this.stop(); }, ANSWER_MS);
+    if (this.options().speak && !t.quiet) await this.mouth.say(t.type === 'confirm' ? `${t.question} ${t.how}` : t.question, t.lang).catch((e: unknown) => this.trouble('voice', e));
     if (turn !== this.turn) return;
     try { await this.ears.capture(this.wait); } catch (e) { if (turn === this.turn) await this.fail(e, 'microphone'); }
   }
@@ -182,14 +185,14 @@ export class VoiceSession {
   private async respond(r: Reply, turn: number): Promise<void> {
     if (r.say && this.options().speak) await this.mouth.say(r.say, r.lang).catch((e: unknown) => this.trouble('voice', e));
     if (turn !== this.turn) return;
-    const wait = this.brain.asking ? WAIT_ANSWER : r.more ? this.options().followUpMs : 0;
-    if (wait > 0) {
+    if (r.more && this.options().followUpMs > 0) {
       this.go('FOLLOW');
-      try { await this.ears.capture(wait); } catch (e) { if (turn === this.turn) await this.fail(e, 'microphone'); }
+      try { await this.ears.capture(this.options().followUpMs); } catch (e) { if (turn === this.turn) await this.fail(e, 'microphone'); }
       return;
     }
-    this.go('SPOKEN');
+    this.go('SPOKEN', r.say ? {} : { heard: '' });
     await this.ears.drop().catch(() => undefined);
+    if (!r.say) void this.ears.chime('end').catch(() => undefined);
     await this.rest();
   }
 
@@ -202,7 +205,8 @@ export class VoiceSession {
       reply: { ...was, say, show: was?.show ? `${was.show}\n\n${say}` : say, lang, more: false, failed: true } });
     await this.ears.drop().catch(() => undefined);
     const turn = this.turn;
-    if (this.options().speak && where !== 'microphone') await this.mouth.say(say, lang).catch(() => undefined);
+    // Whether it was a request at all is known only once something was being done.
+    if (this.options().speak && where === 'action') await this.mouth.say(say, lang).catch(() => undefined);
     // One failed request does not end the listening. When the microphone itself failed it waits for the phone to give it back.
     if (turn === this.turn && where !== 'microphone' && this.go('RECOVER')) await this.rest();
   }

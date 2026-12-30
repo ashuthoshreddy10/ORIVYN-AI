@@ -4,7 +4,7 @@ import * as Notifications from 'expo-notifications';
 import * as Sharing from 'expo-sharing';
 import { useSyncExternalStore } from 'react';
 import { AppState, Platform } from 'react-native';
-import { converse, startConversation } from '@core/assistant';
+import { converseAloud } from '@core/assistant';
 import type { Language } from '@core/language';
 import type { ActionName } from '@core/voice/actions';
 import { Brain, type Outside } from '@core/voice/brain';
@@ -139,14 +139,15 @@ function theSession(): VoiceSession {
     events: () => (getState().settings.calendar ? readEvents : undefined),
     async standing() {
       const s = getState().settings;
-      return { locked: native.voiceStatus().locked || (s.lock && (appLocked || !visible())), askFirst: s.voice.askFirst, currency: s.currency, name: s.name };
+      return { locked: native.voiceStatus().locked || (s.lock && (appLocked || !visible())), currency: s.currency, name: s.name };
     },
     async ask(question, signal) {
       const repo = getRepo();
       // Follow-up questions belong to one conversation, which can be read again under Assistant.
-      if (!conversation || Date.now() - conversation.at > 5 * 60_000 || !(await repo.get('conversation', conversation.id))) conversation = { id: await startConversation(repo, question), at: 0 };
-      conversation.at = Date.now();
-      return (await timed('Voice: answer', () => converse(question, conversation!.id, { repo, llm: chatModel(), embedder: embedder(), events: getState().settings.calendar ? readEvents : undefined, signal }))).answer;
+      const known = conversation && Date.now() - conversation.at <= 5 * 60_000 && (await repo.get('conversation', conversation.id)) ? conversation.id : null;
+      const r = await timed('Voice: answer', () => converseAloud(question, known, { repo, llm: chatModel(), embedder: embedder(), events: getState().settings.calendar ? readEvents : undefined, signal }));
+      conversation = { id: r.conversation, at: Date.now() };
+      return r.answer;
     },
   });
   session = new VoiceSession(brain, ears, {

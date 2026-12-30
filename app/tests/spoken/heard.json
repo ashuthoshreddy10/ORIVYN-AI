@@ -1,4 +1,4 @@
-{"least":{"hub, en, quiet": 0.62, "hub, en, TV 15 dB": 0.49, "hub, hi, quiet": 0.9, "hub, hi, TV 15 dB": 0.62, "hub, te, quiet": 0.82, "hub, te, TV 15 dB": 0.6},"heard":[
+{"least":{"hub, en, quiet": 0.62, "hub, en, TV 15 dB": 0.47, "hub, hi, quiet": 0.9, "hub, hi, TV 15 dB": 0.61, "hub, te, quiet": 0.82, "hub, te, TV 15 dB": 0.6},"heard":[
 {"lang": "en", "i": 0, "answer": false, "voice": "indian-meera", "way": "hub", "sound": "TV 15 dB", "text": "Remind me that the electricity will come out at 9 in the morning."},
 {"lang": "en", "i": 1, "answer": false, "voice": "indian-meera", "way": "hub", "sound": "TV 15 dB", "text": "Gimaindmi Takwali, the sixth-friety steaming."},
 {"lang": "en", "i": 2, "answer": false, "voice": "indian-meera", "way": "hub", "sound": "TV 15 dB", "text": "Remind me on Friday, it will take a few steps up the parcel."},

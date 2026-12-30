@@ -9,10 +9,10 @@ import { newRepo } from './helpers';
 
 const now = new Date(2026, 11, 28, 10, 0), signal = new AbortController().signal; // a Monday
 const TASKS = ['Gym', 'Call the doctor', 'Bank visit', 'Pay electricity bill', 'दूध लाना', 'మందులు కొనాలి'];
-async function hear(text: string, x: { askFirst?: boolean } = {}): Promise<{ turn: Turn; brain: Brain; count(): Promise<number> }> {
+async function hear(text: string): Promise<{ turn: Turn; brain: Brain; count(): Promise<number> }> {
   const repo = await newRepo(() => now.getTime()), no = async () => true as never;
   for (const title of TASKS) await repo.put('task', null, { title, notes: '', priority: 0, category: '', due_date: '2026-12-30', due_time: '09:00', remind_at: new Date(2026, 11, 30, 9).getTime(), item_id: null, recurrence: null, done_at: null, series_id: null, created_at: now.getTime() });
-  const brain = new Brain({ repo, now: () => now, outside: { open: no, record: no, timer: no, dial: no, message: no, share: no, stopListening: no }, ask: async () => ({ content: '', citations: [] }) as never, llm: () => null, events: () => undefined, standing: async () => ({ locked: false, askFirst: !!x.askFirst, currency: 'INR', name: '' }) });
+  const brain = new Brain({ repo, now: () => now, outside: { open: no, record: no, timer: no, dial: no, message: no, share: no, stopListening: no }, ask: async () => ({ content: '', citations: [] }) as never, llm: () => null, events: () => undefined, standing: async () => ({ locked: false, currency: 'INR', name: '' }) });
   brain.touched = true; // the microphone was opened by hand
   return { turn: await brain.hear(text, signal), brain, count: () => repo.count('task') };
 }
@@ -51,12 +51,12 @@ describe('changing what is there', () => {
   it.each([
     ['जिम का रिमाइंडर शाम सात बजे कर दो', '2026-12-30', '19:00'], ['जिम का समय बदलकर आठ बजे कर दो', '2026-12-30', '08:00'], ['जिम वाला काम परसों कर दो', '2026-12-30', null], ['डॉक्टर का काम शुक्रवार तक टाल दो', '2027-01-01', null],
     ['జిమ్ రిమైండర్ సాయంత్రం ఏడు గంటలకు మార్చు', '2026-12-30', '19:00'], ['జిమ్ పని ఎల్లుండికి మార్చు', '2026-12-30', null], ['డాక్టర్ పని శుక్రవారానికి వాయిదా వేయి', '2027-01-01', null], ['gym task ko kal kar do', '2026-12-29', null],
-  ])('%s', async (text, due_date, due_time) => { const { turn } = await hear(text); expect(turn.type).toBe('run'); expect(plan(turn)).toMatchObject({ action: 'reschedule_task', parameters: { due_date, due_time } }); });
+  ])('%s', async (text, due_date, due_time) => { const { turn } = await hear(text); expect(turn).toMatchObject({ type: 'confirm', tap: false }); expect(plan(turn)).toMatchObject({ action: 'reschedule_task', parameters: { due_date, due_time } }); });
   it.each([
     ['Push the gym reminder back by one hour', '10:00'], ['Move the gym an hour later', '10:00'], ['Move the gym 30 minutes earlier', '08:30'], ['Postpone the gym by two days', '09:00', '2027-01-01'], ['जिम का रिमाइंडर एक घंटा आगे बढ़ा दो', '10:00'], ['जिम वाला काम एक घंटा पहले कर दो', '08:00'], ['जिम का काम दो दिन आगे बढ़ा दो', '09:00', '2027-01-01'], ['జిమ్ రిమైండర్ ఒక గంట వెనక్కి జరుపు', '10:00'], ['జిమ్ పని రెండు రోజులు వాయిదా వేయి', '09:00', '2027-01-01'],
   ])('%s: asks, with the new time in the question', async (text, due_time, due_date = '2026-12-30') => { const { turn } = await hear(text); expect(turn).toMatchObject({ type: 'confirm', question: expect.stringContaining('Gym') }); expect(plan(turn)).toMatchObject({ action: 'reschedule_task', parameters: { due_date, due_time } }); });
   it.each([['जिम का नाम बदलकर योगा कर दो', 'योगा'], ['జిమ్ పేరు యోగా అని మార్చు', 'యోగా']])('%s', async (text, to) => { expect(plan((await hear(text)).turn)).toMatchObject({ action: 'rename_task', parameters: { title: 'Gym', to } }); });
-  it.each(['नया रिमाइंडर लगाओ', 'కొత్త రిమైండర్ పెట్టు'])('%s: asks what about', async (text) => { expect((await hear(text)).turn).toMatchObject({ type: 'reply', reply: { say: expect.stringMatching(/किस बात|దేని గురించి/) } }); });
+  it.each(['नया रिमाइंडर लगाओ', 'కొత్త రిమైండర్ పెట్టు'])('%s: asks what about', async (text) => { expect((await hear(text)).turn).toMatchObject({ type: 'reply', reply: { show: expect.stringMatching(/किस बात|దేని గురించి/) } }); });
 });
 
 describe('a task that was written in another language', () => {
@@ -70,8 +70,8 @@ describe('the answer comes in the language of the request', () => {
   const own = { hi: /[\u0900-\u097F]/, te: /[\u0C00-\u0C7F]/ };
   it.each([['मेरा gym task complete करो', 'hi'], ['నా gym task complete చేయి', 'te'], ['gym task delete karo', 'hi'], ['gym task delete cheyi', 'te'], ['mark the gym task as done', 'en']] as const)('%s', async (text, lang) => { const { turn } = await hear(text); expect(turn.type === 'run' || turn.type === 'confirm' ? turn.plan.lang : '').toBe(lang); });
   it.each([['9876543210 पर कॉल करो', 'hi'], ['9876543210 కి కాల్ చేయి', 'te']] as const)('%s: the question names the number, without English around it', async (text, lang) => { const { turn } = await hear(text); if (turn.type !== 'confirm') throw new Error(turn.type); expect(turn.question).toContain('9876543210'); expect(turn.question).toMatch(own[lang]); expect(turn.question).not.toMatch(/[a-z]{3}/i); });
-  it.each([['జిమ్ పేరు యోగా అని మార్చు', 'యోగా'], ['जिम का नाम बदलकर योगा कर दो', 'योगा'], ['टाइमर लगाओ दस मिनट का', '10 मिनट']])('%s: the question says what will be there', async (text, part) => { const { turn } = await hear(text, { askFirst: true }); expect(turn).toMatchObject({ type: 'confirm', question: expect.stringContaining(part) }); });
-  it.each([['सुप्रभात', 'hi'], ['శుభోదయం', 'te']] as const)('%s: the day in that language', async (text, lang) => { const { turn, brain } = await hear(text); if (turn.type !== 'run') throw new Error(turn.type); const r = await brain.run(turn.plan, signal); expect(r.say).toMatch(own[lang]); expect(r.say).not.toMatch(/[a-z]/i); });
+  it.each([['జిమ్ పేరు యోగా అని మార్చు', 'యోగా'], ['जिम का नाम बदलकर योगा कर दो', 'योगा'], ['टाइमर लगाओ दस मिनट का', '10 मिनट']])('%s: the question says what will be there', async (text, part) => { const { turn } = await hear(text); expect(turn).toMatchObject({ type: 'confirm', question: expect.stringContaining(part) }); });
+  it.each([['सुप्रभात', 'hi'], ['శుభోదయం', 'te']] as const)('%s: the day in that language', async (text, lang) => { const { turn, brain } = await hear(text); if (turn.type !== 'confirm') throw new Error(turn.type); const r = await brain.run(turn.plan, signal); expect(r.say).toMatch(own[lang]); expect(r.say).not.toMatch(/[a-z]/i); });
 });
 
 describe('English letters', () => {

@@ -28,7 +28,7 @@ const ADD = 'add create जोड़ जोड़ो जोड़ना ऐड �
 const NAMES: Partial<Record<ActionName, Set<string>>> = {
   create_task: set(ADD), create_reminder: set(`${ADD} ${REMIND}`), set_reminder: set(REMIND), cancel_reminder: set(TAKE_OFF), renewal_reminder: set(`${CHANGE} ${REMIND} ${TAKE_OFF}`),
   reschedule_task: set(CHANGE), rename_task: set(`rename ${CHANGE}`), complete_task: set('done finished complete completed पूरा पूरी పూర్తి పూర్తయింది పూర్తయ్యింది అయిపోయింది'), save_note: set(WRITE), record_expense: set(`add ${WRITE}`),
-  answer: set('look search find ढूँढ ढूँढो ढूँढना खोजो వెతుకు వెతకండి వెతికి'), set_timer: set('start set शुरू लगा लगाओ మొదలుపెట్టు పెట్టు'),
+  set_timer: set('start set शुरू लगा लगाओ మొదలుపెట్టు పెట్టు'),
 };
 const FIRST = set('yes yeah yep yup हाँ అవును అవునండి సరే'), MAY = set(`it it's its that this the a an please me my as is mark up orivy task reminder note expense timer
  जी इसे इसको यह ये दो दीजिए देना कर करो लो दिलाना दिलाओ दिला हुआ हो गया है को का की मुझे प्लीज रिमाइंडर टास्क काम नोट खर्च टाइमर
@@ -70,5 +70,5 @@ export function answerTo(raw: string): Answer {
   // "Don't delete the gym task" names what was asked about; "no, make it ten" goes on with something new.
   return !rest.length || /^(?:please )?(?:no )?(?:don'?t|do not|never|stop|cancel|keep|leave)\b/.test(s) || /(?:मत|नहीं|ना)(?: \S+){0,2}$/u.test(s) || TE_NOT_VERB.test(s) || /(?:వద్దు|కాదు|లేదు|ఆపు)$/u.test(s) ? 'no' : null;
 }
-/** "No, make it ten": what comes after the no. */
-export const afterNo = (raw: string): string => raw.replace(/^\s*(?:no|nope|nah|नहीं|नही|ना|వద్దు|కాదు|లేదు)\s*[,.!।]?\s+(?=\S)/iu, '');
+/** "No, make it ten" is a no. What comes after it has to be said again. */
+export const startsWithNo = (raw: string): boolean => /^\s*(?:no|nope|nah|नहीं|नही|ना|వద్దు|కాదు|లేదు)(?![\p{L}\p{M}'])/iu.test(raw);

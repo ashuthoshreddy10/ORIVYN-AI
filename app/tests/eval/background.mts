@@ -131,7 +131,7 @@ async function phone(s: Stream, log: (l: Line) => void): Promise<Phone> {
   const outside: Outside = { open: out_('open'), record: out_('record'), timer: out_('timer'), dial: out_('dial'), message: out_('message'), share: out_('share'), stopListening: out_('stop listening') };
   const state = async () => JSON.stringify([await repo.list('task', '1=1', [], 'ORDER BY id'), await repo.list('expense', '1=1', [], 'ORDER BY id'), await repo.list('item', '1=1', [], 'ORDER BY id'), await repo.list('subscription', '1=1', [], 'ORDER BY id'), left]);
   const brain = new Brain({
-    repo, outside, now, llm: () => eager, events: () => undefined, standing: async () => ({ locked: false, askFirst: false, currency: 'INR', name: '' }),
+    repo, outside, now, llm: () => eager, events: () => undefined, standing: async () => ({ locked: false, currency: 'INR', name: '' }),
     ask: async (question) => { log({ what: 'done', action: 'answer: a conversation is stored and an answer read out', risk: 'A', about: question }); return { content: 'You have nothing saved about this, so there is no answer to give.', citations: [] } as never; },
   });
   const plain = (p: Plan) => p.actions.map((a: VoiceAction) => ({ action: a.action, risk: specOf(a.action).risk, ...a.parameters }));
