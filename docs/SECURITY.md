@@ -25,12 +25,20 @@ The export is a plain zip on purpose, so other programs can read it. The app say
 - **Rate limits** cover sign-in, sign-up and AI use.
 - **Logs** contain ids, timings and error types. They never contain content, questions or email addresses. Builds before the evening of 24 December 2026 broke this rule when a model on the phone was used: its library wrote questions and passages, as token numbers, to Android's system log. Only a computer connected with USB debugging, or a bug report someone shares, can read that log, and Android overwrites it. On iPhone the library is used as its makers compiled it and prints the same to the app's standard output, which iOS does not store.
 - **The app's own list of problems and timings** (*Settings, How it is running*) stays on the phone, in the encrypted database. Quoted text, numbers, addresses and paths are removed first. Only the person can share it.
-- **Deletion is real.** Deleting an item empties its records, search index and files on the phone and the hub. Deleting the account removes all rows and files at once. The hub's daily backups keep a copy until newer ones replace them, after about five weeks of use. What is deleted while a phone has no hub is deleted on the hub and on other phones once each of them has connected; until then they still have it. **Known gap:** a phone that did not know of the deletion can still send the passages of a deleted item. No screen shows them, but the hub's database keeps them.
+- **Deletion is real, with one open exception that [blocks production](#open-and-blocking-production).** Deleting an item empties its records, search index and files on the phone and the hub. Deleting the account removes all rows and files at once. The hub's daily backups keep a copy until newer ones replace them, after about five weeks of use. What is deleted while a phone has no hub is deleted on the hub and on other phones once each of them has connected; until then they still have it.
 - **A changed password signs out every other phone**, and a reset on the hub's computer signs out all of them.
 - **No stray copies.** Pickers, the camera and the recorder leave a copy in the app's cache. It is deleted once the file is saved, and a wipe empties the whole cache.
 - **Phone backups leave ORIVYN's data out** (Android backup and iCloud), because the database key would not survive them. Use the app's own backup.
 - **On iPhone**, a sideloading tool signs the app with your Apple ID. That tool sees your Apple password and could change the app. Use one you trust, or your own Mac.
 - **ML Kit's usage reporting is removed** from the build by the manifest.
+
+## Open, and blocking production
+
+**Text of a deleted note can stay on the hub (audit finding 12, not fixed).** When a phone that has not heard of a deletion sends a passage of that note, the hub stores it. It then keeps the words in its database and in the backups made from it, and sends them to the other phones that sync. No screen of the app shows them, so nobody would notice. Reproduced on 30 December 2026: a note is deleted, a passage for it is sent afterwards, the hub answers "applied" and hands the passage out again.
+
+The cause is in `_apply` of `hub/orivyn/sync.py`: it checks that the note a passage belongs to exists, not whether it has been deleted. The same check covers everything else that belongs to a note. Deleting the hub account removes these rows too.
+
+**The app must not be released, and the hub must not be offered to others, until this is fixed, tested, and passages already left behind are cleaned up.**
 
 ## Known limits
 
