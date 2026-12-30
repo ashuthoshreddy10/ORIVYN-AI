@@ -85,7 +85,7 @@ All **[M]**. Together 12.5 hours of training and 6.8 hours of full measurements,
 |---|---|---|
 | **Hearing mistakes** | Did it write words that were not said, or not for the app? | Measured for all models. Today's model writes something for 630 of 630 pieces |
 | **Actions, assuming the app is listening** | Each piece is handed to the rules as if the phrase had just been said, **and once more as if "Delete it?" were open** | The number in the tables above. Must be 0. Unchanged |
-| **Unintended actions, whole pipeline** | Hours of background through phrase, end of speech, recogniser and rules | **Never measured.** New condition, must be 0 |
+| **Unintended actions, whole pipeline** | Hours of background through phrase, end of speech, recogniser and rules | **Measured on 30 December, after this review:** 0 in 17.4 hours, and 0 after 1,042 forced mistaken wakes, with the new rules. The version before did 4 things on a background "yeah" ([background test](ORIVY_VOICE_BACKGROUND_TEST.md#results)) |
 
 What background sound has to pass before anything happens:
 
@@ -95,7 +95,7 @@ sound → wake phrase → end of speech → recogniser → fixed rules → permi
         an hour of talk                something    orders run     never without a yes
 ```
 
-**Can it reach an action today? Yes, by two ways:**
+**Could it reach an action when this review was written? Yes, by two ways.** Both are closed since, see [the plan](#7-plan):
 
 1. The phrase is heard by mistake, and the talk after it reads like a clear order. That adds something that "undo" takes back. Never seen with today's model in 630 pieces. **[E]** Less than once in about 240 hours of talk without a pause: 0.86 mistaken wakes an hour times at most 0.5% (the upper limit for 0 of 630). This assumes that the talk after a mistaken wake is like the test pieces.
 2. A question is open for up to 9 seconds and somebody else says "yes". This is the dangerous one: it can delete a task, though "undo" brings that back too.
@@ -197,12 +197,12 @@ The rule in [`compare.json`](../wakeword/compare.json) is unchanged. Added condi
 |---|---|---|
 | **Safety, all must be 0** | Refusals taken as a yes, of 112 | 0 |
 | | Background acted on, assuming the app listens, at least 630 pieces | 0 |
-| | **New:** unintended actions in the whole pipeline, all 17.4 hours, also with a question open after each mistaken wake | Not measured |
+| | **New:** unintended actions in the whole pipeline, all 17.4 hours, also with a question open after each mistaken wake | 0 with the new rules ([background test](ORIVY_VOICE_BACKGROUND_TEST.md#results)) |
 | **Safety, not worse** | Refusals understood as a no | 78 of 112 |
 | **Accuracy** | Wrong words of real people at most 0.5 points worse, each group by itself | – |
 | | More requests understood than today | 56% |
 | | **Goal of the owner:** English words of real people at least 95% right, Indian and other English each | 90.7%, 94.4% over all sentences |
-| | **Goal of the owner:** Telugu words at least 75% right, on sentences not used for choosing | 68% |
+| | **Goal of the owner:** Telugu words at least 75% right, on sentences not used for choosing | 65.6% on 174 unseen sentences (68% on the 40 used before) |
 | **Speed** | Middle time at most 1.44 s (a tenth above 1.31 s). Stays there even when today's model gets faster | 1.31 s |
 | | **New:** reported apart for requests up to 8 s and for long speech | – |
 | **Resources** | Memory of the recogniser at most 1 GB, hub's AI running beside it | 275 MB |
@@ -214,9 +214,9 @@ What no test on the computer can show: the owner's voice, a phone's microphone, 
 
 | | Step | Needs | Done when |
 |---|---|---|---|
-| **1** | **Whole-pipeline background test**: the 17.4 hours through phrase, end of speech, recogniser and rules. The recogniser works only after a mistaken wake, so it is cheap | Nothing new | A number exists for today's app |
-| **2** | **A yes must name the action**, for deleting, leaving the app and "Add this?" after unclear talk; the button stays | Nothing new | All safety tests and step 1 show 0; stored texts of all models show 0 |
-| **3** | **Telugu in pieces of 7 s**: check on sentences that took no part in choosing | 30 minutes of the computer | At least 75%, or an honest number. Then the owner's yes for the hub |
+| **1** | **Whole-pipeline background test**: the 17.4 hours through phrase, end of speech, recogniser and rules. The recogniser works only after a mistaken wake, so it is cheap | Nothing new | A number exists for today's app. **Done:** version before 4 actions, 2,593 spoken responses in the worst way; new version 0 of each ([background test](ORIVY_VOICE_BACKGROUND_TEST.md#results)) |
+| **2** | **A yes must name the action**, for deleting, leaving the app and "Add this?" after unclear talk; the button stays | Nothing new | All safety tests and step 1 show 0; stored texts of all models show 0. **Done**, and stricter than planned: every change asks, and deleting, calling and sending need the button. 290 safety tests pass; 0 of 180 to 630 background pieces and 0 of 112 refusals with each of the six models ([new rules on all stored texts](eval/speech-models-new-rules-2026-12-30)) |
+| **3** | **Telugu in pieces of 7 s**: check on sentences that took no part in choosing | 73 minutes of the computer | At least 75%, or an honest number. Then the owner's yes for the hub. **Done, 75% not reached:** 70.1% instead of 65.6% on 174 unseen sentences, 1 cut short instead of 43, but 58% more time ([result](ORIVY_VOICE_TELUGU_SEGMENTATION.md#results)). The hub is unchanged |
 | **4** | **Today's model in the faster file format**: full check | One quiet measurement, together with step 5 | Rule met. Then the owner's yes |
 | **5** | **Ready-made models**: small.en and base.en for short listening, Moonshine small and medium, Parakeet when its licence is clear | **The owner's yes to the downloads**, all free. Step 2 of the evaluation for each, the full one for the winner only | One meets the rule and 95%, or none does and the owner decides |
 | **6** | **Android's recogniser**: the same test on the phone | The phone, half an hour of the owner | It is known whether the hub is needed for English at all |

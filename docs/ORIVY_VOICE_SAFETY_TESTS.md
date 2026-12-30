@@ -71,6 +71,10 @@ Found in the same days by the language tests: "डेढ़ घंटे का 
 
 60 pieces without a speaker (television, music, noise, near silence) were written down by the present model and by the larger, untrained one. **Neither text led to an action or was taken for a yes.** The app asked "Add this?" once with the present model and twice with the larger one ("I'm going to eat the food."). Unanswered, such a question does nothing. The trained model has not been measured.
 
+## What all the recognisers wrote, read by the new rules
+
+30 December. The stored texts of the present model, the larger one and the four trained here were read again by the new rules. No model was run. **With every one of them: 0 of 112 refusals taken as a yes, and nothing of 180 to 630 pieces of talk and noise carried out.** Before, 5 of 180 were with one of the trained models and 1 of 630 with another. The price: "yes" to "Delete it?" is asked again, 43 or 44 of 44 times, because only the button deletes. [Tables](eval/speech-models-new-rules-2026-12-30).
+
 ## Open
 
 - Real voices, a real microphone, a real room: nothing of this has been tried on the phone.

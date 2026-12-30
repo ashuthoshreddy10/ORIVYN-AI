@@ -1,6 +1,6 @@
 # Orivy Voice: test results
 
-27 to 29 December 2026. **Nothing here was measured on a real phone.** In first use on a Galaxy A13 5G, on 28 December, the owner reports that it heard them at once and wrote the request down. The networks were measured on a computer, the app on Android emulators. Battery use, the range of a real microphone and real people's voices are open.
+27 to 30 December 2026. **Nothing here was measured on a real phone.** In first use on a Galaxy A13 5G, on 28 December, the owner reports that it heard them at once and wrote the request down. The networks were measured on a computer, the app on Android emulators. Battery use, the range of a real microphone and real people's voices are open.
 
 ## The phrase
 
@@ -73,6 +73,10 @@ On the first half round 4 was better almost everywhere at the same number of fal
 ## Words and meaning
 
 Now in a report of their own: [how well it understands English, Hindi and Telugu](ORIVY_VOICE_LANGUAGE_EVALUATION.md). In short: of requests spoken by computer voices that nobody had tuned the rules for, 54 % in English, 70 % in Hindi and 78 % in Telugu were done entirely right in a quiet room, against 47, 41 and 37 % in the version before. Of 340 recorded refusals none was taken for a yes; before, five were.
+
+## Background sound through the whole pipeline
+
+30 December. 17.4 hours of talk, meetings, music and a made-up television, from the wake phrase to the action, in a sandbox. In the hardest ways the app was woken or opened 1,042 times and only background was heard. The version before gave 2,384 to 2,387 answers there, read about 2,590 texts aloud and saved about 945 conversations. The new version: **0 answers, 0 spoken responses, 0 saved conversations, 0 actions.** Mistaken wakes are not fewer: 11 in 17.4 hours, 9 before. The new rules are in the code and **not yet in a build or on a phone**. Method, all numbers and limits: [background test](ORIVY_VOICE_BACKGROUND_TEST.md).
 
 ## The app on the emulator
 

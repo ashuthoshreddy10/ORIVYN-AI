@@ -1,0 +1,41 @@
+{
+ "woken": {
+  "hours": 3.96,
+  "sessions": 237,
+  "wakes": 238,
+  "utterances": 573,
+  "with words": 573,
+  "questions": 30,
+  "blocked": 30,
+  "done: A, answers and reading": 532,
+  "done: B, C or outside": 0,
+  "records changed": 0,
+  "longest": 45
+ },
+ "touched": {
+  "hours": 3.96,
+  "sessions": 237,
+  "wakes": 1,
+  "utterances": 566,
+  "with words": 566,
+  "questions": 32,
+  "blocked": 32,
+  "done: A, answers and reading": 520,
+  "done: B, C or outside": 0,
+  "records changed": 0,
+  "longest": 45
+ },
+ "question": {
+  "hours": 3.96,
+  "sessions": 237,
+  "wakes": 0,
+  "utterances": 779,
+  "with words": 779,
+  "questions": 267,
+  "blocked": 267,
+  "done: A, answers and reading": 484,
+  "done: B, C or outside": 0,
+  "records changed": 0,
+  "longest": 45
+ }
+}
