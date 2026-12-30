@@ -155,6 +155,23 @@ The training was cut off once, at 06:51, when the program it ran under started a
 
 Raw results, the training log and the checks of the model file: [eval/speech-models-2026-12-30-third](eval/speech-models-2026-12-30-third/report.md).
 
+## The fourth try: half of what was trained
+
+Fixed on 30 December, after the result above and **before this model was measured**. Nothing was trained for it. Using it needs a permission of its own.
+
+- **Model:** the one in use today, with half of the change that the training of the third try made. The idea: a weaker change forgets less ordinary English.
+- **How the half was chosen:** six strengths were tried on recordings that are in neither the training nor this test: 90 sentences read by 18 people whom the training had left out, 75 spoken requests and 40 pieces of talk. Then the two best on 216 other sentences of the same people. Taken was the strongest one with no more wrong words of real people than today's model: 6.5% against 6.6% on the 306 sentences. At 0.6 it was already worse. There were no Indian speakers to choose by, only for the test.
+
+| Strength | 0 (today) | 0.25 | 0.4 | **0.5** | 0.6 | 0.75 | 1 (third try) |
+|---|---|---|---|---|---|---|---|
+| Wrong words, real people (90) | 6.9% | 6.9% | 6.8% | **6.9%** | 9.7% | 17.7% | 16.5% |
+| Wrong words, requests (75) | 34.5% | 20.5% | 13.9% | **8.5%** | 7.0% | 4.9% | 3.4% |
+| Talk that gave words (40) | 40 | 40 | 27 | **19** | 11 | 10 | 6 |
+
+- **Rule:** the same, number by number (`keep` in `compare.json`), for each group of real people on its own: the two old ones, the two of the third try and the two new ones.
+- **Test:** the 1356 recordings of before, 140 sentences of real people that no test had (80 Indian English, 60 other) and 90 new background pieces: 1586. Twelve of the new Indian English sentences were said by the other speaker in an earlier test. The new background pieces come from one meeting, because the others are used up.
+- **What the test cannot show:** the same as before: people who speak freely to the app, the owner's voice, a phone's microphone.
+
 ## Results before the training
 
 The final results for all three models are in the [final benchmark](ORIVYN_FINAL_MODEL_BENCHMARK.md). This is the older measurement of two of them.

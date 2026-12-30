@@ -39,9 +39,9 @@ def sha(p):
     with open(p,'rb') as f:
         for x in iter(lambda:f.read(1<<20),b''): h.update(x)
     return h.hexdigest()
-def lines(new=False,used=()):
+def lines(new=0,used=()):
     for name,s in C['sets'].items():
-        if s.get('new',False)!=new: continue
+        if s.get('new',0)!=new: continue
         if s['kind']=='requests':
             S=json.loads((APP/'tests/spoken'/s['sentences']).read_text(encoding='utf8'))
             for f in sorted(glob.glob(f"{s['folder']}/en_*.wav")):
@@ -55,7 +55,7 @@ def lines(new=False,used=()):
             for i in np.linspace(0,len(l)-1,s['count']).astype(int): yield dict(set=name,kind='speech',file=str(l[i][0]),truth=l[i][1],speaker=l[i][0].name.split('-')[0],group=s['group'],condition='quiet')
         else:
             for i in range(len(np.load(s['file'],mmap_mode='r'))): yield dict(set=name,kind='noise',file=f"{s['file']}#{i}",truth='',speaker='',group='nobody',condition=s['conditions'][i%len(s['conditions'])])
-    for name in () if new else ('unheard','unheard_again','unheard_third'): # after the 736, so that these keep their numbers
+    for name in (('unheard','unheard_again','unheard_third'),(),('unheard_fourth',))[new]: # after the 736, so that these keep their numbers
         u=C[name]; kinds=[k for k,n in u['pieces'].items() for _ in range(n)]
         for i,k in enumerate(kinds if Path(u['file']).exists() else []): yield dict(set=name,kind='extra',file=f"{u['file']}#{i}",truth='',speaker='',group='nobody',condition=k)
 def unheard(name='unheard'):
@@ -70,7 +70,7 @@ def unheard(name='unheard'):
         for i in range(c): x=make[k](i)[:n]; out.append(np.clip(x/max(1e-6,mix.rms(x))*.03,-1,1).astype(np.float32))
     np.save(u['file'],np.stack(out)); print(len(out),'pieces')
 def manifest(out):
-    seen={}; L=list(lines()); L+=lines(True,{r['file'] for r in L})
+    seen={}; L=[]; [L.extend(lines(n,{r['file'] for r in L})) for n in (0,1,2)] # each time only what no earlier test had
     for r in L: p=r['file'].split('#')[0]; r['sha256']=seen.get(p) or seen.setdefault(p,sha(p)); r['file']=r['file'].replace('\\','/')
     Path(out).write_text(''.join(json.dumps(r,ensure_ascii=False)+'\n' for r in L),encoding='utf8',newline='\n'); print(len(L),'recordings')
 def read(p): return [json.loads(l) for l in Path(p).read_text(encoding='utf8').splitlines() if l]
@@ -283,7 +283,7 @@ def report(out,*files):
         if all(w(n,0) for n in N): T+=[row('clock speed, % of the ordinary one, middle and lowest',*(f"{np.median(w(n,0)):.0f}, {min(w(n,0)):.0f}" for n in N)),row('recordings while Windows limited the processor',*(f"{sum(v<100 for v in w(n,1))} of {len(w(n,1))}" for n in N)),row('least free memory',*(f"{min(w(n,3)):.0f} MB" for n in N))]
         a=next(iter(runs.values())); T+=['',f"The same for all: {json.dumps(a['same'],ensure_ascii=False)}. The models took turns on every recording, in every order equally often; {WARM} recordings before the count were for warming up; started {a['starts']} time(s). The temperature is not known: this computer shows none to programs."]
     T+=['','## Verdict','']
-    for a,b in (('current','larger'),('larger','trained'),('current','trained'),('current','retrained'),('current','repaired')):
+    for a,b in (('current','larger'),('larger','trained'),('current','trained'),('current','retrained'),('current','repaired'),('current','blended')):
         if a in S and b in S:
             why=verdict(S[a],S[b],C['keep']); T.append(f"- **{b} in place of {a}: {'no' if why else 'yes'}**{': '+'; '.join(why) if why else ', every condition of compare.json holds'}. "+' '.join('{}: {:+.1f} points of wrong words (95 %: {:+.1f} to {:+.1f}).'.format(g,*(100*x for x in difference(S[a]['rows'][g],S[b]['rows'][g]))) for g in S[a]['speech']))
     T+=['','Not measured here: '+', '.join(C['missing'])+'. Mistaken wakes belong to the wake phrase and not to these models: `bench.py`.']; Path(out).write_text('\n'.join(T)+'\n',encoding='utf8',newline='\n'); print(out)
