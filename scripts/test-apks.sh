@@ -13,11 +13,12 @@ allprojects { p -> p.plugins.withId('com.android.application') {
   p.android.sourceSets.release.res.srcDir '$RES'
 } }
 GRADLE
-export ORIVYN_KEYS=/none ORIVYN_GRADLE_ARGS="--init-script $(cygpath -m "$OUT/test-app.gradle" 2>/dev/null || echo "$OUT/test-app.gradle")"
+export ORIVYN_KEYS=/none ORIVYN_GRADLE_ARGS="--max-workers=3 --init-script $(cygpath -m "$OUT/test-app.gradle" 2>/dev/null || echo "$OUT/test-app.gradle")"
 apk() { echo "${APP:-$1/app}/android/app/build/outputs/apk/release/app-release.apk"; }
 kept=; [ -n "$APP" ] && [ -f "$(apk)" ] && { kept=$OUT/kept.apk; cp -p "$(apk)" "$kept"; }  # an own build in the same folder comes back at the end
-trap '[ -z "$kept" ] || mv -f "$kept" "$(apk)"; git -C "$ROOT" worktree remove --force "$OUT/old-source" 2>/dev/null || true' EXIT
+trap '[ -z "$kept" ] || { mkdir -p "$(dirname "$(apk)")"; mv -f "$kept" "$(apk)"; }; git -C "$ROOT" worktree remove --force "$OUT/old-source" 2>/dev/null || true' EXIT
 git -C "$ROOT" worktree add -f --detach "$OUT/old-source" "$OLD" >/dev/null; cp "$ROOT"/scripts/{android,mirror}.sh "$OUT/old-source/scripts/"
-bash "$OUT/old-source/scripts/android.sh" release "$ABIS"; cp "$(apk "$OUT/old-source")" "$OUT/old.apk"
+[ -f "$OUT/old.apk" ] || bash "$OUT/old-source/scripts/android.sh" release "$ABIS"  # one that is there from an earlier run is kept
+[ -f "$OUT/old.apk" ] || cp "$(apk "$OUT/old-source")" "$OUT/old.apk"
 bash "$ROOT/scripts/android.sh" release "$ABIS"; cp "$(apk "$ROOT")" "$OUT/new.apk"
 ls -l "$OUT"/*.apk
