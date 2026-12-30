@@ -21,9 +21,14 @@ export class SyncEngine {
   retryDelay(random = Math.random()): number { return Math.min(300_000, 1000 * 2 ** Math.min(this.failures, 9)) * (0.75 + random * 0.5); }
 
   private async exchange(report: SyncReport): Promise<void> {
-    for (;;) {
+    for (let asked = false; ;) {
       const cursor = Number((await this.repo.kv('cursor')) ?? 0), ops = await this.repo.outbox(100);
-      const r = await this.hub.sync(cursor, ops);
+      const r = await this.hub.sync(cursor, ops, this.repo.mark).catch((e: unknown) => { if (asked || !(e instanceof HubError) || e.code !== 'ids') throw e; });
+      if (!r) { // the ids of `ops` change with the keys, so they are read again
+        await this.repo.useKeys(await this.hub.ids(this.repo.keys));
+        asked = true;
+        continue;
+      }
       await this.repo.tx(async (t) => {
         await t.applyRemote(r.changes);
         await t.ack(ops.map((o) => o.n));

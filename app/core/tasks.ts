@@ -76,8 +76,11 @@ export function planReminders(tasks: Task[], subs: Subscription[], now: Date, li
 
 /** Apply a suggestion the user approved. Nothing the AI finds reaches tasks or money any other way. */
 export async function acceptSuggestion(repo: Repo, s: Suggestion, edits: Record<string, unknown> = {}, remindAt: number | null = null): Promise<string> {
-  const id = derivedId('accepted', s.id);
+  let id = '';
   await repo.tx(async (tx) => {
+    const now = await tx.get('suggestion', s.id);
+    id = tx.idsOf(derivedId('accepted', now?.id ?? s.id))[0]!; // the suggestion may have a sealed id by now
+    if (now?.state === 'accepted') return; // what was made of it before the ids were sealed has another id
     const p = { ...s.payload, ...edits } as never;
     if (s.type === 'task') await tx.put('task', id, { notes: '', priority: 0, category: '', ...(p as object), item_id: s.item_id, remind_at: remindAt });
     else if (s.type === 'expense') {

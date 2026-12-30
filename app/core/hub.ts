@@ -10,6 +10,8 @@ export interface AiStatus {
 }
 export interface Account { email: string; allow_external_ai: boolean; stored_bytes: number; stored_files: number; /** Missing from hubs before 0.1.1. */ last_backup_at?: string | null; devices: { id: string; name: string; last_seen_at: string; current: boolean }[] }
 
+interface Synced { results: { op_id: string; status: string; reason?: string }[]; changes: Change[]; cursor: number; more: boolean; server_time: number }
+
 export class HubError extends Error {
   constructor(readonly status: number, readonly code: string, message: string) { super(message); }
   /** Worth trying again later without changing anything. */
@@ -90,10 +92,18 @@ export class Hub {
     return this.refreshing;
   }
 
-  sync(cursor: number, ops: OutOp[]) {
-    return this.json<{ results: { op_id: string; status: string; reason?: string }[]; changes: Change[]; cursor: number; more: boolean; server_time: number }>('POST', '/v1/sync',
-      { cursor, ops: ops.map(({ n: _n, ...o }) => o) });
+  /** `ids` says which keys this phone has for calculated ids. A hub with others answers 409, code `ids`, and takes nothing until `ids()` was asked. */
+  async sync(cursor: number, ops: OutOp[], ids: string | null): Promise<Synced> {
+    const body = { cursor, ops: ops.map(({ n: _n, ...o }) => o) };
+    try { return await this.json<Synced>('POST', '/v2/sync', { ...body, ids }); } catch (e) {
+      if (!(e instanceof HubError) || e.status !== 404) throw e;
+      // A hub from before. It knows the ids that need no key, so a phone that has sealed its own would add everything a second time.
+      if (ids) throw new HubError(426, 'update_hub', 'This hub is older than what is on this phone. Update the hub to go on syncing. Everything here is kept.');
+      return this.json<Synced>('POST', '/v1/sync', body);
+    }
   }
+  /** The keys of the account. The hub learns those this phone has, which brings them back when it has lost them. */
+  async ids(keys: string[]): Promise<string[]> { return (await this.json<{ keys: string[] }>('POST', '/v1/me/ids', { keys })).keys; }
   status() { return this.json<AiStatus>('GET', '/v1/ai/status'); }
   account() { return this.json<Account>('GET', '/v1/me'); }
   allowExternal(allow: boolean) { return this.json('PATCH', '/v1/me', { allow_external_ai: allow }); }

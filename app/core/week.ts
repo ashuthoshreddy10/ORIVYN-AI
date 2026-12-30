@@ -43,8 +43,8 @@ export async function promisedToMe(repo: Repo, now: Date, days = 60): Promise<Pr
     for (const c of await repo.list('chunk', 'item_id = ?', [item.id], 'ORDER BY ord')) for (const s of sentences(c.text)) {
       const m = /\?\s*$/.test(s) ? null : THEIRS.exec(s);
       if (!m || NOT_A_NAME.test(m[1]!.split(' ')[0]!)) continue;
-      const id = derivedId('promise', item.id, s.toLowerCase()), what = cleanTaskTitle(m[2]!, findDates(m[2]!, said));
-      if (what.length < 4 || out.some((o) => o.id === id) || (await repo.kv(`settled:${id}`))) continue;
+      const ids = repo.idsOf(derivedId('promise', item.id, s.toLowerCase())), id = ids[0]!, what = cleanTaskTitle(m[2]!, findDates(m[2]!, said));
+      if (what.length < 4 || out.some((o) => o.id === id) || (await Promise.all(ids.map((i) => repo.kv(`settled:${i}`)))).some(Boolean)) continue;
       // "By Friday" means the Friday after it was said, not the one after today.
       out.push({ id, who: m[1]!, what, quote: s.slice(0, 240), item, due: findDates(s, said)[0]?.date ?? null });
     }

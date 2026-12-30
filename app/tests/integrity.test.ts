@@ -8,12 +8,14 @@ import { converse } from '../core/assistant';
 import { migrate } from '../core/db';
 import { createBackup, exportZip, restoreBackup } from '../core/backup';
 import { saveDraft, type Draft } from '../core/extract';
+import { derivedId, isOpenId, markOf, newKey, sealedId } from '../core/ids';
 import { embedPending, enrich, indexText, itemText, repairPassages, reviewPending, storeParsed } from '../core/pipeline';
 import { Repo, type Change, type OutOp } from '../core/repo';
 import { CHILDREN, KINDS, quotedItems, type Citation, type Kind } from '../core/schema';
 import { search } from '../core/search';
 import { SyncEngine } from '../core/sync';
-import { completeTask, reopenTask } from '../core/tasks';
+import { acceptSuggestion, completeTask, reopenTask } from '../core/tasks';
+import { promisedToMe, settlePromise } from '../core/week';
 import { memoryFiles, newRepo, nodeDb, note } from './helpers';
 
 const CHILDREN_OF: Partial<Record<Kind, [Kind, string][]>> = {};
@@ -25,7 +27,7 @@ for (const [parent, list] of Object.entries(CHILDREN)) for (const [child, fk] of
 function newHub(older = false) {
   const rows = new Map<string, Required<Change>>(), files = new Map<string, number>(), sent: OutOp[] = [], uploads: string[] = [], started: string[] = [];
   const refuse = new Map<string, [number, string]>(); // files the hub does not take
-  let seq = 0;
+  let seq = 0, keys: string[] = [];
   const limits: Record<string, number> = { title: 300, source_url: 2048, name: 255 };
   const drop = (r: Required<Change>, stamp: string) => {
     for (const [kind, fk] of CHILDREN[r.kind] ?? []) for (const c of rows.values()) if (c.kind === kind && c.fields[fk] === r.id && !c.deleted) drop(c, stamp);
@@ -66,7 +68,17 @@ function newHub(older = false) {
   const no = (status: number, message: string) => answer(status, { error: { code: 'no', message } });
   const fetcher = async (url: string, init: Record<string, unknown>) => {
     const path = new URL(url).pathname, id = path.split('/')[3]!;
-    if (path === '/v1/sync') {
+    if (path === '/v1/me/ids' && !older) {
+      const had = keys;
+      keys = [...new Set([...keys, ...(JSON.parse(init.body as string) as { keys: string[] }).keys])];
+      if (!keys.length) keys = [newKey()];
+      const seal = (id: unknown) => (isOpenId(id) ? sealedId(keys[0]!, id) : id);
+      if (!had.length) for (const [k, r] of [...rows]) { rows.delete(k); r.id = seal(r.id) as string; for (const f of ['entity_id', 'series_id']) if (r.fields[f]) r.fields[f] = seal(r.fields[f]); if (Array.isArray(r.fields.citations)) r.fields.citations = (r.fields.citations as Citation[]).map((c) => ({ ...c, id: seal(c.id) })); rows.set(`${r.kind}:${r.id}`, r); }
+      return answer(200, { keys });
+    }
+    if (path === '/v1/sync' && keys.length) return no(426, 'Update ORIVYN on this phone.');
+    if (path === '/v2/sync' && !older && (!keys.length || (JSON.parse(init.body as string) as { ids: string }).ids !== markOf(keys))) return answer(409, { error: { code: 'ids', message: 'keys' } });
+    if (path === '/v1/sync' || (path === '/v2/sync' && !older)) {
       if (/\\ud[89a-f]|\\u0000/i.test(init.body as string)) return no(500, 'Something went wrong on the hub.'); // Postgres cannot store these
       const { cursor, ops } = JSON.parse(init.body as string) as { cursor: number; ops: OutOp[] };
       sent.push(...ops);
@@ -92,7 +104,7 @@ function newHub(older = false) {
     return no(404, path);
   };
   const live = (kind: Kind) => [...rows.values()].filter((r) => r.kind === kind && !r.deleted);
-  return { rows, files, sent, uploads, started, refuse, fetcher, live };
+  return { rows, files, sent, uploads, started, refuse, fetcher, live, update: () => { older = false; }, forgetKeys: () => { keys = []; } };
 }
 type FakeHub = ReturnType<typeof newHub>;
 const client = (hub: FakeHub) => new Hub({ url: 'http://localhost', email: '', access_token: 'a', refresh_token: 'r', user_id: '', device_id: '' }, hub.fetcher, () => undefined);
@@ -572,7 +584,7 @@ describe('a deleted note', () => {
     const hub = newHub(), a = await phone(hub), b = await phone(hub), id = await note(a.repo, 'Hideout', 'x'); await a.sync(); await b.sync();
     await saveDraft(b.repo, (await b.repo.get('item', id))!, draft('Zebediah'), b.repo.clock.next());
     const [first] = await b.repo.outbox(1); expect(first!.kind).toBe('entity'); // the round ends here: the hub has the name, and not yet who mentions it
-    await client(hub).sync(0, [first!]); await b.repo.ack([first!.n]); await a.sync(); expect(await names(a)).toEqual(['Zebediah']);
+    await client(hub).sync(0, [first!], b.repo.mark); await b.repo.ack([first!.n]); await a.sync(); expect(await names(a)).toEqual(['Zebediah']);
     await a.repo.remove('item', id); await a.sync(); expect(JSON.stringify([...hub.rows.values()])).toMatch(/Zebediah/);
     for (const p of [b, a]) await p.sync();
     await elsewhere(hub, a, b); expect([await names(a), await names(b)]).toEqual([[], []]);
@@ -723,8 +735,8 @@ describe('a change the hub refuses', () => {
     const hub = newHub(), a = await phone(hub), id = await a.repo.put('task', null, { title: 'T', item_id: null });
     const real = hub.fetcher; let old = true;
     a.engine = new SyncEngine(a.repo, new Hub({ url: 'http://localhost', email: '', access_token: 'a', refresh_token: 'r', user_id: '', device_id: '' }, async (u, i) => {
-      const r = await real(u, old && u.endsWith('/v1/sync') ? { ...i, body: JSON.stringify({ ...JSON.parse(i.body as string), ops: [] }) } : i);
-      if (!old || !u.endsWith('/v1/sync')) return r;
+      const r = await real(u, old && u.endsWith('/sync') ? { ...i, body: JSON.stringify({ ...JSON.parse(i.body as string), ops: [] }) } : i);
+      if (!old || !u.endsWith('/sync') || !r.ok) return r;
       const ops = (JSON.parse(i.body as string) as { ops: OutOp[] }).ops;
       return new Response(JSON.stringify({ ...(await r.json() as object), results: ops.map((o) => ({ op_id: o.op_id, status: 'rejected', reason: 'unknown field series_id' })) }));
     }, () => undefined), a.files);
@@ -760,5 +772,163 @@ describe('a change the hub refuses', () => {
     await a.repo.put('item', bad.item, { title: long }); await a.repo.put('item', bad.item, { created_at: 1 });
     await a.sync(); await a.sync();
     expect(hub.started).toContain(good.item);
+  });
+});
+
+// --- issue 5 --------------------------------------------------------------------------------------------------------------
+
+describe('calculated ids', () => {
+  type Phone = Awaited<ReturnType<typeof phone>>;
+  const PASS = 'a long passphrase', OPEN = /[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/;
+  const keep = async (n: string) => n;
+  const read = (title = 'Call the clinic') => ({ suggestions: [{ type: 'task', payload: { title, due_date: '2027-01-05', due_time: null }, quote: 'q', confidence: 1, origin: 'llm' }], facts: [{ label: 'Door code', value: '4711', vtype: 'text', norm: null, quote: 'q', origin: 'llm' }],
+    entities: [{ name: 'Zebediah', type: 'person' }, { name: 'Ruth', type: 'person' }] }) as unknown as Draft;
+  const scan = async (p: { repo: Repo }, id: string, d = read()) => saveDraft(p.repo, (await p.repo.get('item', id))!, d, p.repo.clock.next());
+  /** Every row of every table as it is stored. */
+  const stored = async (repo: Repo) => { const out: string[] = []; for (const t of [...KINDS, 'outbox', 'kv', 'search_ref', 'file', 'opened']) for (const r of await repo.db.all(`SELECT * FROM "${t}"`)) out.push(`${t} ${JSON.stringify(r)}`); return out.join('\n'); };
+  const idsIn = async (repo: Repo) => (await Promise.all(KINDS.map(async (k) => (await repo.db.all<{ id: string; deleted: number }>(`SELECT id, deleted FROM "${k}"`)).map((r) => `${k} ${r.id} ${r.deleted}`)))).flat().sort();
+  const idsOn = (hub: FakeHub) => [...hub.rows.values()].map((r) => `${r.kind} ${r.id} ${r.deleted ? 1 : 0}`).sort();
+  /** The records without their ids. */
+  const content = async (repo: Repo) => (await Promise.all(KINDS.map(async (k) => (await repo.db.all(`SELECT * FROM "${k}"`)).map((r) => `${k} ${JSON.stringify({ ...r, id: 0, entity_id: 0, series_id: 0, citations: typeof r.citations === 'string' ? r.citations.replace(/"id":"[^"]*"/, '') : 0 })}`)))).flat().sort();
+  /** An app from before: it knows nothing of keys. */
+  const older = (p: Phone, hub: FakeHub) => { p.engine = new SyncEngine(p.repo, new Hub(client(hub).session, async (u, i) => (u.includes('/v2/') || u.endsWith('/me/ids') ? new Response('{}', { status: 404 }) : hub.fetcher(u, i)), () => undefined), p.files); };
+  const updated = (p: Phone, hub: FakeHub) => { p.engine = new SyncEngine(p.repo, client(hub), p.files); };
+  const vault = (keys: string[] = []) => { const v = { keys, load: async () => v.keys, save: async (k: string[]) => { v.keys = k; } }; return v; };
+  const whole = async (repo: Repo) => {
+    expect(await stored(repo)).not.toMatch(OPEN);
+    for (const [kind, fk, parent] of [['mention', 'entity_id', 'entity'], ['task', 'series_id', 'task']]) expect(await repo.db.all(`SELECT id FROM "${kind}" WHERE deleted = 0 AND "${fk}" IS NOT NULL AND "${fk}" NOT IN (SELECT id FROM "${parent}")`)).toEqual([]);
+    expect(await repo.db.all("SELECT ref FROM search_ref WHERE kind <> 'item' AND ref NOT IN (SELECT id FROM chunk UNION SELECT id FROM task UNION SELECT id FROM expense UNION SELECT id FROM message UNION SELECT id FROM subscription)")).toEqual([]);
+  };
+
+  /** Two phones on a hub from before, with one of everything whose id is calculated, and with things removed. */
+  async function before() {
+    const hub = newHub(true), a = await phone(hub), b = await phone(hub);
+    const one = await note(a.repo, 'One', 'Ruth will send the plans on Friday. Zebediah has 4711.'), two = await note(a.repo, 'Two', 'x'), gone = await note(a.repo, 'Gone', 'x');
+    for (const id of [one, two, gone]) await scan(a, id);
+    const of = async (kind: Kind, item: string) => (await a.repo.db.all<{ id: string }>(`SELECT id FROM "${kind}" WHERE item_id = ? AND deleted = 0`, [item]))[0]!.id;
+    const task = await acceptSuggestion(a.repo, (await a.repo.get('suggestion', await of('suggestion', one)))!); await a.repo.put('task', task, { recurrence: 'weekly' }); await completeTask(a.repo, task, new Date('2027-01-05T10:00:00'));
+    const talk = await a.repo.put('conversation', null, { title: 'T', updated_at: 1 });
+    await a.repo.put('message', null, { conversation_id: talk, role: 'assistant', content: 'Said', citations: [{ n: 1, kind: 'chunk', id: await of('chunk', one), item_id: one, label: 'One', page: null, t0: null, quote: 'Ruth' }], engine: null, state: 'grounded' });
+    await a.sync(); await b.sync();
+    await a.repo.remove('fact', await of('fact', two)); await a.repo.remove('entity', derivedId('entity', 'person', 'ruth')); await a.repo.remove('item', gone);
+    await settlePromise(a.repo, (await promisedToMe(a.repo, new Date()))[0]!.id);
+    await a.sync(); await b.sync(); await a.sync();
+    expect(await idsIn(b.repo)).toEqual(await idsIn(a.repo)); expect(await stored(b.repo)).toMatch(OPEN);
+    return { hub, a, b, one, two, task };
+  }
+
+  it('are the same in the app and on the hub', () => { // hub/tests/test_ids.py has the same line
+    expect(sealedId('00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff', derivedId('fact', '00000000-0000-4000-8000-000000000001', '4711'))).toBe('d04e67a7-d90e-40bf-b6f6-ee1494dc5145');
+    expect(isOpenId(derivedId('x'))).toBe(true); expect([sealedId(newKey(), 'x'), randomUUID(), null, 'x'].some(isOpenId)).toBe(false);
+  });
+
+  it('are sealed when the hub and the phones are updated, one after the other, and nothing is lost or doubled', async () => {
+    const { hub, a, b, one, two } = await before(), had = await content(a.repo), n = hub.rows.size;
+    await b.repo.put('fact', (await b.repo.list('fact', 'item_id = ?', [one]))[0]!.id, { label: 'Gate' }); // not sent yet
+    await scan(b, two, read('Order a map'));
+    hub.update(); older(b, hub);
+    await a.sync();
+    await whole(a.repo); expect(await content(a.repo)).toEqual(had); expect(hub.rows.size).toBe(n); expect(idsOn(hub)).toEqual(await idsIn(a.repo));
+    expect(await promisedToMe(a.repo, new Date())).toEqual([]); expect((await search(a.repo, 'clinic')).length).toBeGreaterThan(0);
+    // The other phone still has the old app. It is told so, sends nothing, and keeps what it has.
+    const waits = await b.repo.pending(), sent = hub.sent.length;
+    await expect(b.sync()).rejects.toMatchObject({ status: 426, message: expect.stringMatching(/Update ORIVYN/) });
+    expect([await b.repo.pending(), hub.sent.length, waits > 0]).toEqual([waits, sent, true]); expect(idsOn(hub).join()).not.toMatch(OPEN);
+    updated(b, hub); for (const p of [b, a, b]) await p.sync();
+    for (const p of [a, b]) { await whole(p.repo); expect(await idsIn(p.repo)).toEqual(idsOn(hub)); expect(await p.repo.refused()).toEqual([]); }
+    expect(await content(b.repo)).toEqual(await content(a.repo));
+    expect((await a.repo.list('fact', 'item_id = ?', [one])).map((f) => f.label)).toEqual(['Gate']);
+    expect((await a.repo.list('suggestion', 'item_id = ?', [two])).map((s) => (s.payload as { title: string }).title)).toEqual(['Order a map']);
+    expect(await b.repo.keys).toEqual(a.repo.keys);
+  });
+
+  it('two phones that read a note without a connection make one set of records, and what was removed stays removed', async () => {
+    const { hub, a, b, two } = await before(); hub.update(); await a.sync(); await b.sync();
+    const three = await note(a.repo, 'Three', 'x'); await a.sync(); await b.sync(); const n = hub.rows.size;
+    for (const id of [two, three]) for (const p of [a, b]) await scan(p, id);
+    for (const p of [a, b, a]) await p.sync();
+    expect(hub.rows.size - n).toBe(4); // of the new note: a suggestion, a detail, Zebediah's mention. Of the other: the detail that was removed, found by a new reading, once and with a new id
+    for (const p of [a, b]) { expect(await idsIn(p.repo)).toEqual(idsOn(hub)); expect((await p.repo.list('entity')).map((e) => e.name)).toEqual(['Zebediah']); }
+  });
+
+  it('what two phones did without a connection, one before its update and one after, is one record', async () => {
+    const { hub, a, b, two, task } = await before();
+    await a.repo.put('item', two, { title: 'Two!' }); await a.sync(); await b.sync();
+    const next = (await a.repo.list('task', 'done_at IS NULL'))[0]!; expect(next.series_id).toBe(task);
+    const both = async (p: Phone) => { const t = (await p.repo.list('task', 'done_at IS NULL AND series_id IS NOT NULL'))[0]!; await acceptSuggestion(p.repo, (await p.repo.list('suggestion', 'item_id = ?', [two]))[0]!); await completeTask(p.repo, t.id, new Date('2027-01-12T10:00:00')); };
+    await both(b); hub.update(); await a.sync(); await both(a);
+    for (const p of [a, b, a]) await p.sync();
+    for (const p of [a, b]) { expect(await idsIn(p.repo)).toEqual(idsOn(hub)); expect((await p.repo.list('task')).map((t) => t.due_date).sort()).toEqual(['2027-01-05', '2027-01-05', '2027-01-12', '2027-01-19']); await whole(p.repo); }
+  });
+
+  it('a screen that still has the old id finds and changes the record', async () => {
+    const { hub, a, one, task } = await before(), [s] = await a.repo.list('suggestion', 'item_id = ?', [one]); hub.update(); await a.sync();
+    expect((await a.repo.get('task', task))!.title).toBe('Call the clinic');
+    await a.repo.put('task', task, { title: 'New' }); expect(await a.repo.count('task', "title = 'New'")).toBe(1);
+    const n = await a.repo.count('task'); await acceptSuggestion(a.repo, s!); expect(await a.repo.count('task')).toBe(n);
+    await a.repo.remove('task', task); expect(await a.repo.count('task')).toBe(n - 1); await whole(a.repo);
+  });
+
+  it('an update that stops halfway goes on at the next start, and a key that the keystore lost comes back from the hub', async () => {
+    const { hub, a, task } = await before(), had = await content(a.repo), v = vault(), app = await Repo.open(a.repo.db, Date.now, v), key = newKey(), run = a.repo.db.run;
+    a.repo.db.run = async (sql, p) => { if (sql.startsWith('UPDATE outbox') || sql.startsWith('DROP TABLE sealing')) throw new Error('killed'); return run(sql, p); };
+    await expect(app.useKeys([key])).rejects.toThrow('killed'); a.repo.db.run = run;
+    expect([await content(app), app.keys, v.keys, (await app.get('task', task))?.id]).toEqual([had, [], [key], task]); // the app goes on as before
+    const again = await Repo.open(a.repo.db, Date.now, v); await whole(again); expect([await content(again), again.keys]).toEqual([had, [key]]);
+    v.keys = []; const lost = await Repo.open(a.repo.db, Date.now, v); expect(lost.keys).toHaveLength(1); expect(lost.keys).not.toEqual([key]);
+    await hub.update(); await client(hub).ids([key]); await new SyncEngine(lost, client(hub), a.files).run();
+    expect(lost.keys[0]).toBe(key); expect(v.keys).toEqual(lost.keys); expect(await idsIn(lost)).toEqual(idsOn(hub));
+  });
+
+  it('a hub that lost the key, or is restored from a backup from before, gets it from a phone and arrives at the same ids', async () => {
+    const { hub, a, b } = await before(), copy = structuredClone([...hub.rows]); hub.update(); await a.sync(); await b.sync();
+    const ids = idsOn(hub), keys = a.repo.keys;
+    hub.forgetKeys(); await a.sync(); await b.sync(); expect([idsOn(hub), a.repo.keys, b.repo.keys]).toEqual([ids, keys, keys]);
+    hub.rows.clear(); for (const [k, r] of copy) hub.rows.set(k, r); hub.forgetKeys();
+    for (const p of [a, b]) { await p.repo.disconnect(); await p.join(hub); } await a.sync();
+    expect(idsOn(hub)).toEqual(ids); for (const p of [a, b]) expect(await idsIn(p.repo)).toEqual(ids);
+  });
+
+  it('backups of the phone: from before, with the keys, and on a phone that does not know its hub yet', async () => {
+    const { hub, a, b } = await before(), was = await createBackup(a.repo, a.files, PASS); expect(strFromU8(was.slice(0, 7))).toBe('ORIVYN1');
+    hub.update(); await a.sync(); await b.sync(); const ids = await idsIn(a.repo), live = ids.filter((i) => i.endsWith('0')), now = await createBackup(a.repo, a.files, PASS);
+    expect(strFromU8(now.slice(0, 7))).toBe('ORIVYN2'); // an older app says that this is no backup, instead of doubling records
+    expect(Buffer.from(JSON.stringify(Object.keys(unzipSync(await exportZip(a.repo, a.files)))) + Object.values(unzipSync(await exportZip(a.repo, a.files))).map((f) => strFromU8(f)).join()).toString()).not.toContain(a.repo.keys[0]!);
+    await restoreBackup(a.repo, was, PASS, keep); await whole(a.repo); await a.sync(); expect(await idsIn(a.repo)).toEqual(ids); // what was removed stays removed
+    const c = await phone(); await restoreBackup(c.repo, now, PASS, keep); expect(c.repo.keys).toEqual(a.repo.keys); expect(await idsIn(c.repo)).toEqual(live);
+    await c.join(hub); await c.sync(); expect(await idsIn(c.repo)).toEqual(ids); expect(idsOn(hub)).toEqual(ids);
+    const d = await phone(); await restoreBackup(d.repo, was, PASS, keep); await d.join(hub); await whole(d.repo); expect(await idsIn(d.repo)).toEqual(ids);
+    const e = await phone(); await e.repo.connect(); await expect(restoreBackup(e.repo, now, PASS, keep)).rejects.toThrow(/Sync with your hub/); expect(await e.repo.count('item')).toBe(0);
+  });
+
+  it('with a hub from before, a phone that has keys sends nothing, and one without goes on as before', async () => {
+    const { hub, a } = await before(); hub.update(); await a.sync(); const old = newHub(true);
+    await a.repo.disconnect(); await expect(a.join(old)).rejects.toMatchObject({ code: 'update_hub' }); expect(old.sent).toEqual([]);
+    const c = await phone(old); await scan(c, await note(c.repo, 'One', 'x')); await c.sync(); expect(old.live('fact')).toHaveLength(1);
+  });
+
+  it('two accounts that meet on a phone: a name is there once, on every phone, and a name that was removed stays away', async () => {
+    const x = newHub(), y = newHub(), a = await phone(x), b = await phone(y), c = await phone(y);
+    await scan(a, await note(a.repo, 'Of a', 'x')); await a.sync();
+    const mine = await note(b.repo, 'Of b', 'x'); await scan(b, mine); await b.repo.remove('entity', (await b.repo.list('entity', "name = 'Ruth'"))[0]!.id); await b.sync(); await c.sync();
+    const backup = await createBackup(a.repo, a.files, PASS);
+    await a.repo.disconnect(); await a.join(y); for (const p of [b, c, a]) await p.sync();
+    expect(a.repo.keys).toHaveLength(2);
+    for (const p of [a, b, c]) {
+      expect(p.repo.keys).toEqual(a.repo.keys); expect(await p.repo.count('entity', "name = 'Zebediah'")).toBe(1);
+      const [who] = await p.repo.list('entity', "name = 'Zebediah'"); expect(await p.repo.count('mention', 'entity_id = ?', [who!.id])).toBe(2);
+      const n = await p.repo.count('fact'); for (const i of await p.repo.list('item')) await scan(p, i.id); expect([await p.repo.count('fact'), await p.repo.count('entity', "name = 'Zebediah'"), await p.repo.count('mention', 'entity_id = ?', [who!.id])]).toEqual([n, 1, 2]);
+    }
+    await restoreBackup(c.repo, backup, PASS, keep); await c.sync(); expect(await c.repo.count('entity', "name = 'Zebediah'")).toBe(1);
+  });
+
+  it('cannot be found by guessing without the key', async () => {
+    const { hub, a, b, one, two } = await before();
+    const codes = Array.from({ length: 10_000 }, (_, i) => String(i).padStart(4, '0')), guess = async (item: string, id: (open: string) => string) => { const all = await stored(a.repo) + JSON.stringify([...hub.rows]); return codes.filter((c) => all.includes(id(derivedId('fact', item, c)))); };
+    expect([await guess(one, String), await guess(two, String)]).toEqual([['4711'], ['4711']]); // live, and removed
+    hub.update(); await a.sync(); await b.sync();
+    const wrong = newKey(), key = a.repo.keys[0]!;
+    for (const item of [one, two]) { expect([await guess(item, String), await guess(item, (o) => sealedId(wrong, o))]).toEqual([[], []]); expect(await guess(item, (o) => sealedId(key, o))).toEqual(['4711']); }
+    expect(await stored(a.repo)).not.toContain(key);
   });
 });
