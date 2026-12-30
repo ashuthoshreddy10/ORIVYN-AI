@@ -386,6 +386,8 @@ async function inSteps(question: string, d: AskDeps, today: string): Promise<Ans
   return { content: v.content + rest, citations: (v.used.length ? v.used : all).map((e) => e.citation), state: v.state, engine: llm.label };
 }
 
+/** Makes sense only together with the question before it. */
+export const followsUp = (question: string): boolean => queryTerms(question).length <= 2 || /^(and|but|what about|how about|when|who|where|why)\b.*\b(it|that|they|them|this|he|she)\b/i.test(question);
 export async function ask(question: string, history: Message[], d: AskDeps): Promise<Answer> {
   const now = d.now ?? new Date(), today = isoDate(now), intent = detectIntent(question, today);
   const said: SuggestionBody[] = intent.type === 'create' ? [{ type: 'task', payload: intent.payload }] : intent.type === 'search' ? detectStatement(question, today, await d.repo.list('expense', "category <> ''", [], 'ORDER BY created_at DESC LIMIT 500')) : [];
@@ -405,7 +407,7 @@ export async function ask(question: string, history: Message[], d: AskDeps): Pro
 
   // A short follow-up ("and when is it due?") only makes sense together with the question before it.
   const previous = history.filter((m) => m.role === 'user').at(-1)?.content;
-  const followUp = previous && (queryTerms(question).length <= 2 || /^(and|but|what about|how about|when|who|where|why)\b.*\b(it|that|they|them|this|he|she)\b/i.test(question));
+  const followUp = previous && followsUp(question);
   if (d.llm && d.llm.place !== 'device' && !followUp && !d.about && SEVERAL.test(question)) { const a = await inSteps(question, d, today); if (a) return a; }
   const query = followUp ? `${previous} ${question}` : question;
   const { evidence, weak } = await gather(d.repo, query, followUp || intent.type !== 'search' ? detectIntentSearch(query, today) : intent, d.embedder, d.llm?.budget ?? 4000, d.about);

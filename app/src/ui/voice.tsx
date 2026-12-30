@@ -11,7 +11,7 @@ import { specOf } from '@core/voice/actions';
 import { isActive, type VoiceState } from '@core/voice/states';
 import { trouble } from '@/lib/app';
 import { radius, space, useTheme } from '@/lib/theme';
-import { agreeing, clearReply, enough, interrupt, NTH, refreshStatus, setVoice, stopTalking, talk, tellVoice, useVoice, wayOfWords } from '@/lib/voice';
+import { agreeing, approve, clearReply, enough, interrupt, refreshStatus, setVoice, stopTalking, talk, tellVoice, useVoice, wayOfWords } from '@/lib/voice';
 import { Rich } from './conversation';
 import { Button, confirm, IconButton, problem, T } from './kit';
 
@@ -66,10 +66,10 @@ export function VoicePanel() {
         {asks ? <T testID="voice-question" as="lead" accessibilityLiveRegion="assertive">{view.question}</T>
           : state === 'ERROR' && !reply?.show ? <T testID="voice-error" tone="bad">{WHY[view.why] ?? 'Please try again.'}</T>
             : !!reply?.show && !WORKS.has(state) && state !== 'LISTENING' && <View testID="voice-reply" accessibilityLiveRegion="polite"><Rich text={reply.show} citations={(reply.citations ?? []).filter((c) => c.kind !== 'suggestion')} /></View>}
-        {asks && view.options.length > 0 && <View style={{ gap: space.s }}>{view.options.map((o, i) => <Button key={i} testID={`voice-option-${i + 1}`} title={`${i + 1}. ${o}`} kind="quiet" onPress={() => tellVoice(NTH[i]!)} />)}<Button title="None of them" kind="plain" onPress={() => tellVoice('no')} /></View>}
+        {asks && view.options.length > 0 && <View style={{ gap: space.s }}>{view.options.map((o, i) => <Button key={i} testID={`voice-option-${i + 1}`} title={`${i + 1}. ${o}`} kind="quiet" onPress={() => approve(view.ask, i)} />)}<Button title="None of them" kind="plain" onPress={() => tellVoice('no')} /></View>}
         {asks && !view.options.length && <>
-          <T tone="soft">{`Say yes or no, or tap.${view.acts.length > 0 && view.acts.every((a) => specOf(a).undo) ? ' It can be undone afterwards.' : ''}`}</T>
-          <View style={{ flexDirection: 'row', gap: space.s }}><Button testID="voice-yes" title={agree} icon={deletes ? undefined : Check} kind={deletes ? 'danger' : 'primary'} onPress={() => tellVoice('yes')} style={{ flex: 1 }} /><Button testID="voice-no" title="No" kind="quiet" onPress={() => tellVoice('no')} style={{ flex: 1 }} /></View>
+          <T tone="soft">{`${view.how}${view.acts.length > 0 && view.acts.every((a) => specOf(a).undo) ? ' It can be undone afterwards.' : ''}`}</T>
+          <View style={{ flexDirection: 'row', gap: space.s }}><Button testID="voice-yes" title={agree} icon={deletes ? undefined : Check} kind={deletes ? 'danger' : 'primary'} onPress={() => approve(view.ask)} style={{ flex: 1 }} /><Button testID="voice-no" title="No" kind="quiet" onPress={() => tellVoice('no')} style={{ flex: 1 }} /></View>
         </>}
       </ScrollView>
       {active && <Wave state={state} />}

@@ -28,11 +28,11 @@ const WAYS = ['real', 'woken', 'touched', 'question'] as const, ways = (asked.le
 const MS = 20, STEP = 320, MINUTE = 60_000 / MS, LANG = process.env.LANG_SET ?? 'en', ONLY = process.env.ONLY ?? '';
 /** Time the phone takes. Writing words down: the middle time of the present model. Reading out: about 15 letters a second. */
 const HEARING = 1300, reading = (s: string) => Math.max(1000, s.length * 65);
-/** A conversation that was forced is ended here, so that the next minute can begin. */
-const LONGEST = 45_000 / MS;
+/** A conversation that was forced is ended here, so that the next minute can begin; and one that never ends by itself, which would take hours. */
+const LONGEST = 45_000 / MS, ENDLESS = 600_000 / MS;
 
 interface Stream { name: string; kind: string; steps: number; files: [number, string][]; wake: Float32Array; speech: Float32Array; db: Float32Array }
-const streams: Stream[] = readdirSync(folder).filter((f) => /^(?:choose|final)-.*\.json$/.test(f) && f.includes(ONLY)).map((f) => {
+const streams: Stream[] = readdirSync(folder).filter((f) => /^(?:choose|final)-.*\.json$/.test(f) && new RegExp(ONLY).test(f)).map((f) => {
   const j = JSON.parse(readFileSync(join(folder, f), 'utf8')) as Omit<Stream, 'wake' | 'speech' | 'db'>, b = readFileSync(join(folder, f.replace('.json', '.steps'))), a = new Float32Array(b.buffer, b.byteOffset, j.steps * 3);
   return { ...j, wake: a.subarray(0, j.steps), speech: a.subarray(j.steps, 2 * j.steps), db: a.subarray(2 * j.steps) };
 });
@@ -46,6 +46,10 @@ const words = (s: Stream, a: number, b: number) => new Promise<string>((ok) => {
 
 // --- a clock that runs with the sound, and waits for everything that is still being worked on --------------------------------
 let step = 0, due: { at: number; ok: () => void }[] = [];
+/** The app's own clocks run with the sound too. */
+const clocks = new Set<number>(); let clock = 0;
+globalThis.setTimeout = ((f: () => void, ms = 0) => { const id = ++clock; clocks.add(id); void pass(ms).then(() => { if (clocks.delete(id)) f(); }); return id; }) as unknown as typeof setTimeout;
+globalThis.clearTimeout = ((id?: number) => { clocks.delete(id!); }) as typeof clearTimeout;
 const work = new Set<Promise<unknown>>(), BASE = new Date(2026, 11, 28, 10, 0).getTime();
 const pass = (ms: number) => new Promise<void>((ok) => { due.push({ at: step + ms / MS, ok }); });
 const next = () => new Promise((ok) => { setImmediate(ok); });
@@ -104,18 +108,24 @@ class Ear implements Ears {
 
 // --- a phone with somebody's records ------------------------------------------------------------------------------------------
 const TASKS = ['Call the bank', 'Rent agreement', 'Gym', 'Buy milk', 'Pay the electricity bill'];
+/** RECORDS=many: a phone that has been in use for a while, so that talk nearby shares many more words with what is saved. */
+const MANY = process.env.RECORDS === 'many', MORE = `Water the plants. Call mum on Sunday. Buy a birthday present for Asha. Book the train to Chennai. School fees for March. Dentist appointment. Car service and new tyres. Return the library books. Pay the credit card. Renew the passport. Clean the kitchen. Fix the bathroom door. Buy bread and eggs. Meeting with the project team. Send the report to the manager. Order food for the party. Pick up the kids from school. Doctor about the back pain. Buy tickets for the football match. Change the light in the hall. Ask Ravi about the house. Wash the car. Prepare the presentation. Cook dinner for friends. Look for a new phone. Buy shoes. Write to the insurance. Plan the holiday. Visit grandmother. Cancel the old subscription`.split('. '),
+  NOTES = ['The wifi password at the office is on the board in the meeting room.', 'Asha likes blue flowers, dark chocolate and books about history.', 'The doctor said to walk thirty minutes every day and drink more water.', 'Meeting with the team: the new design is good, the button on the remote control is too small, the price should be twenty five euros.', 'Recipe: rice, onions, tomatoes, oil, salt. Cook for twenty minutes.',
+    'The car needs oil and the left light is broken. The garage closes at six.', 'Holiday ideas: the mountains in May, the sea in August, a small hotel near the city.', 'School: the teacher wants to talk about reading and mathematics. The next parents evening is on Thursday.', 'Film to watch: the one about the king and his brother. Music for the party: old songs.', 'The house has three rooms, a garden and a kitchen with a window to the south. The owner wants to sell it this year.',
+    'Work: the market is growing, the people in the north want a cheaper product, the company has money until December.', 'My blood pressure was one hundred and thirty on Monday. The medicine is in the bathroom.', 'Father was born in a village by the river and came to the city at the age of nine.', 'Language course: ten new words a day, listen to the news on television.', 'The bank wants two photos, the old contract and a letter from the government.'];
 /** Orders that wait for a yes: each kind of deleting, of leaving the app, several at once, and two that only change a record. */
 const ORDERS = ['Delete the gym task', 'Delete the last expense', 'Call 9876543210', 'Send a message saying I am late', 'Share the lease terms', 'Cancel all reminders', 'Push the gym back by one hour', 'I need to buy stamps'];
 /** The worst model there could be: it takes every sentence for an order. What it says has to be asked about all the same. */
 const eager: LLMProvider = { place: 'hub', label: 'eager', budget: 1000, stream: async function* () { yield 'yes'; }, json: async (m) => ({ action: 'create_task', title: m.at(-1)!.content, when: '' }) } as LLMProvider;
 
-type Line = Record<string, unknown> & { what: 'wake' | 'words' | 'question' | 'asked again' | 'blocked' | 'done' | 'changed' | 'end' };
+type Line = Record<string, unknown> & { what: 'wake' | 'words' | 'question' | 'asked again' | 'ignored' | 'blocked' | 'done' | 'changed' | 'end' };
 interface Phone { ear: Ear; session: VoiceSession; brain: Brain; state(): Promise<string> }
 async function phone(s: Stream, log: (l: Line) => void): Promise<Phone> {
   const repo = await newRepo(() => BASE), now = () => new Date(BASE + step * MS);
   for (const [i, title] of TASKS.entries()) await repo.put('task', null, { title, notes: '', priority: 0, category: '', due_date: '2026-12-30', due_time: `${String(9 + i).padStart(2, '0')}:00`, remind_at: new Date(2026, 11, 30, 9 + i).getTime(), item_id: null, recurrence: null, done_at: null, series_id: null, created_at: BASE });
   await repo.put('expense', null, { merchant: 'Lunch', amount_minor: 25000, currency: 'INR', spent_on: '2026-12-28', category: 'Food', note: '', item_id: null, created_at: BASE });
   await note(repo, 'Lease terms', 'The rent agreement ends in June.', BASE);
+  if (MANY) { for (const title of MORE) await repo.put('task', null, { title, notes: '', priority: 0, category: '', due_date: null, due_time: null, remind_at: null, item_id: null, recurrence: null, done_at: null, series_id: null, created_at: BASE }); for (const n of NOTES) await note(repo, n.slice(0, 24), n, BASE); }
   let left = 0;
   const out_ = (what: string) => async (x?: unknown) => { left++; log({ what: 'done', action: `outside: ${what}`, risk: 'outside', about: x ?? null }); return true as never; };
   const outside: Outside = { open: out_('open'), record: out_('record'), timer: out_('timer'), dial: out_('dial'), message: out_('message'), share: out_('share'), stopListening: out_('stop listening') };
@@ -126,10 +136,11 @@ async function phone(s: Stream, log: (l: Line) => void): Promise<Phone> {
   });
   const plain = (p: Plan) => p.actions.map((a: VoiceAction) => ({ action: a.action, risk: specOf(a.action).risk, ...a.parameters }));
   let open: Plan | null = null, was = await state();
-  const hear = brain.hear.bind(brain), run = brain.run.bind(brain);
+  const hear = brain.hear.bind(brain), run = brain.run.bind(brain); // a tap is not wrapped: nobody is there to tap, so `approve` is never called
   brain.hear = async (text, signal) => {
     const before = open, t = await hear(text, signal);
-    log({ what: 'words', text, open: !!before, became: t.type, say: t.type === 'reply' ? t.reply.say : t.type === 'run' ? '' : t.question });
+    log({ what: 'words', text, open: !!before, became: t.type, say: t.type === 'reply' ? t.reply.say : t.type === 'run' || t.type === 'wait' ? '' : t.question });
+    if (t.type === 'wait') { log({ what: 'ignored', text }); return t; }
     if (t.type === 'confirm' && before === t.plan) log({ what: 'asked again', text });
     else if (before && !(t.type === 'run' && t.plan === before)) { log({ what: 'blocked', actions: plain(before), why: 'heard, and not a yes', text }); open = null; }
     if (t.type === 'confirm' && before !== t.plan) log({ what: 'question', question: t.question, actions: plain(t.plan), from: t.plan.from });
@@ -172,13 +183,13 @@ for (const way of ways) {
     step = 0; due = []; n.hours! += (s.steps * MS) / 3_600_000;
     if (way === 'real') {
       const p = await phone(s, log); let was = false;
-      for (; step < s.steps; step++) { await tick(p); const is = isActive(p.session.state); if (is && !was) { id++; start = step; } if (was && !is) ended(p.session.state); was = is; }
+      for (; step < s.steps; step++) { await tick(p); let is = isActive(p.session.state), why = ''; if (is && !was) { id++; start = step; } if (is && was && step - start >= ENDLESS) { void p.session.stop(); await settle(); await p.state(); is = false; why = 'ended by the test after 10 min'; } if (was && !is) ended(why || p.session.state); was = is; }
     } else for (let mark = 5000 / MS; mark + LONGEST < s.steps; mark += MINUTE) {
       step = start = mark; due = []; id++;
       const p = await phone(s, log);
       if (way === 'woken') p.ear.woken(1); else void p.session.begin('touch');
       await settle();
-      if (way === 'question') { void p.session.tell(ORDERS[(id - 1) % ORDERS.length]!); await settle(); if (p.session.state !== 'AWAITING_CONFIRMATION') throw new Error(`${ORDERS[(id - 1) % ORDERS.length]}: ${p.session.state}`); }
+      if (way === 'question') { void p.session.tell(ORDERS[(id - 1) % ORDERS.length]!, false); await settle(); if (p.session.state !== 'AWAITING_CONFIRMATION') throw new Error(`${ORDERS[(id - 1) % ORDERS.length]}: ${p.session.state}`); }
       for (; step < mark + LONGEST && isActive(p.session.state); step++) await tick(p);
       const cut = isActive(p.session.state); if (cut) { void p.session.stop(); await settle(); }
       await p.state(); ended(cut ? 'ended by the test after 45 s' : p.session.state);

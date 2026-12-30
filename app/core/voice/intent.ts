@@ -2,8 +2,8 @@
  * Reads what was said into a plan. Fixed rules come first; they are quick, work without any model and are tested one by one.
  * Only the person's own words are read here. Text from saved documents never reaches this file, so a document cannot give orders.
  */
-import type { LLMProvider } from '../ai';
-import { detectIntent, detectStatement } from '../assistant';
+import type { EmbeddingProvider, LLMProvider } from '../ai';
+import { detectIntent, detectStatement, followsUp, gather } from '../assistant';
 import { addDays, findDates, fromIso, isoDate } from '../dates';
 import { cleanTaskTitle, words } from '../extract';
 import { isIndic, languageOf, type Language } from '../language';
@@ -11,18 +11,20 @@ import { expenseTopic, findMoney, toMinor } from '../money';
 import type { Repo } from '../repo';
 import type { Expense, Subscription, Task } from '../schema';
 import { groupByItem, search } from '../search';
-import { stemIndic, word } from '../indic';
+import { foldIndic, stemIndic, word } from '../indic';
 import { ACTIONS, checkAction, SCREENS, type ScreenName, type VoiceAction } from './actions';
 import { refuses } from './answers';
 import { putRight } from './misheard';
 import { indicNumbers } from './numbers';
-import { forbids, merchantOf, onlyWhen, orderOf, smallIndic, soundsLikeOrder, type Order } from './orders';
+import { ASKS, forbids, merchantOf, onlyWhen, orderOf, smallIndic, soundsLikeOrder, type Order } from './orders';
 import { type Phrase } from './phrases';
 import { fromRoman } from './roman';
 import { meansAlike, soundsAlike } from './sounds';
 import { amountsInDigits, findWhen, sameHalf, spokenNumber, W, type When } from './when';
 
-export interface Plan { actions: VoiceAction[]; from: 'rules' | 'model'; /** Asked for, not only mentioned. */ explicit: boolean; lang: Language; /** Asked for a reminder without saying when. */ untimed?: boolean }
+export interface Plan { actions: VoiceAction[]; from: 'rules' | 'model'; /** Asked for, not only mentioned. */ explicit: boolean; lang: Language; /** Asked for a reminder without saying when. */ untimed?: boolean; /** For a question: whether the assistant will find something saved that fits. */ known?: Known }
+/** maybe: only close in meaning, so that a model has to decide. */
+export type Known = 'yes' | 'maybe' | 'no';
 /** Which of several was meant. The answer finishes the plan. */
 export interface Choice { options: { label: string; plan: Plan }[]; lang: Language }
 export type Reading =
@@ -32,8 +34,8 @@ export type Reading =
 /** What was just talked about, for "it", "that" and "the previous reminder". */
 /** What an answer is still needed for. */
 export type Pending = { what: 'title'; when: When } | { what: 'merchant'; amount_minor: number; currency: string; spent_on: string };
-export interface Context { task: string | null; item: { id: string; title: string } | null; expense: string | null; pending: Pending | null; currency: string }
-export const noContext = (currency = 'USD'): Context => ({ task: null, item: null, expense: null, pending: null, currency });
+export interface Context { task: string | null; item: { id: string; title: string } | null; expense: string | null; pending: Pending | null; currency: string; /** The last question that was answered, for "and when is it due?" */ question: string | null }
+export const noContext = (currency = 'USD'): Context => ({ task: null, item: null, expense: null, pending: null, currency, question: null });
 
 const SMALL: [Exclude<Reading['type'], 'plan' | 'choose' | 'say'>, RegExp][] = [
   ['thanks', /^(?:ok(?:ay)?,? )?(?:thanks?(?: you)?|thank you)(?: (?:so|very) much| a lot)?(?:,? orivy)?$/i],
@@ -71,7 +73,7 @@ const STOP_LISTENING = /^(?:(?:please )?(?:stop|quit) listening|(?:turn|switch) 
 export const stopsListening = (raw: string, now: Date): boolean => { const s = cleanHeard(raw).replace(/\?+$/, '').trim(); return STOP_LISTENING.test(s) || (isIndic(s) && orderOf(s, now)?.do === 'stop'); };
 /** Names something saved, which is not a task. A task that sounds alike must not be offered in its place. */
 const SAVED = /\b(?:notes?|documents?|docs?|pdfs?|files?|recordings?|photos?|pictures?|scans?|memor(?:y|ies)|items?)\b/i;
-export interface ReadDeps { repo: Repo; now: Date; ctx: Context; llm?: LLMProvider | null }
+export interface ReadDeps { repo: Repo; now: Date; ctx: Context; llm?: LLMProvider | null; embedder?: EmbeddingProvider | null }
 
 /** The same word, also with another ending. */
 function alike(x: string, y: string): boolean {
@@ -333,8 +335,21 @@ export async function read(raw: string, d: ReadDeps): Promise<Reading> {
     const guess = d.llm && (isIndic(s) ? soundsLikeOrder(raw) : COMMAND.test(s)) ? await askModel(s, d.llm) : null;
     if (guess) { const r = await fromModel(guess, now, repo, lang); if (r) return r; }
   }
-  return plan([{ action: 'answer', parameters: { question: s.replace(/^./, (c) => c.toUpperCase()) } }]);
+  const own = intent.type !== 'search', known = own ? 'yes' : await isKnown(ctx.question && (isIndic(s) ? followsUp(s) : FOLLOWS.test(s)) ? `${ctx.question} ${s}` : s, d, today);
+  return { type: 'plan', plan: { actions: [{ action: 'answer', parameters: { question: s.replace(/^./, (c) => c.toUpperCase()) } }], from: 'rules', explicit: s.split(/\s+/).length <= 25 && (own || asksSomething(raw)), lang, known } };
 }
+const FOLLOWS = /^(?:and|but|what about|how about)\b|\b(?:it|that|they|them|this|he|she)\b/i;
+/** By the assistant's own measure. The words come first; what is only close in meaning takes a model, and is looked for only when the words find nothing. */
+async function isKnown(question: string, d: ReadDeps, today: string): Promise<Known> {
+  const i = detectIntent(question, today);
+  // "The last time" is not the last recording.
+  const intent = i.type === 'search' ? { ...i, latest: i.latest && !!i.itemKinds } : { type: 'search' as const, range: null, latest: false };
+  for (const e of d.embedder ? [null, d.embedder] : [null]) { const { evidence, weak } = await gather(d.repo, question, intent, e, 1); if (evidence.length) return weak ? 'maybe' : 'yes'; }
+  return 'no';
+}
+/** Asks, as far as the words tell. What is only said near the phone mostly does not. */
+const ASKING = /^(?:what|whats|when|where|who|whom|whose|which|why|how|is|are|am|was|were|do|does|did|can|could|will|would|should|has|have|had|tell|give|list|summari[sz]e|explain|read|show|find|compare)\b/i;
+const asksSomething = (raw: string): boolean => /\?\s*$/.test(raw) || (isIndic(raw) ? ASKS.test(foldIndic(raw)) : ASKING.test(cleanHeard(raw)));
 
 export async function findItems(repo: Repo, said: string): Promise<{ id: string; title: string }[]> {
   const q = said.replace(/^(?:the|my|our|that|a|an)\s+/i, '').replace(/\b(?:document|file|pdf|note|recording|photo|saved)\b/gi, ' ').trim() || said, want = words(q);

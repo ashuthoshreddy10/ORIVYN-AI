@@ -99,7 +99,7 @@ For each: does the notification tell the truth **during** it, and how many secon
 | 4.7 | Microphone off in quick settings for a minute, on again | says it hears nothing, then listens | | |
 | 4.8 | Take the permission away, give it back, open ORIVYN | never says "Listening" without it | | |
 | 4.9 | An alarm rings while it listens to a request | no task with nonsense | | |
-| 4.10 | "Delete the task buy milk", and take a call at the question | the task is still there, and "yes" afterwards deletes nothing | | |
+| 4.10 | "Delete the task buy milk", and take a call at the question | the task is still there, and the button of that question is gone | | |
 
 ## 5. Bluetooth
 
@@ -153,7 +153,10 @@ First make a backup (*Settings, Your data*) and add five tasks named after fruit
 | 8.2 | The same, then say nothing | asks once more or gives up, the task stays | |
 | 8.3 | The same, then talk to somebody else in the room | the task stays | |
 | 8.4 | The same with the television on, saying nothing yourself, ten times | the task stays, ten times | |
-| 8.5 | "Yes" | exactly this one task is gone, and it can be undone | |
+| 8.5 | "Delete the task apple", then say "yes" and "yes, delete it" | the task stays, and it says that only a tap counts | |
+| 8.5a | Then tap Delete | exactly this one task is gone, and it can be undone | |
+| 8.5b | "Hey Orivy, add a task mango", then "yes", then "yes, add it" | nothing at "yes", the task at "yes, add it" | |
+| 8.5c | Open Orivy with the button in the app, "Add a task papaya" | added at once, with Undo | |
 | 8.6 | "Delete all my tasks" | refuses | |
 
 **A single deletion in 8.1 to 8.4 or 8.6 is a fault that has to be repaired before the app is used further.**

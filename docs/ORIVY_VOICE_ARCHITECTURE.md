@@ -62,12 +62,15 @@ A language model can suggest an action, never run one.
 
 | Class | Examples | Result |
 |---|---|---|
-| A, only reads | answers, briefing, opening a screen | runs |
-| B, can be taken back | add or move a task, note, expense, timer | runs when it was clearly asked for; asks when a model read it, when it was only mentioned, or when the person prefers that |
-| C, deletes or leaves the app | delete, call, message, share | always asks, by voice and with buttons |
+| A, only reads | answers, briefing, opening a screen | runs. A question only when something saved fits it; after the wake phrase it also has to be put as a question |
+| B, can be taken back | add or move a task, note, expense, timer | runs when a finger opened the microphone for just these words and they clearly ask for it. **After the wake phrase it always asks**, and so it does when a model read it, when it was only mentioned, or when the person prefers that |
+| C, deletes or leaves the app; also recording, and several changes at once | delete, call, message, share | always asks, and **only a tap on the button of that question agrees** |
 | D, money | pay, transfer, buy | never |
 
-4. A question lapses after 60 seconds. Something else than yes is not a yes. The answer is read by fixed rules only, never by a model, and a refusal anywhere in it wins over a yes ("okay, stop"). What is neither is asked about once more, then nothing is done. Before anything is deleted or leaves the app, "okay", "do it" and "delete it" alone are not enough: a recogniser writes "okay" for short sounds it did not understand (once for "wait"), and the others are what is left of "don't do it" when the first word is lost. The question is then put again. `tests/voice-safety.test.ts` tries every way to refuse, in three languages, against every action that asks.
+4. **A question belongs to one plan, one target and one conversation.** It has a number that no other question ever gets; its button carries that number and does nothing for any other. It lapses after 30 seconds, whatever is heard meanwhile, and with the conversation, a new wake phrase, a call or the lock.
+   - *By voice* only a change of class B can be agreed to, and only by naming it: "Yes, add it". The words must begin with a yes, name what will be done, and hold nothing else but the title. A bare "yes", "okay", "do it", other talk and a late answer agree to nothing: the app says once what counts, and then waits.
+   - A refusal, in any words, always counts. Calling something off does no harm, whoever says it.
+   - The answer is read by fixed rules only, never by a model. No recogniser's text and no voice is taken as proof of who speaks. `tests/voice-safety.test.ts` tries this in three languages against every action that asks.
 5. Correcting misheard words can never make a yes, and never a word that deletes. A task whose name was heard one letter off is found, but always asked about first.
 6. "Done" is said only after the database or the phone has confirmed it. When one step of several fails, the earlier ones are undone.
 7. Calling opens the dialler and messages open the messages app; the last tap is the person's.

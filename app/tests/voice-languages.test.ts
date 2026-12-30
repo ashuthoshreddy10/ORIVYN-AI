@@ -13,6 +13,7 @@ async function hear(text: string, x: { askFirst?: boolean } = {}): Promise<{ tur
   const repo = await newRepo(() => now.getTime()), no = async () => true as never;
   for (const title of TASKS) await repo.put('task', null, { title, notes: '', priority: 0, category: '', due_date: '2026-12-30', due_time: '09:00', remind_at: new Date(2026, 11, 30, 9).getTime(), item_id: null, recurrence: null, done_at: null, series_id: null, created_at: now.getTime() });
   const brain = new Brain({ repo, now: () => now, outside: { open: no, record: no, timer: no, dial: no, message: no, share: no, stopListening: no }, ask: async () => ({ content: '', citations: [] }) as never, llm: () => null, events: () => undefined, standing: async () => ({ locked: false, askFirst: !!x.askFirst, currency: 'INR', name: '' }) });
+  brain.touched = true; // the microphone was opened by hand
   return { turn: await brain.hear(text, signal), brain, count: () => repo.count('task') };
 }
 const plan = (t: Turn) => { if (t.type !== 'run' && t.type !== 'confirm') throw new Error(`${t.type}: ${JSON.stringify(t)}`); return t.plan.actions[0]!; };

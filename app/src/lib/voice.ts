@@ -22,8 +22,6 @@ export const THRESHOLD = { calm: 0.7, normal: 0.5, keen: 0.3 } as const;
 /** What the button says that agrees. A deletion is named, so that nobody taps it away. */
 const AGREE: Partial<Record<ActionName, string>> = { delete_task: 'Delete', delete_expense: 'Delete', dial: 'Open dialler', write_message: 'Open message', share_item: 'Choose who' };
 export const agreeing = (v: View): string => (v.acts.length === 1 ? AGREE[v.acts[0]!] ?? 'Yes' : 'Yes');
-/** Said instead of the label: two tasks may share their words. The panel over other apps, Assistant.kt, says the same. */
-export const NTH = ['the first', 'the second', 'the third', 'the fourth'];
 const TAG: Record<Language, string> = { en: 'en-US', hi: 'hi-IN', te: 'te-IN' };
 export interface Live { view: View; level: number; /** The phone's voice is heard at this moment. */ speaking: boolean; /** What the phone reports, not what was asked for. */ status: ReturnType<typeof native.voiceStatus> }
 let live: Live = { view: START, level: 0, speaking: false, status: native.voiceStatus() };
@@ -137,7 +135,7 @@ let session: VoiceSession | null = null;
 function theSession(): VoiceSession {
   if (session) return session;
   const brain = new Brain({
-    repo: getRepo(), outside, llm: chatModel, trouble,
+    repo: getRepo(), outside, llm: chatModel, embedder, trouble,
     events: () => (getState().settings.calendar ? readEvents : undefined),
     async standing() {
       const s = getState().settings;
@@ -158,7 +156,7 @@ function theSession(): VoiceSession {
     // Words that come in live change the view many times a second; the phone is asked about its microphone only when the state changes.
     set({ view, ...(view.state === live.view.state ? {} : { status: native.voiceStatus() }), ...(isActive(view.state) ? {} : { level: 0 }) });
     // The phone's own panel calls whatever is left at the end "Done", which a failure is not.
-    native.voiceShow(!isActive(view.state) && view.reply?.failed ? 'ERROR' : view.state, view.heard, view.reply?.show ?? '', view.question, agreeing(view), view.options);
+    native.voiceShow(!isActive(view.state) && view.reply?.failed ? 'ERROR' : view.state, view.heard, view.reply?.show ?? '', view.question, agreeing(view), view.options, view.ask);
   }, trouble);
   return session;
 }
@@ -181,7 +179,7 @@ export function startVoice(): Promise<VoiceSession> {
   return ready;
 }
 
-type NativeEvent = { type: string; score?: number; text?: string; why?: string; level?: number; on?: boolean };
+type NativeEvent = { type: string; id?: number; option?: number; score?: number; text?: string; why?: string; level?: number; on?: boolean };
 function handle(e: NativeEvent): void {
   const s = theSession();
   if (e.type === 'level') return set({ level: e.level ?? 0 });
@@ -189,6 +187,7 @@ function handle(e: NativeEvent): void {
   if (e.type === 'quick') return; // see lib/quick.ts
   if (e.type === 'cancel') return void s.stop();
   if (e.type === 'answer') return void s.tell(e.text ?? '');
+  if (e.type === 'approve') return void s.approve(e.id ?? 0, e.option);
   if (e.type === 'status') { refreshStatus(); return void s.refresh(); }
   if (e.type === 'closed') void saveSettings({ voice: { ...mine(), on: false, background: false } });
   void s.on({ ...e, why: e.why as Interruption } as EarEvent).catch((x: unknown) => trouble('voice', x));
@@ -220,8 +219,10 @@ export async function untilQuiet(): Promise<void> {
 }
 
 export async function talk(): Promise<void> { conversation = null; await (await startVoice()).begin('touch'); }
-/** A request that is words already, from Siri or a shortcut. It goes the same way, with the same questions, as a spoken one. */
-export async function request(text: string): Promise<void> { await talk(); tellVoice(text); }
+/** A request that is words already, from Siri or a shortcut. It goes the same way, with the same questions, as one after the wake phrase. */
+export async function request(text: string): Promise<void> { await talk(); void session?.tell(text, false); }
+/** The button that agrees to question `id` and to no other, or a name under "Which one?". */
+export const approve = (id: number, option = 0): void => void session?.approve(id, option);
 /** "That was all": does not wait for silence, which may not come where a television runs. */
 export const enough = (): void => native.earEnough();
 /** Cuts the answer short and listens again. */

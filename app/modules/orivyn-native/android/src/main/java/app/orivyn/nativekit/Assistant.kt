@@ -39,7 +39,7 @@ class OrivySession(context: Context) : VoiceInteractionSession(context) {
   private var view: View? = null
   private val watcher: () -> Unit = { draw() }
   private var began = false
-  private var offered = emptyList<String>()
+  private var offered = 0.0 to emptyList<String>()
 
   override fun onCreate() {
     super.onCreate()
@@ -49,11 +49,10 @@ class OrivySession(context: Context) : VoiceInteractionSession(context) {
   }
 
   override fun onCreateContentView(): View = LayoutInflater.from(context).inflate(R.layout.orivy_panel, null).also { v ->
-    view = v; offered = emptyList()
+    view = v; offered = 0.0 to emptyList()
     @Suppress("DEPRECATION") // the new way needs Android 11
     v.findViewById<View>(R.id.orivy_panel).setOnApplyWindowInsetsListener { p, i -> p.setPadding(0, 0, 0, i.systemWindowInsetBottom); i }
     v.findViewById<View>(R.id.orivy_outside).setOnClickListener { Orivy.cancel(); hide() }
-    v.findViewById<Button>(R.id.orivy_yes).setOnClickListener { Orivy.answer("yes") }
     v.findViewById<Button>(R.id.orivy_no).setOnClickListener { Orivy.answer("no") }
     v.findViewById<Button>(R.id.orivy_stop).setOnClickListener { Orivy.cancel(); hide() }
     v.findViewById<Button>(R.id.orivy_open).setOnClickListener { startAssistantActivity(Quick.activity(context, "voice")); hide() }
@@ -88,21 +87,20 @@ class OrivySession(context: Context) : VoiceInteractionSession(context) {
     put(R.id.orivy_heard, s.heard)
     put(R.id.orivy_say, if (asks) s.question else s.say)
     v.findViewById<View>(R.id.orivy_answers).visibility = if (asks) View.VISIBLE else View.GONE
-    v.findViewById<Button>(R.id.orivy_yes).run { visibility = if (s.options.isEmpty()) View.VISIBLE else View.GONE; text = s.yes.ifBlank { context.getString(R.string.orivy_yes) } }
+    v.findViewById<Button>(R.id.orivy_yes).run { visibility = if (s.options.isEmpty()) View.VISIBLE else View.GONE; text = s.yes.ifBlank { context.getString(R.string.orivy_yes) }; setOnClickListener { Orivy.approve(s.ask) } }
     v.findViewById<Button>(R.id.orivy_no).setText(if (s.options.isEmpty()) R.string.orivy_no else R.string.orivy_none)
-    choices(v.findViewById(R.id.orivy_choices), if (asks) s.options else emptyList())
+    choices(v.findViewById(R.id.orivy_choices), s.ask, if (asks) s.options else emptyList())
   }
 
-  /** "Which one?" cannot be answered with a yes. Made anew only when the names change, so that a finger is never on a button that goes away. */
-  private fun choices(box: LinearLayout, names: List<String>) {
-    if (names == offered) return
-    offered = names
+  /** "Which one?" cannot be answered with a yes. Made anew only when it is another question, so that a finger is never on a button that goes away. */
+  private fun choices(box: LinearLayout, ask: Double, names: List<String>) {
+    if (ask to names == offered) return
+    offered = ask to names
     box.removeAllViews()
-    names.zip(NTH).forEachIndexed { i, (name, said) ->
-      LayoutInflater.from(context).inflate(R.layout.orivy_choice, box, false).let { b -> (b as Button).text = "${i + 1}. $name"; b.setOnClickListener { Orivy.answer(said) }; box.addView(b) }
+    names.forEachIndexed { i, name ->
+      LayoutInflater.from(context).inflate(R.layout.orivy_choice, box, false).let { b -> (b as Button).text = "${i + 1}. $name"; b.setOnClickListener { Orivy.approve(ask, i) }; box.addView(b) }
     }
   }
-  private companion object { val NTH = listOf("the first", "the second", "the third", "the fourth") } // as in src/lib/voice.ts
 }
 
 /**

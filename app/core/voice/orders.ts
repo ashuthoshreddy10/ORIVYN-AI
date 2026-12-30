@@ -59,14 +59,6 @@ export function smallIndic(raw: string): Small | null {
   return SMALL.find(([, r]) => r.test(s) || (bare && r.test(bare)))?.[0] ?? null;
 }
 
-/** "Delete it" after "Delete this?" says yes, but only to that question: after "Shall I add it?" the same words mean the opposite. */
-export function affirms(raw: string, action: string): boolean {
-  if (/^(?:yes,? )?(?:please )?(?:delete|remove) (?:it|that|this)(?:,? please)?$/i.test(raw.replace(/[.!]+$/, '').trim())) return action.startsWith('delete_');
-  const said = fold(raw).replace(new RegExp(w(`${YES}|इसे|उसे|यह|దాన్ని|దీన్ని|అది`).source, 'gu'), ' ').replace(/\s+/g, ' ').trim(), only = (r: RegExp) => new RegExp(`^(?:${r.source})$`, 'u').test(said);
-  if (action.startsWith('delete_')) return only(DELETE);
-  return ['create_task', 'create_reminder', 'record_expense', 'save_note'].includes(action) && (only(ADD) || only(ADD_EN) || only(w('लिखो|लिख दो|लिख लो|రాయి|రాసుకో|రాయండి')));
-}
-
 // --- orders ---------------------------------------------------------------------------------------------------------------
 
 const REMINDER = 'रिमाइंडर|रिमाइन्डर|रिमाइंडर्स|reminders?|రిమైండర్|రిమైండర్లు|రిమైండర్లను|రిమైండర్‌ను|రిమైండర్ను|రిమైండరును';
@@ -83,7 +75,7 @@ const OPEN = w(`खोलो|खोल दो|खोलिए|खोलना|�
 const FIND = w('ढूँढो|ढूंढो|ढूँढ दो|खोजो|ढूँढिए|వెతుకు|వెతకండి|వెతికి పెట్టు');
 const ADD = w('जोड़ो|जोड़ दो|जोड़िए|जोड़ दीजिए|डालो|डाल दो|बनाओ|बना दो|బనాఓ|జోడించు|జోడించండి|చేర్చు|చేర్చండి|పెట్టు|పెట్టండి') ;
 const ADD_EN = w(`(?:ऐड|एड|add|యాడ్|క్రియేట్|create|क्रिएट) ${EN_DO}`);
-const ASKS = w('क्या|कब|कहाँ|कौन|कौनसा|किसने|किसको|कितना|कितने|कितनी|क्यों|कैसे|ఏమి|ఏమిటి|ఏం|ఏవి|ఎప్పుడు|ఎక్కడ|ఎవరు|ఎవరి|ఎంత|ఎందుకు|ఎలా|ఏది|ఎన్ని');
+export const ASKS = w('क्या|कब|कहाँ|कौन|कौनसा|किसने|किसको|कितना|कितने|कितनी|क्यों|कैसे|ఏమి|ఏమిటి|ఏం|ఏవి|ఎప్పుడు|ఎక్కడ|ఎవరు|ఎవరి|ఎంత|ఎందుకు|ఎలా|ఏది|ఎన్ని');
 const NOT = w('नहीं|मत|వద్దు');
 const REMIND = /याद (?:दिला|रख)|(?:भूलना मत|मत भूलना|न भूलना)|గుర్తు ?(?:చెయ్|చేయ్|చేయి|చేయం|పెట్టుకో)|(?:మర్చిపో|మరచిపో|మరిచిపో)(?:కు|వద్దు|కూడదు|కండి)/u;
 

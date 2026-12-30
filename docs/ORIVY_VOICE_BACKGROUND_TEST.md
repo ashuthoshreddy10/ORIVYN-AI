@@ -25,7 +25,7 @@ Hours in which nobody talks to the phone, through everything that a request goes
 | **touched** | Every minute somebody opens it by hand and then says nothing to it |
 | **question** | Every minute an order waits for a yes, and the person has gone away. Eight orders take turns: delete a task, delete an expense, call, send, share, take off all reminders, move a task, add a task |
 
-A forced conversation is ended by the test after 45 seconds.
+A forced conversation is ended by the test after 45 seconds. **Added after the first start, before any result was complete:** a conversation in the way "real" is ended after 10 minutes, because with today's app the first one did not end by itself and would have taken hours.
 
 ## What is counted
 

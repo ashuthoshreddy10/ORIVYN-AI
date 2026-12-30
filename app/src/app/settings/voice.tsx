@@ -89,7 +89,7 @@ export default function VoiceSettings() {
       <Section title="Answers">
         <Toggle first title="Speak answers" value={v.speak} onChange={(speak) => void setVoice({ speak })} />
         <Toggle title="Sound when it starts to listen" value={v.chime} onChange={(chime) => void setVoice({ chime })} />
-        <Toggle title="Ask before every change" detail="Deleting, calling, sending and sharing always ask. Payments are never made." value={v.askFirst} onChange={(askFirst) => void setVoice({ askFirst })} />
+        <Toggle title="Ask before every change" detail="Deleting, calling, sending and sharing always need a tap on the screen. Payments are never made." value={v.askFirst} onChange={(askFirst) => void setVoice({ askFirst })} />
         <Chips label="Speed" value={v.rate} onChange={(rate) => void setVoice({ rate })} options={[{ value: 0.8, label: 'Slow' }, { value: 1, label: 'Normal' }, { value: 1.25, label: 'Fast' }]} />
         {voices.length > 1 && <Chips label="Voice" wrap={false} value={v.names[speech] ?? ''} onChange={(name) => void setVoice({ names: { ...v.names, [speech]: name || undefined } })} options={[{ value: '', label: 'Like the phone' }, ...voices.slice(0, 12).map((x, i) => ({ value: x.name, label: `${x.region} ${i + 1}` }))]} />}
         <Button title="Hear it" icon={Play} kind="plain" onPress={async () => { await native.speak(SAMPLE[speech], speech, v.names[speech] ?? null, v.rate); }} style={{ alignSelf: 'flex-start', marginTop: space.s }} />
