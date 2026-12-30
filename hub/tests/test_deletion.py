@@ -213,13 +213,39 @@ async def test_names_an_older_hub_kept_are_cleaned_up(ana, make_account):
     await bob.sync(note(bob, str(uuid.uuid4())), bob.op("entity", name="Bob's"))
     await ana.sync(ana.op("item", a, deleted=True))
     async with session() as db:  # as the hub left it until now
-        row = await db.get(SYNCED["entity"], uuid.UUID(old))
+        row = await db.get(SYNCED["entity"], {"id": uuid.UUID(old), "user_id": uuid.UUID(ana.session["user_id"])})
         row.name, row.clock = WORD, {"name": stamp(1)}
         await db.commit()
     assert await stored(ana) == ["entities"]
     assert await sweep() == 1
     assert await names(ana) == ["Coming", "Shared"]  # no note mentions the first one yet: a phone may just be sending it
     assert await names(bob) == ["Bob's"] and await sweep() == 0
+
+
+async def test_two_accounts_can_have_the_same_name(ana, make_account):
+    """Phones calculate the id of a name from the name, so it is the same in every account of the hub."""
+    from orivyn.sync import sweep
+    bob, e = await make_account(), str(uuid.uuid4())
+    n = {ana: str(uuid.uuid4()), bob: str(uuid.uuid4())}
+
+    async def has(acc):
+        return [(r["kind"], r["fields"].get("type"), r["id"]) for r in await live(acc, "entity", "mention") if r["clock"]]
+    for acc, kind in ((ana, "person"), (bob, "org")):
+        r = await acc.sync(note(acc, n[acc]), acc.op("entity", e, name=WORD, type=kind), acc.op("mention", item_id=n[acc], entity_id=e))
+        assert [(x["status"], x.get("reason")) for x in r["results"]] == [("applied", None)] * 3
+        assert [x[:2] for x in await has(acc)] == [("entity", kind), ("mention", None)]
+    hers = await has(ana)
+
+    await bob.sync(bob.op("entity", e, name=f"{WORD} of Bob"))  # a change
+    assert (await names(ana), await names(bob)) == ([WORD], [f"{WORD} of Bob"])
+    await bob.sync(bob.op("item", n[bob], deleted=True))  # the last note with the name
+    assert (await names(bob), await has(ana)) == ([], hers)
+    m = str(uuid.uuid4())
+    await bob.sync(note(bob, m), bob.op("entity", e, name=WORD), bob.op("mention", item_id=m, entity_id=e))
+    await bob.sync(bob.op("entity", e, deleted=True))  # the entry itself, for good
+    assert await stored(bob) == []
+    assert (await sweep(), await names(ana), await has(ana)) == (0, [WORD], hers)
+    assert (await ana.sync(ana.op("mention", item_id=n[ana], entity_id=e)))["results"][0]["status"] == "applied"
 
 
 async def test_a_passage_cannot_be_moved_to_a_deleted_note(ana, gone):
