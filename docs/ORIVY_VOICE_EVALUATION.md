@@ -105,11 +105,24 @@ Measured on 30 December, 02:24 to 03:17, on all 1036 recordings. **The trained m
 
 **Why it failed:** it left out 10 of the 140 sentences of real people completely; the current model left out none. In the Indian English part that is the whole difference: without the 6 lost sentences both models have 8.0% wrong words. In the other part 4 sentences were lost completely and one in half; without those five it still has 8.3% against 5.0%.
 
-**What is probably behind it, not proven:** a fifth of the examples taught it to write nothing, and real speech with an echo or from a little further away resembles those. It lost only 1 of the 536 requests by computer voices, so tests with computer voices alone would have hidden this.
+**The cause, tested on 30 December after the result:** a mistake in the training data. Every example with words had silence added at its ends; talk that had to lead to nothing never had. So the model learned "no pause at the start: write nothing". With half a second of silence put in front, it writes all 10 lost sentences; as they are, none. A second mistake: about 400 of the 620 voices used for televisions were people reading English aloud (LibriSpeech dev-other), while the same kind of reading had to be written down elsewhere. How much that added is not known.
+
+It lost only 1 of the 536 requests by computer voices, so tests with computer voices alone would have hidden this.
 
 After this result the 140 sentences are no longer unseen by those who plan a training. Another try needs new sentences of real people for its test, fixed beforehand.
 
 Raw results, the training log and the checks of the model file: [eval/speech-models-2026-12-30](eval/speech-models-2026-12-30/report.md). The training: 3 hours, 4710 steps, not cut off, no damage found.
+
+## The third try: the same model, with the data put right
+
+Fixed on 30 December, after the result above and **before this training began**. The owner allowed the training. Using the model needs a permission of its own.
+
+- **Model:** Whisper base again, trained afresh from the one in use. Three hours, for English requests only.
+- **What is different:** the silence at the ends is drawn the same way for talk with and without words, and a check refuses to start when it is not. Read-aloud English is never used as a television. Sentences read by many more real people, up to 14.5 seconds long, are written down in full. An eighth of the examples lead to no words instead of a fifth.
+- **Rule:** the same, number by number (`keep` in `compare.json`). It must hold for the 140 real sentences used so far **and** for the new ones, each group on its own.
+- **Test:** the 1036 recordings of before, 140 new sentences of real people (80 Indian English, 60 other) and 180 new background pieces: 1356. The two Indian speakers are the same as before, since there are no others for the test.
+- **No picking:** the model at the end of the training is measured.
+- **What the test cannot show:** people who speak freely to the app, the owner's voice, a phone's microphone. That has to be tried with real people before any use.
 
 ## Results before the training
 
