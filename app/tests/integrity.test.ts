@@ -182,3 +182,34 @@ describe('a note that is edited', () => {
   });
 });
 
+// --- finding 9 ------------------------------------------------------------------------------------------------------------
+
+describe('a note the model cannot cope with', () => {
+  const two = async () => { const repo = await newRepo(); return { repo, good: await note(repo, 'Good', 'The good note about the garden and the roof.', 1000), hard: await note(repo, 'Hard', 'The hard note about many many other things.', 2000) }; };
+  const reads = (seen: string[], fail: () => never) => model(async (m) => { const hard = m[1]!.content.includes('hard note'); seen.push(hard ? 'hard' : 'good'); if (hard) fail(); return nothing; });
+
+  it('keeps the reading of the rules when the answer cannot be read, and the next note has its turn', async () => {
+    const { repo, good, hard } = await two(), seen: string[] = [], llm = reads(seen, () => JSON.parse('{"title": "cut o') as never);
+    for (let i = 0; i < 3; i++) await enrich(repo, llm, 1).catch(() => undefined);
+    expect(seen).toEqual(['hard', 'good']);
+    expect([(await repo.get('item', hard))!.engine, (await repo.get('item', good))!.engine]).toEqual(['rules', 'hub']);
+    await edit(repo, hard, 'The hard note, much shorter than it was.'); await enrich(repo, llm, 1).catch(() => undefined);
+    expect(seen).toEqual(['hard', 'good', 'hard']); // a new text is a new chance
+  });
+
+  it('lets the others go first when the hub fails on it, and is not given up', async () => {
+    const { repo, good, hard } = await two(), seen: string[] = [], llm = reads(seen, () => { throw new HubError(503, 'ai_unavailable', 'The language model is not running on the hub.'); });
+    for (let i = 0; i < 4; i++) await enrich(repo, llm, 1).catch(() => undefined);
+    expect(seen).toEqual(['hard', 'good', 'hard', 'hard']);
+    expect([(await repo.get('item', hard))!.engine, (await repo.get('item', good))!.engine]).toEqual([null, 'hub']);
+  });
+
+  it('does no harm with an answer of the wrong shape', async () => {
+    for (const odd of [null, 5, [], 'x', { tasks: 5 }, { tasks: [null, 5, []], facts: [null], entities: [null] }, { expense: [], subscription: 7, title: {} }]) {
+      const { repo } = await two();
+      expect(await enrich(repo, model(async () => odd))).toBe(2);
+      expect([await reviewPending(repo), await embedPending(repo, { place: 'device', model: 'm', embed: async (t) => t.map(() => 'AAAA') })]).toEqual([0, 2]);
+    }
+  });
+});
+

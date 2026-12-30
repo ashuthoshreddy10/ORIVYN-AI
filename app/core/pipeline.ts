@@ -111,15 +111,26 @@ export function extractionPrompt(text: string, capturedAt: number) {
     { role: 'user' as const, content: `Capture date: ${isoDate(d)} (${d.toLocaleDateString('en-US', { weekday: 'long' })})\n\n<text>\n${body}\n</text>` }];
 }
 
+/** How often the model failed on a note since the app started. Those notes wait behind the others, so that one of them cannot stop the rest. */
+const failed = new Map<string, number>();
 /** Second pass with a language model for items only the rules have read. Newest first; stops at the first failure. */
 export async function enrich(repo: Repo, llm: LLMProvider, max = 5): Promise<number> {
-  const items = await repo.list('item', "status = 'ready' AND engine IS NULL AND extraction IS NULL", [], `ORDER BY created_at DESC LIMIT ${max}`);
+  const tries = (i: { id: string }) => failed.get(i.id) ?? 0;
+  const waiting = (await repo.db.all<{ id: string }>("SELECT id FROM item WHERE deleted = 0 AND status = 'ready' AND engine IS NULL AND extraction IS NULL ORDER BY created_at DESC")).sort((a, b) => tries(a) - tries(b));
   let n = 0;
-  for (const i of items) {
+  for (const { id } of waiting.slice(0, max)) {
+    const i = await repo.get('item', id);
+    if (!i) continue;
     const text = await itemText(repo, i.id);
     if (text.length < 25) { await repo.put('item', i.id, { engine: 'rules' }); continue; }
-    const out = await llm.json(extractionPrompt(text.slice(0, llm.budget), i.occurred_at ?? i.created_at), contract.schema, 1200);
+    let out: unknown;
+    try { out = await llm.json(extractionPrompt(text.slice(0, llm.budget), i.occurred_at ?? i.created_at), contract.schema, 1200); } catch (e) {
+      failed.set(i.id, tries(i) + 1);
+      if (!(e instanceof SyntaxError)) throw e; // the model is away or busy: later
+    }
     if (text !== (await itemText(repo, i.id))) continue; // edited meanwhile; the next pass picks it up
+    // An answer that cannot be read, mostly one that was cut off, would be the same again. The rules have read the note, and an edit is a new chance.
+    if (out === undefined) { await repo.put('item', i.id, { engine: 'rules' }); continue; }
     await repo.put('item', i.id, { extraction: out, engine: llm.place, reviewed: false });
     await review(repo, i.id);
     n++;
