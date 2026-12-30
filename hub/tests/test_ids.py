@@ -148,6 +148,28 @@ async def test_the_key_is_only_there_with_the_secret_and_comes_back_from_a_phone
         settings.cache_clear()
 
 
+async def test_a_wrong_secret_loses_nothing_whoever_comes_first(ana, monkeypatch):
+    await filled(ana)
+    [key] = await seal(ana)
+    rows = (await keyed(ana, [key])).json()["changes"]
+
+    async def under(secret):
+        monkeypatch.setenv("ORIVYN_SECRET", secret) if secret else monkeypatch.undo()
+        settings.cache_clear()
+        ana.session = (await ana.client.post("/v1/auth/login", json={"email": ana.email, "password": ana.password})).json()
+    try:
+        await under("a secret with a typing mistake in it, long enough")
+        [odd] = await seal(ana)  # a phone without a key asks first and is told another one
+        assert odd != key and (await keyed(ana, [key])).status_code == 409
+        assert await seal(ana, key) == [odd, key]  # the phone that has the right one brings it
+        assert (await keyed(ana, [odd, key])).json()["changes"] == rows
+    finally:
+        await under(None)
+    assert await seal(ana) == [key]  # the right secret again: the first key can always be made again from it
+    assert await seal(ana, odd, key) == [key, odd]
+    assert (await keyed(ana, [key, odd])).json()["changes"] == rows
+
+
 async def test_without_any_phone_the_hub_makes_a_new_key_and_takes_the_old_one_when_a_phone_brings_it(ana, monkeypatch):
     await filled(ana)
     [old] = await seal(ana)
