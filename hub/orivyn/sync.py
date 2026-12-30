@@ -4,8 +4,8 @@ Every op carries one hybrid logical clock stamp for the fields it changes. A
 field is replaced only by a higher stamp, so replaying or reordering ops always
 converges to the same row. Two exceptions protect the user:
 
-* Deletion is final. It scrubs the content at once and later edits cannot
-  resurrect half a row.
+* Deletion is final, in whatever order things arrive. It scrubs the content at
+  once and later edits cannot resurrect half a row.
 * When concurrent edits collide on an item's `body` (or edit a deleted item),
   the losing text is kept as a separate "conflicted copy" item.
 """
@@ -193,6 +193,13 @@ async def _apply(db: AsyncSession, user: User, op: Op) -> dict:
 
     if row is None:
         if op.deleted and not values:
+            # Kept, so that it also holds when a phone that still has the record comes later. What is part of something else goes with that.
+            if all(col.nullable for name, col in fields_of(op.kind).items() if name in PARENTS):
+                seen = {"body": op.base_body} if op.base_body and HLC.match(op.base_body) else {}
+                row = model(id=op.id, user_id=user.id, clock={**seen, "deleted": clock}, seq=0, deleted=True)
+                _touch(user, row)
+                db.add(row)
+                await db.flush()
             return {"status": "applied"}
         for name, col in fields_of(op.kind).items():
             if name not in values and not col.nullable and col.server_default is None:
@@ -206,12 +213,15 @@ async def _apply(db: AsyncSession, user: User, op: Op) -> dict:
         return {"status": "applied"}
 
     if row.deleted:
-        if op.kind == "item" and not op.deleted and values.get("body"):
+        # A phone that connects again sends all it has. The very text that was deleted must not come back; words the hub never saw are kept.
+        if op.kind == "item" and not op.deleted and values.get("body") and (op.base_body is not None or clock > row.clock.get("body", "")):
             await _keep_copy(db, user, op.op_id, values.get("title") or "", values["body"], clock)
             return {"status": "conflict", "reason": "deleted elsewhere; your text was kept as a copy"}
         return {"status": "applied" if op.deleted else "conflict", "reason": "deleted"}
 
     if op.deleted:
+        if op.kind == "item" and (written := row.clock.get("body", "")) > clock:  # on another device, after this deletion was made
+            await _keep_copy(db, user, op.op_id, row.title, row.body, written)
         await tombstone(db, user, op.kind, row, clock)
         return {"status": "applied"}
 

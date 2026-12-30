@@ -258,6 +258,42 @@ describe('a phone that gets another hub', () => {
   });
 });
 
+// --- finding 7 ------------------------------------------------------------------------------------------------------------
+
+describe('what is deleted while the phone has no hub', () => {
+  it('is deleted on the hub and on the other phone after connecting again', async () => {
+    const hub = newHub(), a = await phone(hub), b = await phone(hub), id = await note(a.repo, 'Secret', 'Private words.'), kept = await note(a.repo, 'Kept', 'Still here.');
+    await a.sync(); await b.sync();
+    await a.repo.disconnect(); await a.repo.remove('item', id);
+    await a.join(hub); await b.sync();
+    expect(hub.live('item').map((r) => r.id)).toEqual([kept]);
+    expect(JSON.stringify([...hub.rows.values()])).not.toContain('Private');
+    for (const p of [a, b]) expect((await p.repo.list('item')).map((i) => i.id)).toEqual([kept]);
+  });
+
+  it('is deleted too when the deletion was still waiting while the phone was disconnected', async () => {
+    const hub = newHub(), a = await phone(hub), id = await a.repo.put('task', null, { title: 'Old' });
+    await a.sync(); await a.repo.remove('task', id);
+    await a.repo.disconnect(); await a.join(hub);
+    expect(hub.live('task')).toEqual([]);
+  });
+
+  it('reaches the hub before what refers to it, so that an accepted task is not lost with a new hub', async () => {
+    const a = await phone(), item = await note(a.repo, 'Plan', 'Text.'), task = await a.repo.put('task', null, { title: 'Stays', item_id: item });
+    await a.repo.remove('item', item);
+    const hub = newHub(); await a.join(hub);
+    expect(hub.live('task').map((r) => r.id)).toEqual([task]);
+  });
+
+  it('carries only ids, never words', async () => {
+    const a = await phone(), id = await note(a.repo, 'Secret', 'I need to call Zebediah by Friday.');
+    await a.repo.remove('item', id); await a.repo.connect();
+    const ops = await a.repo.outbox(100);
+    expect(ops.find((o) => o.id === id)).toMatchObject({ kind: 'item', deleted: true, fields: {} });
+    expect(JSON.stringify(ops)).not.toMatch(/Secret|Zebediah/);
+  });
+});
+
 // --- finding 9 ------------------------------------------------------------------------------------------------------------
 
 describe('a note the model cannot cope with', () => {

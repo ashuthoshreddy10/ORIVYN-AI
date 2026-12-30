@@ -160,6 +160,40 @@ async def post_raw(acc, *ops):
     return r.json()
 
 
+async def test_a_deletion_is_final_also_when_it_comes_first(ana):
+    t, n = str(uuid.uuid4()), str(uuid.uuid4())
+    r = await ana.sync(ana.op("task", t, stamp(5), deleted=True), ana.op("item", n, stamp(5), deleted=True, base_body=stamp(1)))
+    assert {x["status"] for x in r["results"]} == {"applied"}
+    r = await ana.sync(ana.op("task", t, stamp(9, "b"), title="Again"), note(ana, n, stamp(1), title="Secret", body="private"))
+    assert {x["status"] for x in r["results"]} == {"conflict"}
+    assert [x for x in await ana.rows() if not x["deleted"]] == []
+    assert (await ana.sync(ana.op("chunk", deleted=True)))["results"][0]["status"] == "applied"  # cannot stand alone: nothing to keep
+
+
+async def test_an_accepted_task_outlives_its_deleted_note_on_a_new_hub(ana):
+    n = str(uuid.uuid4())
+    r = await ana.sync(ana.op("item", n, stamp(5), deleted=True), ana.op("task", title="Stays", item_id=n))
+    assert [x["status"] for x in r["results"]] == ["applied", "applied"]
+
+
+async def test_the_deleted_text_itself_does_not_come_back_as_a_copy(ana):
+    """A phone that was away sends everything it has, also what was deleted meanwhile. Only words the hub never saw are kept."""
+    n = str(uuid.uuid4())
+    await ana.sync(note(ana, n, stamp(1), title="Secret", body="private text"))
+    await ana.sync(ana.op("item", n, stamp(5), deleted=True))
+    assert (await ana.sync(note(ana, n, stamp(1), title="Secret", body="private text")))["results"][0]["status"] == "conflict"
+    assert [x for x in await ana.rows("item") if not x["deleted"]] == []
+    await ana.sync(note(ana, n, stamp(3, "b"), title="Secret", body="written on the other phone before it knew"))
+    assert [x["fields"]["body"] for x in await ana.rows("item") if not x["deleted"]] == ["written on the other phone before it knew"]
+
+
+async def test_words_written_after_a_deletion_that_arrives_late_are_kept(ana):
+    n = str(uuid.uuid4())
+    await ana.sync(note(ana, n, stamp(1), title="Trip", body="old"), note(ana, n, stamp(8, "b"), body="written later", base_body=stamp(1)))
+    await ana.sync(ana.op("item", n, stamp(5), deleted=True))
+    assert [(x["fields"]["title"], x["fields"]["body"]) for x in await ana.rows("item") if not x["deleted"]] == [("Trip (conflicted copy)", "written later")]
+
+
 async def test_only_the_hub_says_that_it_has_a_file(ana):
     n, att, body = str(uuid.uuid4()), str(uuid.uuid4()), b"hello"
     sha = hashlib.sha256(body).hexdigest()

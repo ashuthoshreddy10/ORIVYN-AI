@@ -163,8 +163,10 @@ export class Repo {
     if (kind === 'attachment') await this.db.run('DELETE FROM file WHERE attachment_id = ?', [id]);
     if (kind === 'item') await this.db.run('DELETE FROM opened WHERE item_id = ?', [id]);
     if (kind === 'conversation') await this.setKv(`about:${id}`, null);
+    const [cur] = await this.db.all<{ clock: string }>(`SELECT clock FROM "${kind}" WHERE id = ?`, [id]), { body } = JSON.parse(cur!.clock) as Clocks;
+    // Which version of a text was deleted is kept, so that a hub knows that text again when another phone still sends it.
     await this.db.run(`UPDATE "${kind}" SET deleted = 1, clock = ?, ${Object.keys(SCHEMA[kind]).map((f) => `"${f}" = NULL`).join(', ')} WHERE id = ?`,
-      [JSON.stringify({ deleted: stamp }), id]);
+      [JSON.stringify({ body, deleted: stamp }), id]);
     await this.unindex(id);
     this.s.vectors?.delete(id);
     this.s.touched.add(kind);
@@ -249,8 +251,12 @@ export class Repo {
       await t.forgetHub();
       const order: Kind[] = ['item', 'entity', 'conversation', ...KINDS.filter((k) => !['item', 'entity', 'conversation'].includes(k))];
       for (const kind of order) {
-        for (const raw of await t.db.all<Record<string, unknown> & { id: string; clock: string }>(`SELECT * FROM "${kind}" WHERE deleted = 0`)) {
+        for (const raw of await t.db.all<Record<string, unknown> & { id: string; clock: string; deleted: number }>(`SELECT * FROM "${kind}"`)) {
           const clocks = JSON.parse(raw.clock) as Clocks;
+          if (raw.deleted) { // the hub may still have it, and another phone too
+            await t.enqueue({ kind, id: raw.id, clock: clocks.deleted || t.clock.next(), fields: {}, deleted: true, base_body: clocks.body ?? null });
+            continue;
+          }
           if (clocks.uploaded) { // only a hub can say which files it has
             delete clocks.uploaded;
             await t.db.run('UPDATE attachment SET uploaded = NULL, clock = ? WHERE id = ?', [JSON.stringify(clocks), raw.id]);
@@ -286,7 +292,7 @@ export class Repo {
         Object.values(ch.clock).forEach((c) => t.clock.observe(c));
         if (cur?.deleted) continue;
         if (ch.deleted) {
-          if (!cur) await t.db.run(`INSERT INTO "${ch.kind}" (id, deleted, clock) VALUES (?, 1, ?)`, [ch.id, JSON.stringify({ deleted: ch.clock.deleted ?? '' })]);
+          if (!cur) await t.db.run(`INSERT INTO "${ch.kind}" (id, deleted, clock) VALUES (?, 1, ?)`, [ch.id, JSON.stringify({ body: ch.clock.body, deleted: ch.clock.deleted ?? '' })]);
           else await t.scrub(ch.kind, ch.id, ch.clock.deleted ?? t.clock.next());
           continue;
         }
