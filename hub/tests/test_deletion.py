@@ -10,6 +10,7 @@ from sqlalchemy import delete, select, text
 from orivyn import storage, worker
 from orivyn.db import session
 from orivyn.models import SYNCED, Chunk, Item, Job, SyncOp
+from orivyn.sync import now_ms
 
 from .test_sync import note, stamp
 
@@ -37,9 +38,21 @@ def parts(acc, n, at=2, dev="b"):
         acc.op("suggestion", clock=stamp(at, dev), item_id=n, type="task", payload={"title": WORD}, quote=WORD),
         acc.op("fact", clock=stamp(at, dev), item_id=n, label="Where", value=WORD, quote=WORD),
         acc.op("attachment", clock=stamp(at, dev), item_id=n, name=f"{WORD}.txt", mime="text/plain", size=5, sha256=hashlib.sha256(b"hello").hexdigest()),
-        acc.op("entity", who, clock=stamp(at, dev), name="Sam", type="person"),
+        acc.op("entity", who, clock=stamp(at, dev), name=f"{WORD} Sam", type="person"),
         acc.op("mention", clock=stamp(at, dev), item_id=n, entity_id=who),
     ]
+
+
+async def names(acc):
+    """What a phone could show. An entity that lost its name is an empty row without a clock, which phones pass over."""
+    rows = await live(acc, "entity")
+    assert all(r["fields"]["name"] or (r["clock"], r["fields"]["type"], r["fields"]["created_at"]) == ({}, "topic", 0) for r in rows)
+    return sorted(r["fields"]["name"] for r in rows if r["fields"]["name"])
+
+
+def days(n, dev="b"):
+    """The stamp of a phone whose clock is wrong by this much."""
+    return f"{now_ms() + n * 86_400_000:013d}-0000-{dev}"
 
 
 def answer(acc, n, conversation, at=2):
@@ -67,9 +80,9 @@ async def test_a_phone_that_was_away_brings_nothing_of_a_deleted_note_back(ana, 
     assert await stored(ana) == []
     r = await ana.sync(note(ana, gone, stamp(1), title=WORD, body=f"{WORD} body"), *parts(ana, gone))
     assert {(x["status"], x["reason"]) for x in r["results"] if x["status"] != "applied"} == {("conflict", "deleted")}
-    assert [x["status"] for x in r["results"]].count("applied") == 1  # the person, who is not part of the note
+    assert [x["status"] for x in r["results"]].count("applied") == 1  # the person: only what comes after it says that no other note mentions them
     assert await stored(ana) == []
-    assert {x["kind"] for x in await live(ana)} == {"entity"}
+    assert {x["kind"] for x in await live(ana)} == {"entity"} and await names(ana) == []
 
 
 async def test_it_also_holds_for_a_note_the_hub_never_had(ana):
@@ -121,25 +134,92 @@ async def test_no_order_of_arrival_brings_words_back(ana):
         ops = [note(ana, n, stamp(1), title=WORD, body=WORD), note(ana, n, stamp(3, "b"), title=WORD, body=f"{WORD} more", base_body=stamp(1)),
                ana.op("item", n, stamp(5), deleted=True), ana.op("item", n, stamp(6, "c"), deleted=True), *parts(ana, n)]
         rnd.shuffle(ops)
+        ops.sort(key=lambda o: o["kind"] == "mention")  # a phone never sends one before the name it is about
         for i in range(0, len(ops), 3):
             await ana.sync(*ops[i:i + 3])
     assert await stored(ana) == []
 
 
-async def test_words_written_after_the_deletion_are_kept_once_under_their_own_name(ana):
-    """Somebody who writes on, not knowing, must not lose that. It is a new note, the same one in every order, and it can be deleted like any other."""
+async def test_words_written_after_the_deletion_make_no_note_here(ana):
+    """The phone they were written on keeps them, for the person to decide. Nothing of it is on the hub, in whatever order it arrives."""
     for order in itertools.permutations(range(3)):
         n = str(uuid.uuid4())
         await ana.sync(note(ana, n, stamp(1), title="Trip", body="old"))
-        later = {"title": "Trip", "body": "written after", "base_body": stamp(1)}
+        later = {"title": "Trip", "body": f"{WORD} after", "base_body": stamp(1)}
         ops = [ana.op("item", n, stamp(5), deleted=True), note(ana, n, stamp(8, "b"), **later), note(ana, n, stamp(8, "b"), **later)]
         await ana.sync(*(ops[i] for i in order))
-        copies = await live(ana, "item")
-        assert [(c["fields"]["title"], c["fields"]["body"]) for c in copies] == [("Trip (conflicted copy)", "written after")]
-        assert copies[0]["id"] != n
-        await ana.sync(ana.op("item", copies[0]["id"], stamp(9), deleted=True))
         await ana.sync(note(ana, n, stamp(8, "b"), **later))  # from a phone that connects again
-        assert await live(ana, "item") == []
+        assert await live(ana, "item") == [] and await stored(ana) == []
+
+
+@pytest.mark.parametrize("deleting", [-3650, -1, 0, 1, 3650])
+@pytest.mark.parametrize("writing", [-3650, -1, 0, 1, 3650])
+async def test_no_wrong_clock_brings_a_note_back(ana, deleting, writing):
+    for order in (0, 1):
+        n, first = str(uuid.uuid4()), days(writing, "a")
+        await ana.sync(note(ana, n, first, title=WORD, body=WORD), *parts(ana, n))
+        first = next(r["clock"]["body"] for r in await ana.rows("item") if r["id"] == n)
+        gone, more = [ana.op("item", n, days(deleting, "a"), deleted=True)], [note(ana, n, days(writing), title=WORD, body=f"{WORD} more", base_body=first), *parts(ana, n)]
+        for ops in (gone, more, more) if order else (more, gone, more):
+            await ana.sync(*({**o, "op_id": str(uuid.uuid4())} for o in ops))
+    assert await live(ana, "item") == [] and await stored(ana) == []
+
+
+async def test_a_copy_made_while_the_note_was_still_there_is_a_note_of_its_own(ana):
+    """Two people changed it, and the hub kept both versions before it heard of a deletion. Whoever deletes one of the two may want the other."""
+    n = str(uuid.uuid4())
+    await ana.sync(note(ana, n, stamp(1), title="Trip", body="old"), note(ana, n, stamp(3, "b"), body="one", base_body=stamp(1)), note(ana, n, stamp(4, "c"), body="two", base_body=stamp(1)))
+    await ana.sync(ana.op("item", n, stamp(5), deleted=True))
+    assert [x["fields"]["title"] for x in await live(ana, "item")] == ["Trip (conflicted copy)"]
+
+
+async def test_a_name_goes_with_the_last_note_that_has_it(ana):
+    a, b, c, e = (str(uuid.uuid4()) for _ in range(4))
+    name, in_a, in_b = ana.op("entity", e, stamp(1), name=WORD, type="person", created_at=5), ana.op("mention", item_id=a, entity_id=e), ana.op("mention", item_id=b, entity_id=e)
+    again = lambda *ops: ana.sync(*({**o, "op_id": str(uuid.uuid4())} for o in ops))  # noqa: E731
+    await ana.sync(note(ana, a), note(ana, b), name, in_a, in_b)
+    await ana.sync(ana.op("item", a, deleted=True))
+    assert await names(ana) == [WORD]  # b has it too
+    await ana.sync(ana.op("mention", in_b["id"], deleted=True))  # b was changed, and no longer has it
+    assert await names(ana) == [] and await stored(ana) == []
+    await again(name, in_a, in_b)  # from a phone that was away
+    assert await names(ana) == [] and await stored(ana) == []
+    assert (await ana.sync(ana.op("mention", in_a["id"], item_id=a)))["results"][0]["reason"] == "deleted"  # a change of one field
+    await again(name)  # that phone heard of the deletion half way, and says that it let go of the name
+    await ana.sync(ana.op("entity", e, stamp(1), name=""))
+    assert await names(ana) == [] and await stored(ana) == []
+    # A note of its own has the name: nothing about the deleted ones stands in the way.
+    await ana.sync(note(ana, c), {**name, "op_id": str(uuid.uuid4())}, ana.op("mention", item_id=c, entity_id=e))
+    assert await names(ana) == [WORD]
+    await again(in_a)
+    await ana.sync(ana.op("item", a, deleted=True), ana.op("entity", e, stamp(1), name=""))
+    assert await names(ana) == [WORD]
+
+
+async def test_an_entry_the_person_removed_stays_removed(ana):
+    a, e = str(uuid.uuid4()), str(uuid.uuid4())
+    await ana.sync(note(ana, a), ana.op("entity", e, name=WORD), ana.op("mention", item_id=a, entity_id=e))
+    await ana.sync(ana.op("entity", e, deleted=True))
+    r = await ana.sync(ana.op("entity", e, name=WORD), ana.op("mention", item_id=a, entity_id=e))
+    assert {x["reason"] for x in r["results"]} == {"deleted"} and await stored(ana) == []
+
+
+async def test_names_an_older_hub_kept_are_cleaned_up(ana, make_account):
+    from orivyn.sync import sweep
+    bob = await make_account()
+    a, b, old, shared, coming = (str(uuid.uuid4()) for _ in range(5))
+    await ana.sync(note(ana, a), note(ana, b), *(ana.op("entity", e, name=x) for e, x in ((old, WORD), (shared, "Shared"), (coming, "Coming"))),
+                   *(ana.op("mention", item_id=n, entity_id=e) for n, e in ((a, old), (a, shared), (b, shared))))
+    await bob.sync(note(bob, str(uuid.uuid4())), bob.op("entity", name="Bob's"))
+    await ana.sync(ana.op("item", a, deleted=True))
+    async with session() as db:  # as the hub left it until now
+        row = await db.get(SYNCED["entity"], uuid.UUID(old))
+        row.name, row.clock = WORD, {"name": stamp(1)}
+        await db.commit()
+    assert await stored(ana) == ["entities"]
+    assert await sweep() == 1
+    assert await names(ana) == ["Coming", "Shared"]  # no note mentions the first one yet: a phone may just be sending it
+    assert await names(bob) == ["Bob's"] and await sweep() == 0
 
 
 async def test_a_passage_cannot_be_moved_to_a_deleted_note(ana, gone):

@@ -101,7 +101,7 @@ async def test_delete_scrubs_content_cascades_and_wins(ana):
     late = await ana.sync(note(ana, n, stamp(9, "b"), title="Secret", body="edited offline"))
     assert late["results"][0]["status"] == "conflict"
     live = [x["fields"] for x in await ana.rows("item") if not x["deleted"]]
-    assert [x["body"] for x in live] == ["edited offline"]
+    assert live == []  # the phone it was written on keeps it aside
 
 
 async def test_bad_ops_are_rejected_without_blocking_good_ones(ana):
@@ -237,14 +237,14 @@ async def test_the_deleted_text_itself_does_not_come_back_as_a_copy(ana):
     await ana.sync(note(ana, n, stamp(3, "b"), title="Secret", body="private text, and more"))
     assert [x for x in await ana.rows("item") if not x["deleted"]] == []
     await ana.sync(note(ana, n, stamp(7, "b"), title="Secret", body="written on the other phone before it knew"))
-    assert [x["fields"]["body"] for x in await ana.rows("item") if not x["deleted"]] == ["written on the other phone before it knew"]
+    assert [x for x in await ana.rows("item") if not x["deleted"]] == []  # that phone keeps it aside
 
 
-async def test_words_written_after_a_deletion_that_arrives_late_are_kept(ana):
+async def test_a_deletion_that_arrives_late_also_holds_for_words_written_since(ana):
     n = str(uuid.uuid4())
     await ana.sync(note(ana, n, stamp(1), title="Trip", body="old"), note(ana, n, stamp(8, "b"), body="written later", base_body=stamp(1)))
     await ana.sync(ana.op("item", n, stamp(5), deleted=True))
-    assert [(x["fields"]["title"], x["fields"]["body"]) for x in await ana.rows("item") if not x["deleted"]] == [("Trip (conflicted copy)", "written later")]
+    assert [x for x in await ana.rows("item") if not x["deleted"]] == []
 
 
 async def test_only_the_hub_says_that_it_has_a_file(ana):
