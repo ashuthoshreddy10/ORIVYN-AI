@@ -174,6 +174,8 @@ describe.runIf(live).concurrent('journeys against a live hub', { timeout: 150_00
     for (const p of [a, b, c]) { expect((await p.repo.list('item')).map((i) => i.id)).toEqual([fresh]); expect(await search(p.repo, 'Zebediah')).toEqual([]); expect(await p.repo.list('entity')).toEqual([]); }
     const made = (await b.repo.restoreDraft(kept))!; await indexText(b.repo, made); await b.sync(); await a.sync();
     expect((await a.repo.get('item', made))!.body).toBe('The roses of Zebediah.'); expect([await a.repo.get('item', kept), await b.repo.drafts()]).toEqual([null, []]);
+    const items = JSON.parse(strFromU8(unzipSync(new Uint8Array(await (await a.hub.request('GET', '/v1/me/export')).arrayBuffer()))['item.json']!)) as { id: string; body: string }[];
+    expect(items.map((i) => [i.id, i.body])).toEqual(expect.arrayContaining([[made, 'The roses of Zebediah.']])); expect(items.map((i) => i.id)).not.toContain(kept);
   });
 
   it('6. export matches, deletion removes server rows and files, and the account can be erased', async () => {

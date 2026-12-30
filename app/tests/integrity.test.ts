@@ -452,7 +452,14 @@ describe('a deleted note', () => {
     await a.sync(); await b.sync();
     const made = (await b.repo.restoreDraft(id))!;
     expect([made === id, await b.repo.restoreDraft(id), await b.repo.drafts()]).toEqual([false, null, []]);
+    await indexText(b.repo, made); // as the app does
+    expect(JSON.stringify([await b.repo.get('item', made), await b.repo.outbox(100)])).not.toContain(id); // nothing ties it to the deleted note
     for (const p of [b, a, c]) { await p.sync(); expect((await p.repo.list('item')).map((i) => [i.id, i.title, i.body])).toEqual([[made, 'Trip', 'old and Zebediah']]); expect(await p.repo.get('item', id)).toBeNull(); }
+    // From here on it is a note like any other: found, exported, and in a backup that a new phone can be set up from.
+    expect((await search(b.repo, 'Zebediah')).length).toBe(1);
+    expect(JSON.parse(strFromU8(unzipSync(await exportZip(b.repo, b.files))['item.json']!))).toMatchObject([{ id: made, body: 'old and Zebediah' }]);
+    const copy = await phone(); await restoreBackup(copy.repo, await createBackup(b.repo, b.files, 'a long passphrase'), 'a long passphrase', async (n) => n);
+    expect((await copy.repo.list('item')).map((i) => [i.id, i.body])).toEqual([[made, 'old and Zebediah']]);
     await a.repo.remove('item', made); for (const p of [a, b, c]) await p.sync();
     expect(await b.repo.drafts()).toEqual([]); await elsewhere(hub, a, b, c);
   });
@@ -461,6 +468,15 @@ describe('a deleted note', () => {
     const { hub, a, b, c, id } = await writtenAfter();
     await a.sync(); await b.sync(); await b.repo.discardDraft(id);
     for (const p of [b, a, c]) await p.sync();
+    await elsewhere(hub, a, b, c);
+  });
+
+  it('is lost with the data of the phone, as the app warns: no hub, phone or backup has it', async () => {
+    const { hub, a, b, c } = await writtenAfter();
+    await a.sync(); await b.sync(); expect((await b.repo.drafts()).length).toBe(1);
+    const backup = await createBackup(b.repo, b.files, 'a long passphrase');
+    await b.repo.wipe(); await restoreBackup(b.repo, backup, 'a long passphrase', async (n) => n); await b.join(hub);
+    for (const p of [a, b, c]) await p.sync();
     await elsewhere(hub, a, b, c);
   });
 
@@ -497,6 +513,38 @@ describe('a deleted note', () => {
       // At most the phone it was written on keeps the text aside. That is all a wrong clock can decide.
       const kept = await b.repo.drafts(); expect(kept.length).toBeLessThan(2); for (const d of kept) await b.repo.discardDraft(d.id);
       await elsewhere(hub, a, b, c);
+    }
+  });
+
+  // Which of the two an edit counts as is all that the clocks decide. `before` and `after` say whether a text really written then is kept aside.
+  it.each([
+    ['both clocks are right', 0, 0, false, true],
+    ['both are a day fast', 1, 1, false, true],
+    ['the writer is a day fast: a text from before is kept too', 0, 1, true, true],
+    ['the writer is ten years fast: a text from before is kept too', 0, 3650, true, true],
+    ['the writer is a day slow: a text from after is lost', 0, -1, false, false],
+    ['the writer is ten years slow: a text from after is lost', 0, -3650, false, false],
+    ['the deleter is a day fast: a text from after is lost', 1, 0, false, false],
+    ['the deleter is ten years fast: a text from after is lost', 3650, 0, false, false],
+    ['the deleter is a day slow: a text from before is kept too', -1, 0, true, true],
+    ['the deleter is ten years slow: a text from before is kept too', -3650, 0, true, true],
+  ])('an edit from before or after the deletion, when %s', async (_, x, y, before, after) => {
+    for (const [late, kept] of [[false, before], [true, after]] as const) for (const first of [true, false]) {
+      let time = Date.now();
+      const hub = newHub(), a = await phone(hub, () => time + x * DAY), b = await phone(hub, () => time + y * DAY), c = await phone(hub, () => time), id = await note(c.repo, 'Hideout', secret);
+      for (const p of [c, a, b]) await p.sync();
+      const write = () => b.repo.writeNote(id, 'Hideout', `${secret} More.`), remove = () => a.repo.remove('item', id);
+      for (const step of late ? [remove, write] : [write, remove]) { time += 3_600_000; await step(); }
+      time += 3_600_000;
+      for (let i = 0; i < 3; i++) for (const p of first ? [a, b, c] : [b, a, c]) await p.sync();
+      expect((await b.repo.drafts()).map((d) => d.body)).toEqual(kept ? [`${secret} More.`] : []);
+      // Whichever it was, the note itself is gone everywhere, and stays so when the text is restored.
+      for (const p of [a, b, c]) { expect(await p.repo.get('item', id)).toBeNull(); expect(await p.repo.count('item')).toBe(0); }
+      expect(hub.live('item')).toEqual([]); await elsewhere(hub, a, c);
+      if (!kept) continue;
+      const made = await b.repo.restoreDraft(id); for (const p of [b, a, c]) await p.sync();
+      expect(hub.live('item').map((r) => r.id)).toEqual([made]);
+      for (const p of [a, b, c]) { expect(await p.repo.get('item', id)).toBeNull(); expect((await p.repo.list('item')).map((i) => i.id)).toEqual([made]); }
     }
   });
 
