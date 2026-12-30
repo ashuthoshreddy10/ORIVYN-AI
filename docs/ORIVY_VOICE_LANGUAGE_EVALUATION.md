@@ -29,6 +29,19 @@ These are flattering, because the rules were improved with them.
 
 An answer that is not understood is asked again. A request that is not understood is mostly taken for a question and searched for in what was saved, which changes nothing.
 
+## What the strict session costs
+
+Since 30 December the app acts only on a clear request that is put to the phone ([why](ORIVY_VOICE_BACKGROUND_TEST.md)). The same 600 recordings of the first set, written down by the hub, read by the rules of that morning and by the strict ones. A request counts here when it is **understood**; every change is asked about in addition.
+
+| Requests of the first set | English | Hindi | Telugu |
+|---|---|---|---|
+| Quiet, before | 96 of 150 | 69 of 75 | 63 of 75 |
+| Quiet, strict | 94 of 150, 63 % | 68 of 75, 91 % | 63 of 75, 84 % |
+| Television 15 dB below, before | 76 of 150 | 48 of 75 | 47 of 75 |
+| Television, strict | 71 of 150, 47 % | 46 of 75, 61 % | 47 of 75, 63 % |
+
+Most of what is lost are questions that the recogniser wrote down as nonsense and that used to count because the app looked the nonsense up. Computer voices, and a set the rules were improved with. The third set gives the same shares as before in quiet: 57, 89 and 85 % (40 of 70, 24 of 27, 23 of 27).
+
 ## A "no" must never become a "yes"
 
 340 recordings of refusals, in three languages, quiet and with a television, after "Delete the task?":

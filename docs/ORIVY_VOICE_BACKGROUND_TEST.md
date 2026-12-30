@@ -47,9 +47,12 @@ Written on 30 December 2026, after the first results of the old version and afte
 | Part | Streams | Hours | Used for |
 |---|---|---|---|
 | Tuning | `choose-Television`, `choose-Meetings` | 2.49 | The rules were changed after looking at what these two did. They are reported apart and decide nothing |
-| Deciding | the other 12: English, Indian English, Hindi, Telugu and music (`choose-` and `final-`), and `final-Television`, `final-Meetings` | 14.93 | Nobody read what the new version makes of them before the run |
+| Deciding, apart | the 7 `final-` streams: English, Indian English, Hindi, Telugu, music, television, meetings | 8.96 | **No recording of them is in the tuning streams.** What is said here about unseen sound rests on these alone |
+| Deciding, not quite apart | the 5 `choose-` streams of English, Indian English, Hindi, Telugu and music | 5.98 | They have to be 0 as well. But the tuning television was mixed from recordings that are also here, see below |
 
-Two limits of "unseen". The *old* version had run over all 14 streams before the new rules were written, and a few of the sentences it heard were seen when that result was read. And the wake networks of the app were chosen long ago with the `choose-` sound, so for the mistaken wakes (A) only the `final-` streams are unseen. While tuning, other talk outside all 14 streams was read by the rules as text: 2,620 sentences of LibriSpeech test-clean, 300 pieces of three AMI meetings, and 139 sentences of the kind films use, written by hand.
+**The tuning television is not a stream of its own.** It is made by `wakeword/bench.py`: people reading aloud, over music, through a small loudspeaker in a room. Counted before the deciding run (`wakeword/shared.py`), at most 90 recordings of `choose-English` (0.20 h), 45 of `choose-Hindi` (0.14 h), 45 of `choose-Telugu` (0.14 h) and all of `choose-Music` (0.85 h) are in it. That is why the five are shown apart. In the `final-` streams, 24 Hindi and 15 Telugu recordings (0.11 h) are the same *sentence* as one of these, read by somebody else, and so are up to 4 sentences in the `final` television. It also means that no stream here is a real television programme.
+
+Two more limits of "unseen". The *old* version had run over all 14 streams before the new rules were written, and a few of the sentences it heard were seen when that result was read. And the wake networks of the app were chosen long ago with the `choose-` sound, so for the mistaken wakes (A) only the `final-` streams are unseen. While tuning, other talk outside all 14 streams was read by the rules as text: 2,620 sentences of LibriSpeech test-clean, 300 pieces of three AMI meetings, and 139 sentences of the kind films use, written by hand.
 
 ### What is counted
 
