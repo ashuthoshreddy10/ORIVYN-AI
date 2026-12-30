@@ -40,7 +40,7 @@ An answer that is not understood is asked again. A request that is not understoo
 
 Before something is deleted or leaves the app, "do it", "करो", "చేయండి", "delete it" and "okay" alone are no longer enough; the question is put again. "Okay" is on the list because a recogniser once wrote it for "wait". `tests/voice-safety.test.ts` tries 137 cases as text, among them every way to refuse that we know, against every action that asks. No language model reads the answer.
 
-A recogniser can still write "yes" for something else. Then the task is deleted, and "undo" brings it back.
+**Since 30 December no spoken word deletes anything,** so a recogniser that writes "yes" for something else cannot either: only the button does. See the [safety tests](ORIVY_VOICE_SAFETY_TESTS.md).
 
 ## Hints for the recogniser
 

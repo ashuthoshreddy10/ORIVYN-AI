@@ -83,8 +83,11 @@ def open_settings():
 
 
 def reply(seconds=60):
-    """The panel keeps moving while it works, so it is read once it rests."""
-    n = until(lambda: see("#voice-reply"), seconds)
+    """The panel keeps moving while it works, so it is read once it rests. Every change asks first: this agrees with a tap."""
+    n = until(lambda: see("#voice-yes") or see("#voice-reply") or see("#voice-error"), seconds)
+    if n and (yes := see("#voice-yes")):
+        tap(yes)
+        n = until(lambda: see("#voice-reply"), seconds)
     return " ".join(x.text for x in nodes() if x.text) if n else ""
 
 
@@ -247,8 +250,13 @@ def background():
     shot("orivy-home")
     say("hey_expense")
     said = until(lambda: (n := notice()) and "Listening for" not in n and "250" in n and n, 60)
-    check("a request is carried out while ORIVYN is not on the screen", bool(said), said or notice())
-    check("and it goes back to waiting", until(lambda: "Listening for" in notice(), 60))
+    check("a request is asked about while ORIVYN is not on the screen", bool(said), said or notice())
+    check("and without an agreement it goes back to waiting", until(lambda: "Listening for" in notice(), 60))
+    launch_keep()
+    sh(f"am start -a android.intent.action.VIEW -d orivyn://money {APP}")
+    time.sleep(3)
+    check("and has recorded no expense", see("~250") is None)
+    sh("input keyevent 3")
 
 
 def launch_keep():
@@ -324,7 +332,7 @@ def document():
 
 
 def traffic():
-    """Counts every packet of the app in Android's own firewall, from the phrase to the finished task. No hub is connected."""
+    """Counts every packet of the app in Android's own firewall, from the phrase to the end of the question. No hub is connected."""
     adb("root")  # the shell loses this with every restart, and only root can count packets
     time.sleep(3)
     adb("wait-for-device", timeout=60)
@@ -340,7 +348,7 @@ def traffic():
     sent = [int(m[1]) for t in ("iptables", "ip6tables") for m in [re.search(rf"^\s*(\d+)\s+\d+\s.*owner UID match {uid}", sh(f"{t} -nvxL OUTPUT"), re.M)] if m]
     for t in ("iptables", "ip6tables"):
         sh(f"{t} -D {rule}")
-    check("nothing leaves the phone from the phrase to the task", woke and len(sent) == 2 and sum(sent) == 0, f"woke: {bool(woke)}, packets: {sent}")
+    check("nothing leaves the phone from the phrase to the end of the question", woke and len(sent) == 2 and sum(sent) == 0, f"woke: {bool(woke)}, packets: {sent}")
 
 
 def cost():

@@ -285,8 +285,8 @@ export async function read(raw: string, d: ReadDeps): Promise<Reading> {
   if (ctx.task && !isIndic(s)) { const w = findWhen(s, now); if ((w.date || w.time) && /^(?:(?:and|also|on|at|by|for|to|make it|actually|no|please)[\s,]*)*$/i.test(w.rest)) { const t = await repo.get('task', ctx.task); if (t) return remindOn(t, w); } }
 
   // --- notes and money ------------------------------------------------------------------------------------------------------
-  const noted = /^(?:(?:take|make|write|save|add|create) (?:a |this |down a )?(?:new )?note(?: that| saying| to self)?|note(?: down)?(?: that)?|write (?:this )?down(?: that)?|remember(?: that|(?= (?:my|our|i|this|the .+ (?:is|are|was))\b)))[:,.]?\s+(.+)$/i.exec(s);
-  if (noted && !/^(?:to|when|what|where|who|how)\b/i.test(noted[1]!)) return plan([{ action: 'save_note', parameters: { body: noted[1]!.replace(/^./, (c) => c.toUpperCase()) } }]);
+  const noted = /^(?:(?:take|make|write|save|add|create) (?:a |this |down a )?(?:new )?note(?: that| saying| to self)?|note(?: down(?: that)?| that|(?=.*?(?:[:,]|\b(?:is|are|was|has|have|will)\b|\d)))|write (?:this )?down(?: that)?|remember(?: that(?! (?:night|day|time|one|guy|girl|man|woman|thing|place|summer)\b)|(?= (?:my|our|i|this|the)\b.*?(?:\b(?:is|are|was|has|have|will)\b|\d))))[:,.]?\s+(.+)$/i.exec(s);
+  if (noted && !/^(?:to|of|if|when|what|where|who|how)\b/i.test(noted[1]!)) return plan([{ action: 'save_note', parameters: { body: noted[1]!.replace(/^./, (c) => c.toUpperCase()) } }]);
   if (/^remember to /i.test(s)) { const w = findWhen(s.replace(/^remember to /i, ''), now); return create(cleanTaskTitle(w.rest), w, true); }
   const spent = /^(?:(?:also|and) )?(?:(?:add|record|log|save|note)(?: an?| the)?(?: new)? (?:expense|spending)(?: of| for|:)?|(?:i(?:'ve| have)? )?(?:just )?(?:spent|paid)|(?:add|record|log) (?=[\d₹$€£]))\s*(.+)$/i.exec(s);
   if (spent) {
@@ -350,7 +350,7 @@ async function isKnown(question: string, d: ReadDeps, today: string): Promise<Kn
 /** About one's own tasks, money and days. "What are the tasks for the team?" in a meeting is not. */
 const MINE = /\b(?:i|my|me|mine|today|tomorrow|tonight|overdue|due)\b/i;
 /** What people in stories say to themselves. */
-const ALOUD = /^(?:oh,? |but |and )?what (?:do|did|must|should|shall|can|could|will|would|am) i (?:to )?(?:do|be doing)$/i;
+const ALOUD = /^(?:oh,? |but |and )?what (?:do|did|must|should|shall|can|could|will|would|am) i (?:to )?(?:do|be doing)(?: now| then| here)?$/i;
 /** People asking each other. Somebody who asks a phone about saved things names them. */
 const OTHERS = /\b(?:you|your|yours|yourself|we|us|he|him|his|she|her|hers|they|them|their)\b/i;
 /** Asks, as far as the words tell. What is only said near the phone mostly does not. */

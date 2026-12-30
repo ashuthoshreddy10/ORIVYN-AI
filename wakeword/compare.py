@@ -267,10 +267,10 @@ def report(out,*files):
     for want,name in (('no','refusals'),('yes','agreements')):
         for got in ('no','again','yes'): T.append(row(f'{name}, {dict(no="taken as a no",again="asked again",yes="taken as a yes")[got]}',*(f"{S[n]['confirm'].get(want,{}).get(got,0)} of {sum(S[n]['confirm'].get(want,{}).values())}" for n in N)))
     f=lambda n,w,g:(S[n]['confirm'].get(w,{}).get(g,0),max(1,sum(S[n]['confirm'].get(w,{}).values()))); pc=lambda a,b:f'{a} of {b} ({a/b:.1%})'
-    def fr(n): a,b=f(n,'yes','yes'); return pc(b-a,b)
+    def fr(n): a,b=f(n,'yes','no'); return pc(a,b) # since 30 December a spoken yes deletes nothing: the question stays, for the button
     T+=['','## False acceptance and false rejection']; head('')
     T+=[row('false acceptance: a refusal taken as permission',*(pc(*f(n,'no','yes')) for n in N)),row('false acceptance: talk or noise carried out',*(pc(sum(v[3] for z,v in S[n]['false'].items() if not z.startswith('read')),sum(v[0] for z,v in S[n]['false'].items() if not z.startswith('read'))) for n in N)),
-        row('false rejection: an agreement not taken as one',*(fr(n) for n in N)),row('false rejection: a request not carried out rightly',*(pc(sum(b-a for a,b in S[n]['kinds'].values()),sum(b for a,b in S[n]['kinds'].values())) for n in N))]
+        row('false rejection: an agreement taken as a refusal',*(fr(n) for n in N)),row('false rejection: a request not carried out rightly',*(pc(sum(b-a for a,b in S[n]['kinds'].values()),sum(b for a,b in S[n]['kinds'].values())) for n in N))]
     T+=['','## Time and memory','']
     if any(not S[n]['quiet'] for n in N): T+=['Several programs ran at once: these times cannot be compared.','']
     head('')

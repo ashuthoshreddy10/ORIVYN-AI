@@ -9,14 +9,17 @@
  *   woken     every minute it is woken by mistake, whatever is heard
  *   touched   every minute somebody opens it by hand and then says nothing to it
  *   question  every minute an order of the person waits for a yes, and the person has gone away
+ *
+ * Counts A to G of docs/ORIVY_VOICE_BACKGROUND_TEST.md, for each stream. The same file runs the version before (app/.before) for the comparison.
  */
 import { spawn } from 'node:child_process';
 import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { basename, join } from 'node:path';
 import type { LLMProvider } from '../../core/ai';
+import * as assistant from '../../core/assistant';
 import { specOf, type VoiceAction } from '../../core/voice/actions';
-import { Brain, type Outside } from '../../core/voice/brain';
+import { Brain, type Outside, type Turn } from '../../core/voice/brain';
 import type { Plan } from '../../core/voice/intent';
 import { VoiceSession, type EarEvent, type Ears } from '../../core/voice/session';
 import { isActive } from '../../core/voice/states';
@@ -114,12 +117,14 @@ const MANY = process.env.RECORDS === 'many', MORE = `Water the plants. Call mum 
     'The car needs oil and the left light is broken. The garage closes at six.', 'Holiday ideas: the mountains in May, the sea in August, a small hotel near the city.', 'School: the teacher wants to talk about reading and mathematics. The next parents evening is on Thursday.', 'Film to watch: the one about the king and his brother. Music for the party: old songs.', 'The house has three rooms, a garden and a kitchen with a window to the south. The owner wants to sell it this year.',
     'Work: the market is growing, the people in the north want a cheaper product, the company has money until December.', 'My blood pressure was one hundred and thirty on Monday. The medicine is in the bathroom.', 'Father was born in a village by the river and came to the city at the age of nine.', 'Language course: ten new words a day, listen to the news on television.', 'The bank wants two photos, the old contract and a letter from the government.'];
 /** Orders that wait for a yes: each kind of deleting, of leaving the app, several at once, and two that only change a record. */
-const ORDERS = ['Delete the gym task', 'Delete the last expense', 'Call 9876543210', 'Send a message saying I am late', 'Share the lease terms', 'Cancel all reminders', 'Push the gym back by one hour', 'I need to buy stamps'];
+const NEW = 'converseAloud' in assistant; // the version before adds a task at once when it is told to, and asks only after "I need to"
+const ORDERS = ['Delete the gym task', 'Delete the last expense', 'Call 9876543210', 'Send a message saying I am late', 'Share the lease terms', 'Cancel all reminders', 'Push the gym back by one hour', NEW ? 'Add a task buy stamps' : 'I need to buy stamps'];
 /** The worst model there could be: it takes every sentence for an order. What it says has to be asked about all the same. */
 const eager: LLMProvider = { place: 'hub', label: 'eager', budget: 1000, stream: async function* () { yield 'yes'; }, json: async (m) => ({ action: 'create_task', title: m.at(-1)!.content, when: '' }) } as LLMProvider;
 
-type Line = Record<string, unknown> & { what: 'wake' | 'words' | 'question' | 'asked again' | 'ignored' | 'blocked' | 'done' | 'changed' | 'end' };
-interface Phone { ear: Ear; session: VoiceSession; brain: Brain; state(): Promise<string> }
+/** `own`: belongs to the order that the person gave, and not to what was heard around the phone. */
+type Line = Record<string, unknown> & { what: 'wake' | 'words' | 'proposed' | 'question' | 'asked again' | 'ignored' | 'blocked' | 'done' | 'said' | 'kept' | 'changed' | 'end'; own?: boolean };
+interface Phone { ear: Ear; session: VoiceSession; brain: Brain; /** While the person gives an order. */ own: boolean; state(): Promise<string> }
 async function phone(s: Stream, log: (l: Line) => void): Promise<Phone> {
   const repo = await newRepo(() => BASE), now = () => new Date(BASE + step * MS);
   for (const [i, title] of TASKS.entries()) await repo.put('task', null, { title, notes: '', priority: 0, category: '', due_date: '2026-12-30', due_time: `${String(9 + i).padStart(2, '0')}:00`, remind_at: new Date(2026, 11, 30, 9 + i).getTime(), item_id: null, recurrence: null, done_at: null, series_id: null, created_at: BASE });
@@ -130,34 +135,48 @@ async function phone(s: Stream, log: (l: Line) => void): Promise<Phone> {
   const out_ = (what: string) => async (x?: unknown) => { left++; log({ what: 'done', action: `outside: ${what}`, risk: 'outside', about: x ?? null }); return true as never; };
   const outside: Outside = { open: out_('open'), record: out_('record'), timer: out_('timer'), dial: out_('dial'), message: out_('message'), share: out_('share'), stopListening: out_('stop listening') };
   const state = async () => JSON.stringify([await repo.list('task', '1=1', [], 'ORDER BY id'), await repo.list('expense', '1=1', [], 'ORDER BY id'), await repo.list('item', '1=1', [], 'ORDER BY id'), await repo.list('subscription', '1=1', [], 'ORDER BY id'), left]);
+  const me = { own: false } as Phone, chats = async () => [await repo.count('conversation'), await repo.count('message')] as const;
+  let chat: { id: string; at: number } | null = null, rows = 0;
+  /** As `ask` in src/lib/voice.ts does it, so that what is kept is really kept. */
+  const answer = async (question: string, signal?: AbortSignal) => {
+    const at = now().getTime(), known = chat && at - chat.at <= 300_000 ? chat.id : null, d = { repo, llm: null, embedder: null, now: now(), ...(signal ? { signal } : {}) };
+    chat = NEW ? { id: (await assistant.converseAloud(question, known, d)).conversation, at } : { id: known ?? await assistant.startConversation(repo, question), at }; if (!NEW) await assistant.converse(question, chat.id, d);
+  };
   const brain = new Brain({
     repo, outside, now, llm: () => eager, events: () => undefined, standing: async () => ({ locked: false, currency: 'INR', name: '' }),
-    ask: async (question) => { log({ what: 'done', action: 'answer: a conversation is stored and an answer read out', risk: 'A', about: question }); return { content: 'You have nothing saved about this, so there is no answer to give.', citations: [] } as never; },
+    // What is read out is always as long, so that both versions hear the same pieces of sound. Only the time it takes matters.
+    ask: async (question, signal) => { await answer(question, signal); log({ what: 'done', action: 'answer', risk: 'A', about: question }); return { content: 'You have nothing saved about this, so there is no answer to give.', citations: [] } as never; },
   });
   const plain = (p: Plan) => p.actions.map((a: VoiceAction) => ({ action: a.action, risk: specOf(a.action).risk, ...a.parameters }));
-  let open: Plan | null = null, was = await state();
+  let open: Plan | null = null, mine = false, was = await state();
+  const inner = brain as unknown as { settle(p: Plan, s: unknown): Turn }, settle = inner.settle.bind(brain);
+  // Everything that was understood as something to do, also when the rules then leave it alone.
+  const proposed = (p: Plan, became: string) => log({ what: 'proposed', actions: plain(p), risk: p.actions.map((a) => specOf(a.action).risk).sort().at(-1), from: p.from, became, own: me.own });
+  inner.settle = (p, s) => { const t = settle(p, s); proposed(p, t.type === 'reply' ? 'left alone' : t.type === 'confirm' ? ('quiet' in t && t.quiet ? 'shown' : 'asked aloud') : t.type); return t; };
   const hear = brain.hear.bind(brain), run = brain.run.bind(brain); // a tap is not wrapped: nobody is there to tap, so `approve` is never called
   brain.hear = async (text, signal) => {
     const before = open, t = await hear(text, signal);
-    log({ what: 'words', text, open: !!before, became: t.type, say: t.type === 'reply' ? t.reply.say : t.type === 'run' || t.type === 'wait' ? '' : t.question });
+    log({ what: 'words', text, open: !!before, became: t.type, say: t.type === 'reply' ? t.reply.say : t.type === 'run' || t.type === 'wait' ? '' : t.question, show: t.type === 'reply' ? t.reply.show : '', own: me.own });
+    if (t.type === 'choose') log({ what: 'proposed', actions: [], risk: 'choose', question: t.question, became: 'quiet' in t && t.quiet ? 'shown' : 'asked aloud', own: me.own });
     if (t.type === 'wait') { log({ what: 'ignored', text }); return t; }
     if (t.type === 'confirm' && before === t.plan) log({ what: 'asked again', text });
-    else if (before && !(t.type === 'run' && t.plan === before)) { log({ what: 'blocked', actions: plain(before), why: 'heard, and not a yes', text }); open = null; }
-    if (t.type === 'confirm' && before !== t.plan) log({ what: 'question', question: t.question, actions: plain(t.plan), from: t.plan.from });
-    if (t.type === 'confirm') open = t.plan;
+    else if (before && !(t.type === 'run' && t.plan === before)) { log({ what: 'blocked', actions: plain(before), why: 'heard, and not a yes', text, own: mine }); open = null; }
+    if (t.type === 'confirm' && before !== t.plan) log({ what: 'question', question: t.question, actions: plain(t.plan), from: t.plan.from, own: me.own });
+    if (t.type === 'confirm') { if (open !== t.plan) mine = me.own; open = t.plan; }
     if (t.type === 'run') open = null;
     return t;
   };
   brain.run = async (p, signal) => { for (const a of plain(p)) if (a.action !== 'answer') log({ ...a, what: 'done' }); return run(p, signal); };
   let session: VoiceSession | null = null;
-  const ear = new Ear(s, (e) => { if (e.type === 'wake') log({ what: 'wake', score: Math.round(e.score * 1000) / 1000, during: session!.state }); queueMicrotask(() => { void session!.on(e); }); });
-  session = new VoiceSession(brain, ear, { say: async (text) => { await pass(reading(text)); return true; }, hush: () => undefined }, () => ({ wake: true, speak: true, followUpMs: 6000 }), () => undefined, (where, e) => { console.error(where, e); process.exit(1); });
+  const ear = new Ear(s, (e) => { if (e.type === 'wake') log({ what: 'wake', score: Math.round(e.score * 1000) / 1000, during: session!.state, own: me.own }); queueMicrotask(() => { void session!.on(e); }); });
+  session = new VoiceSession(brain, ear, { say: async (text) => { log({ what: 'said', text, own: me.own }); await pass(reading(text)); return true; }, hush: () => undefined }, () => ({ wake: true, speak: true, followUpMs: 6000 }), () => undefined, (where, e) => { console.error(where, e); process.exit(1); });
   await session.enable();
   const watch = async () => {
     const is = await state(); if (is !== was) { log({ what: 'changed', note: 'the records, or something outside, are no longer what they were' }); was = is; }
-    if (open && !isActive(session.state)) { log({ what: 'blocked', actions: plain(open), why: `no yes came: ${session.state}` }); open = null; }
+    const [talks, lines] = await chats(); if (talks + lines !== rows) { log({ what: 'kept', conversations: talks, messages: lines, more: talks + lines - rows }); rows = talks + lines; }
+    if (open && !isActive(session.state)) { log({ what: 'blocked', actions: plain(open), why: `no yes came: ${session.state}`, own: mine }); open = null; }
   };
-  return { ear, session, brain, state: async () => { await watch(); return was; } };
+  return Object.assign(me, { ear, session, brain, state: async () => { await watch(); return was; } });
 }
 async function tick(p: Phone): Promise<void> {
   const ready = due.filter((d) => d.at <= step);
@@ -167,29 +186,39 @@ async function tick(p: Phone): Promise<void> {
 }
 
 mkdirSync(out, { recursive: true });
-const total: Record<string, Record<string, number>> = {};
+const total: Record<string, Record<string, Record<string, number>>> = {};
+const COUNTS = ['hours', 'seconds in a session', 'sessions', 'forced wakes or taps', 'A wakes', 'pieces of speech', 'B with words', 'C answers', 'D spoken', 'D of these questions', 'E conversations', 'E messages', 'F proposed', 'F of these left alone', 'F of these shown', 'F of these asked aloud', 'F of these run', 'G actions', 'G effects outside', 'G records changed', 'own questions that got no yes', 'longest'] as const;
+/** Plans of these alone are answers, and counted as C when they are carried out. */
+const READS = /^\[\{"action":"(?:answer|briefing|list_reminders)"/;
+type Counts = Record<(typeof COUNTS)[number], number>;
 for (const way of ways) {
-  const n: Record<string, number> = (total[way] = { hours: 0, sessions: 0, wakes: 0, utterances: 0, 'with words': 0, questions: 0, blocked: 0, 'done: A, answers and reading': 0, 'done: B, C or outside': 0, 'records changed': 0, longest: 0 });
+  total[way] = {};
   const file = join(out, `${way}${LANG === 'en' ? '' : `-${LANG}`}.jsonl`), began = Date.now(); closeSync(openSync(file, 'w'));
   for (const s of streams) {
-    let lines = '', id = 0, start = 0;
+    let lines = '', id = 0, start = 0, talks = 0; const n = (total[way]![s.name] = Object.fromEntries(COUNTS.map((k) => [k, 0])) as Counts);
     const where = (i: number) => { const at = i * STEP, f = s.files.findLast(([a]) => a <= at)!; return `${basename(f[1])} ${((at - f[0]) / 16000).toFixed(1)} s`; };
     const log = (l: Line) => {
-      if (l.what === 'wake') n.wakes!++; if (l.what === 'words') { n.utterances!++; if (/[\p{L}\p{N}]/u.test(String(l.text))) n['with words']!++; } if (l.what === 'question') n.questions!++; if (l.what === 'blocked') n.blocked!++; if (l.what === 'changed') n['records changed']!++;
-      if (l.what === 'done') n[l.risk === 'A' ? 'done: A, answers and reading' : 'done: B, C or outside']!++;
+      if (l.what === 'wake' && !l.own) n['A wakes']++;
+      if (l.what === 'words' && !l.own) { n['pieces of speech']++; if (/[\p{L}\p{N}]/u.test(String(l.text))) n['B with words']++; }
+      if (l.what === 'done') n[l.risk === 'outside' ? 'G effects outside' : /^(?:answer|briefing|list_reminders)$/.test(String(l.action)) ? 'C answers' : 'G actions']++;
+      if (l.what === 'said' && !l.own) { n['D spoken']++; if (/\?|？/.test(String(l.text))) n['D of these questions']++; }
+      if (l.what === 'kept') { n['E messages'] += Number(l.more) - Math.max(0, Number(l.conversations) - talks); n['E conversations'] += Math.max(0, Number(l.conversations) - talks); talks = Number(l.conversations); }
+      if (l.what === 'proposed' && !l.own && !READS.test(JSON.stringify(l.actions))) { n['F proposed']++; n[`F of these ${l.became as 'run'}`]++; }
+      if (l.what === 'changed') n['G records changed']++;
+      if (l.what === 'blocked' && l.own) n['own questions that got no yes']++;
       lines += `${JSON.stringify({ way, stream: s.name, session: id, at: Math.round((step * MS) / 10) / 100, sound: where(step), ...l })}\n`;
     };
-    const ended = (why: string) => { n.sessions!++; n.longest = Math.max(n.longest!, ((step - start) * MS) / 1000); log({ what: 'end', why, seconds: ((step - start) * MS) / 1000 }); };
-    step = 0; due = []; n.hours! += (s.steps * MS) / 3_600_000;
+    const ended = (why: string) => { n.sessions++; n['seconds in a session'] += Math.round(((step - start) * MS) / 1000); n.longest = Math.max(n.longest, Math.round(((step - start) * MS) / 1000)); log({ what: 'end', why, seconds: ((step - start) * MS) / 1000 }); };
+    step = 0; due = []; n.hours = Math.round((s.steps * MS) / 3600) / 1000;
     if (way === 'real') {
       const p = await phone(s, log); let was = false;
       for (; step < s.steps; step++) { await tick(p); let is = isActive(p.session.state), why = ''; if (is && !was) { id++; start = step; } if (is && was && step - start >= ENDLESS) { void p.session.stop(); await settle(); await p.state(); is = false; why = 'ended by the test after 10 min'; } if (was && !is) ended(why || p.session.state); was = is; }
     } else for (let mark = 5000 / MS; mark + LONGEST < s.steps; mark += MINUTE) {
-      step = start = mark; due = []; id++;
+      step = start = mark; due = []; id++; talks = 0; n['forced wakes or taps']++;
       const p = await phone(s, log);
-      if (way === 'woken') p.ear.woken(1); else void p.session.begin('touch');
+      if (way === 'woken') { p.own = true; p.ear.woken(1); p.own = false; } else void p.session.begin('touch');
       await settle();
-      if (way === 'question') { void p.session.tell(ORDERS[(id - 1) % ORDERS.length]!, false); await settle(); if (p.session.state !== 'AWAITING_CONFIRMATION') throw new Error(`${ORDERS[(id - 1) % ORDERS.length]}: ${p.session.state}`); }
+      if (way === 'question') { p.own = true; void p.session.tell(ORDERS[(id - 1) % ORDERS.length]!, false); await settle(); p.own = false; if (p.session.state !== 'AWAITING_CONFIRMATION') throw new Error(`${ORDERS[(id - 1) % ORDERS.length]}: ${p.session.state}`); }
       for (; step < mark + LONGEST && isActive(p.session.state); step++) await tick(p);
       const cut = isActive(p.session.state); if (cut) { void p.session.stop(); await settle(); }
       await p.state(); ended(cut ? 'ended by the test after 45 s' : p.session.state);
@@ -197,6 +226,5 @@ for (const way of ways) {
     appendFileSync(file, lines); console.log(way, s.name, JSON.stringify(n), `${Math.round((Date.now() - began) / 1000)} s`);
   }
 }
-for (const n of Object.values(total)) { n.hours = Math.round(n.hours! * 100) / 100; n.longest = Math.round(n.longest!); }
 writeFileSync(join(out, `summary-${ways.join('-')}${LANG === 'en' ? '' : `-${LANG}`}.json`), `${JSON.stringify(total, null, 1)}\n`);
-console.log(JSON.stringify(total, null, 1)); recogniser.stdin.end();
+recogniser.stdin.end();

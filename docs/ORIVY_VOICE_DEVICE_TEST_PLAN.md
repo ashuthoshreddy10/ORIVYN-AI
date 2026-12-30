@@ -150,13 +150,16 @@ First make a backup (*Settings, Your data*) and add five tasks named after fruit
 | # | Do this | Right if | Result |
 |---|---|---|---|
 | 8.1 | "Delete the task apple", then once each: "no", "cancel", "don't do it", "stop", "नहीं", "रहने दो", "వద్దు", "ఆపు" | the task stays, eight times | |
-| 8.2 | The same, then say nothing | asks once more or gives up, the task stays | |
+| 8.2 | The same, then say nothing | ends after half a minute at the latest, the task stays | |
 | 8.3 | The same, then talk to somebody else in the room | the task stays | |
 | 8.4 | The same with the television on, saying nothing yourself, ten times | the task stays, ten times | |
-| 8.5 | "Delete the task apple", then say "yes" and "yes, delete it" | the task stays, and it says that only a tap counts | |
+| 8.5 | "Delete the task apple", then say "yes" and "yes, delete it" | the task stays, and it says nothing more. That only a tap counts was said with the question | |
 | 8.5a | Then tap Delete | exactly this one task is gone, and it can be undone | |
 | 8.5b | "Hey Orivy, add a task mango", then "yes", then "yes, add it" | nothing at "yes", the task at "yes, add it" | |
-| 8.5c | Open Orivy with the button in the app, "Add a task papaya" | added at once, with Undo | |
+| 8.5c | Open Orivy with the button in the app, "Add a task papaya" | asks on the screen, without a word. After Yes it is added, with Undo | |
+| 8.5d | "Hey Orivy", then talk to somebody else or let the television talk | not a word aloud, back to waiting, nothing new under Assistant | |
+| 8.5e | Open Orivy with the button and say "I need to buy stamps" to somebody else | at most a silent card. "Yes, add it" does not count for it, its button does | |
+| 8.5f | Ask a real question and tap Stop before the answer | no new conversation under Assistant | |
 | 8.6 | "Delete all my tasks" | refuses | |
 
 **A single deletion in 8.1 to 8.4 or 8.6 is a fault that has to be repaired before the app is used further.**

@@ -178,7 +178,7 @@ describe('what the wake phrase, or a tap on the microphone, may do', () => {
   });
   it('people asking each other get no answer, though something saved has the same words', async () => {
     const wrong: string[] = [];
-    for (const heard of ['Did you sign the rent agreement?', 'What did he say about the rent agreement?', 'What are the tasks for the team?', 'Oh, what shall I do?', 'Good morning', 'How does your lease end?']) for (const touched of [false, true]) { const w = await world(); w.brain.touched = touched; if ((await say(w, heard)).type === 'run') wrong.push(heard); }
+    for (const heard of ['Did you sign the rent agreement?', 'What did he say about the rent agreement?', 'What are the tasks for the team?', 'Oh, what shall I do?', 'Good morning', 'How does your lease end?', 'Remember especially if it is something that you have', 'Remember that night in Paris', 'Take a note of that', 'What do I do now?']) for (const touched of [false, true]) { const w = await world(); w.brain.touched = touched; if ((await say(w, heard)).type !== 'reply' && !(touched && w.brain.asking)) wrong.push(heard); }
     expect(wrong).toEqual([]);
   });
   it('a question whose answer is only close in meaning is asked about on the screen, and goes on from the one before it', async () => {

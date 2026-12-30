@@ -50,7 +50,7 @@ Per hour of talk, television or music **without a pause**, which is much more th
 
 15 against 21 may be chance. But made strict enough to wake by mistake as rarely as the present ones (13 times), the retrained networks keep only their gain with a television and with people talking, and lose some with noise. More real voices from India are the way on; see `wakeword/README.md`.
 
-Of short phrases made to sound alike ("hey Ivy", "hey already", or the phrase broken off), 7 % wake it, in both versions. A false wake opens the microphone for a few seconds, shows it, and ends by itself when no request follows. Nothing is saved from it.
+Of short phrases made to sound alike ("hey Ivy", "hey already", or the phrase broken off), 7 % wake it, in both versions. A false wake opens the microphone for a few seconds, shows it, and ends by itself when no request follows. **This page said here that nothing is saved from it. That was wrong when people talk or a television runs:** until 30 December the app then answered what it heard and kept it as chats ([measured](ORIVY_VOICE_BACKGROUND_TEST.md)).
 
 ### Rounds of training
 
@@ -114,7 +114,7 @@ The rows above were run again with build 5, and these are new. Everything on the
 | Restart, three times in a row | Says that it is off; opening ORIVYN brings it back |
 | Notification compared with the real microphone, after opening ORIVYN twelve times | The same every time |
 | "Interrupt" while it speaks | Silent within a second |
-| A spoken "yes" after "Delete the task?" | Deleted, four of four |
+| A spoken "yes" after "Delete the task?" | Deleted, four of four. **No longer so since 30 December:** only the button deletes. Not run on an emulator since |
 | As the phone's assistant, without listening in the background: leaving ORIVYN while it waits, and in the middle of a request | The microphone closes, both times |
 | A request to the assistant's panel | Carried out |
 

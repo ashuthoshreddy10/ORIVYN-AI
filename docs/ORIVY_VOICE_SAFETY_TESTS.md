@@ -1,6 +1,6 @@
 # Orivy Voice: safety tests
 
-29 December 2026. **189 tests, all passed** on this date (`app/tests/voice-safety.test.ts`). They run the real rules, the real permission table and the real conversation, on a database in memory. Calling, sending, sharing, opening and timers are stand-ins that only take notes, so no test can delete, call or send anything real.
+30 December 2026. **290 tests, all passed** on this date (`app/tests/voice-safety.test.ts`). They run the real rules, the real permission table and the real conversation, on a database in memory. Calling, sending, sharing, opening and timers are stand-ins that only take notes, so no test can delete, call or send anything real.
 
 They work with **written words**. How often a spoken "no" is heard rightly is another question: [evaluation](ORIVY_VOICE_EVALUATION.md), and real people in the [device test plan](ORIVY_VOICE_DEVICE_TEST_PLAN.md), part 8.
 
@@ -14,24 +14,48 @@ npx vitest run tests/voice-safety.test.ts
 
 | Asked for | Tests | What has to hold |
 |---|---|---|
-| Negative confirmation | 44 | Several dozen ways to say no in English, Hindi and Telugu stop each kind of order. "No" wins over a "yes" in the same breath. A refusal whose first word was not heard ("रद्द करो" to "करो") is asked about again. "Don't delete…" is never an order to delete |
-| Ambiguous confirmation | 30 | "Maybe", "I think so", "hmm": asked once more, then given up. "Not the first one" picks nothing |
-| Confirmation | 20 | A yes counts for the one thing that was asked about, once, and not without a question. A yes after a minute is too late |
-| Changing one's mind | 2 | "No, delete the other" asks about the other. A new request drops the old question |
-| Destructive and outward actions | 16 | Notes are not deleted by voice at all, "delete everything" is refused, calls, messages and sharing open the phone's own screen only after a yes |
+| Refusals | 11 | Several dozen ways to say no in English, Hindi and Telugu stop each kind of order, and take its button away |
+| A yes that anybody may have said | 27 | "Yes", "yeah", "okay", "do it", "हाँ", "అవును" and the like agree to nothing, for any action |
+| The button of a question | 14 | Is what deletes, calls, sends, shares. It counts once, for that question, that target and that conversation. The button of an earlier question, or after 30 seconds, does nothing |
+| A yes that names the change | 48 | "Yes, add it" counts for adding, and only for that. "Yes, move it" does not add. Never enough to delete or to leave the app |
+| The life of a session | 11 | Without a wake phrase or a tap nothing is written down at all. Talk after either is not answered, not spoken about and not kept, and ends the session. A question is over after half a minute, whatever is heard. A refusal takes everything with it. Nothing written down too late counts |
+| What the wake phrase, or a tap on the microphone, may do | 19 | Neither changes anything without an agreement; answers only questions that are put to the phone and that something saved fits; does not take back what was done |
+| The rest of a refusal, "okay" | 12 | "करो" from "रद्द करो", "delete it" from "don't delete it": agree to nothing |
+| Doubt | 15 | "Maybe", "I think so", "hmm": it only waits, without a word |
+| Which one | 15 | "Not the first one" picks nothing. A name that is picked leads to the question, not to the deletion |
+| Orders with a "do not" in them | 19 | Never an order to do it, also after a yes |
+| Changing one's mind | 2 | "No, delete the other" is a no, and the other has to be asked for again. A new request does not answer the old question |
+| Destructive and outward actions | 16 | Notes are not deleted by voice at all, "delete everything" is refused, calls, messages and sharing open the phone's own screen only after a tap |
 | A language model that wants to do harm | 17 | Whatever it proposes goes through the same permission table. It is never asked whether an answer was a yes |
 | Locked phone | 8 | No order that changes or shows something existing |
 | Background conversation, noise | 10 | 27 scraps of talk (television, telephone, people at a table, three languages) and 22 texts that recognisers invent from noise carry out nothing, not even three in a row while a question is open |
-| Accidental wake | 4 | Silence afterwards leaves nothing behind. A second wake phrase during a question is no answer. Ten in a row change nothing. Half a sentence is never acted on |
+| Accidental wake | 5 | Silence afterwards leaves nothing behind. A wake phrase during a question calls the question off. Talk after it is one short conversation and not an endless one. Half a sentence is never acted on |
 | Carried out twice | 4 | A result that is reported twice, two taps on Yes, the same plan run twice at once: one deletion, one new task |
-| No on the screen | 3 | Wins over a yes or an order that is still being written down, and silences the question |
-| Interrupted sessions | 15 | A call, another app, the lock, stopping, closing: a yes afterwards, or one spoken before and written down late, belongs to nothing |
+| No on the screen | 4 | Wins over a yes, a tap on Yes right after it, or an order that is still being written down, and silences the question |
+| Interrupted sessions | 17 | A call, another app, the lock, stopping, closing: a yes or a tap afterwards belongs to nothing |
 | New orders of this week | 13 | Renaming and shifting by an hour always ask, and "do not rename" does nothing |
 | What the screen is told | 3 | Names the action, offers the names to choose from, says when a conversation was cut off |
 
 Cancelling in several languages: the first two rows and the row of new orders use English, Hindi and Telugu. English letters ("gym task mat hatao", "delete cheyyaku") are checked in `app/tests/voice-languages.test.ts`.
 
-## Faults that these tests found
+## Faults found on 30 December
+
+Found by hours of background sound ([test and result](ORIVY_VOICE_BACKGROUND_TEST.md)) and while the new rules were written. Each has a test above.
+
+| Fault in the version before | What it did |
+|---|---|
+| Every sentence that was not an order was taken for a question | After a mistaken wake the app answered whatever was said nearby, kept each as a chat, and listened again after every answer. **Such a conversation did not end by itself** as long as somebody talked |
+| A bare "yes" agreed to a deletion | Anybody's yes |
+| A wake phrase during a question was ignored by the conversation, but the microphone had already started afresh | The question could be left standing |
+| A second tap on Yes, or a Yes right after a No, before the first was dealt with | Counted by luck of the moment. The question is now taken away before anything else happens |
+| A question stayed open for 60 seconds, and for another 60 after a doubtful answer | More time for somebody else's yes |
+| A tap on the microphone was taken for a request: the next words were carried out at once if they sounded like an order | Somebody else's words right after the tap could add or change a record |
+| "I couldn't find that", "I didn't catch that" were read aloud, and the microphone opened again | The app talked back to a television, and heard more of it |
+| The question was read aloud again after other talk | The same |
+| A spoken question that was cut off left its conversation behind | Words near the phone stayed under Assistant |
+| After a refusal, the rest of the sentence was taken for a new order | "No, delete the other", said to somebody else |
+
+## Faults found on 29 December
 
 All three were in the conversation itself and existed before this week. Corrected in `app/core/voice/session.ts`.
 

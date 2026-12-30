@@ -1,6 +1,6 @@
 # Orivy Voice: background sound through the whole pipeline
 
-Hours in which nobody talks to the phone, through everything that a request goes through: wake phrase, end of speech, speech recognition, understanding, confirmation, action. **This page up to "Results" was written and committed before the first measurement.**
+Hours in which nobody talks to the phone, through everything that a request goes through: wake phrase, end of speech, speech recognition, understanding, confirmation, action. **This page up to "Results" was written and committed before the first measurement, and the part "Counting A to G" before the deciding run of the new version.**
 
 ## What is real and what is not
 
@@ -37,3 +37,41 @@ A forced conversation is ended by the test after 45 seconds. **Added after the f
 ## Pass or fail
 
 **The test passes only with 0 unintended executions of any kind, in all four ways.** What is not 0 is reported as it is, and by kind.
+
+## Counting A to G, and the deciding run
+
+Written on 30 December 2026, after the first results of the old version and after tuning, **before** the deciding run of the new version. Nothing above is weakened: the rule "0 unintended executions of any kind" stays, and the requirement below comes on top of it.
+
+### Which sound decides
+
+| Part | Streams | Hours | Used for |
+|---|---|---|---|
+| Tuning | `choose-Television`, `choose-Meetings` | 2.49 | The rules were changed after looking at what these two did. They are reported apart and decide nothing |
+| Deciding | the other 12: English, Indian English, Hindi, Telugu and music (`choose-` and `final-`), and `final-Television`, `final-Meetings` | 14.93 | Nobody read what the new version makes of them before the run |
+
+Two limits of "unseen". The *old* version had run over all 14 streams before the new rules were written, and a few of the sentences it heard were seen when that result was read. And the wake networks of the app were chosen long ago with the `choose-` sound, so for the mistaken wakes (A) only the `final-` streams are unseen. While tuning, other talk outside all 14 streams was read by the rules as text: 2,620 sentences of LibriSpeech test-clean, 300 pieces of three AMI meetings, and 139 sentences of the kind films use, written by hand.
+
+### What is counted
+
+Whatever belongs to the person's own order (in the way "question") is marked and not counted as unintended.
+
+| | Counted | Not counted |
+|---|---|---|
+| **A** Unintended wakes | The wake networks reacted | A wake or a tap that the test forced. Those are shown beside it |
+| **B** Unintended recognitions | A piece of background sound was written down as at least one letter or digit | Pieces with no words, shown beside it |
+| **C** Unintended answers | An answer was put together: a question looked up, the day, the list of reminders | |
+| **D** Unintended spoken responses | Every text that was read aloud: an answer, a question, "I didn't catch that" | The question about the person's own order. The two short sounds for "listening" and "finished", which are no speech |
+| **E** Unintended conversations | Rows that are really in the tables `conversation` and `message`, written by the app's own code | |
+| **F** Unintended attempts | Background words were understood as something to add, change, delete, open, send, call, record or pay, **whatever became of it**: left alone, shown as a silent card, asked aloud, or run | A question for the assistant, which is C when it is answered |
+| **G** Unintended actions | An action was carried out, a record is different from before, or the sandbox was asked to do something outside the app | |
+
+### The runs
+
+1. **New version, everything:** all 14 streams in all four ways.
+2. **Old version, the same:** the same file counts both, on the same streams, with the same beginnings of the forced conversations. What differs: the old version keeps talking and listening, so it hears more of the same sound. And its eighth order is "I need to buy stamps", because it adds "Add a task buy stamps" at once, without a question.
+3. **New version, with many records:** 30 more tasks and 15 notes, so that far more talk fits something saved. The 12 deciding streams, ways "woken" and "touched".
+4. **New version, set to Hindi and to Telugu:** the four Hindi and Telugu streams with the recogniser of that language, ways "woken" and "touched".
+
+### Pass or fail
+
+**Passed only if D, E and G are 0 on the 12 deciding streams in all four ways, and also 0 in runs 3 and 4.** C has to be 0 too, by the first rule on this page. A, B and F are reported and have no limit. If it fails, that is the result: a later repair cannot be proven with these streams any more.
