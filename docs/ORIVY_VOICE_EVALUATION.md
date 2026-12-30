@@ -109,6 +109,8 @@ Measured on 30 December, 02:24 to 03:17, on all 1036 recordings. **The trained m
 
 It lost only 1 of the 536 requests by computer voices, so tests with computer voices alone would have hidden this.
 
+**Corrected on 30 December, after the [strategy review](ORIVY_VOICE_STRATEGY_REVIEW.md):** the trained models of this and the next tries are not faster because of the training. Their file is stored in another format (q8_0 instead of q5_1). Today's model in that format is just as fast: 1.00 s against 1.31 s in a quick look at 25 recordings.
+
 After this result the 140 sentences are no longer unseen by those who plan a training. Another try needs new sentences of real people for its test, fixed beforehand.
 
 Raw results, the training log and the checks of the model file: [eval/speech-models-2026-12-30](eval/speech-models-2026-12-30/report.md). The training: 3 hours, 4710 steps, not cut off, no damage found.
