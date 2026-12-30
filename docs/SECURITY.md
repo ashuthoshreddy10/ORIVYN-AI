@@ -37,7 +37,7 @@ The export is a plain zip on purpose, so other programs can read it. The app say
 Until 31 December 2026 a phone that had not heard of a deletion could bring words of the note back to the hub, where no screen showed them (audit finding 12). **Every hub and phone with an older version still has this gap until it is updated.** Update the hub first.
 
 1. The phone empties the note, its passages with their search data, suggestions, details, files and mentions. It removes answers that were made from it, and names that no other note mentions. Changes to these that still wait to be sent are dropped.
-2. What stays is a mark: the id, the ids of what it belonged to, and the time of the deletion. No words, titles or names.
+2. What stays is a mark: the id, the ids of what it belonged to, and the time of the deletion. No words, titles or names. Some of these ids are calculated from words, though, and [allow a guess to be checked](#ids-that-are-calculated-from-words).
 3. The hub does the same, and sends the marks to every phone, whenever that phone comes back.
 4. From then on neither the hub nor a phone takes anything that belongs to the note: not from a phone that was away, not a second time, not in another order, not from work that was still going on, not from a backup of the phone. **No clock is asked.** A phone whose clock is wrong by years cannot bring a note back.
 5. **The marks are kept for as long as the account exists**, on a phone until it is emptied. There is no date after which they go, because a phone may have been away for any length of time.
@@ -52,19 +52,39 @@ Until 31 December 2026 a phone that had not heard of a deletion could bring word
 
 A recovered text may contain parts of the deleted note, and the app says so before it is restored. The note that is made of it has an id of its own; the deleted one stays deleted.
 
-The phones' clocks decide only which of the two rows applies. If a clock is wrong, a text from before the deletion may be kept aside on the phone it was written on, or one from after it may be lost. Neither can bring the note back.
+**A recovered text can be lost for good.** It is on that phone only. No backup or export includes it, neither the hub's nor one made on the phone. If ORIVYN is removed, its data is erased, or the phone is lost or reset before the text is restored, nobody has it any more. The app says so where it shows the text, and before it erases the phone. Once restored, it is a note like any other: synced, searched, and part of backups and exports from then on.
+
+**What a wrong clock can do.** The phones' clocks decide only which of the two rows applies. They never decide whether the deleted note comes back.
+
+| Wrong clock | Written before the deletion | Written after it |
+|---|---|---|
+| None, or both phones equally fast | Goes with the note | Kept as a recovered text |
+| The writing phone is ahead, or the deleting phone is behind | *Kept as a recovered text, by mistake* | Kept as a recovered text |
+| The writing phone is behind, or the deleting phone is ahead | Goes with the note | ***Lost*, by mistake, and the app does not say so** |
+
+The difference between the clocks has to be larger than the time between the edit and the deletion. If both clocks are behind, either mistake is possible.
 
 ### Names, and answers
 
 - A name of a person, organisation or place goes with the last note that mentions it, on the phone and the hub. If another note has it, it stays. A later note can have the name again.
-- What stays of a name is its id, on the hub and in the marks. The id is calculated from the name: it does not show the name, but someone who has the database can check a guess against it.
 - An answer goes with every note that was given to the model for it, whether it cites the note or not, and so do answers that build on such an answer. The questions stay.
 - Answers from before this version recorded only what they cite. One that used a note without citing it cannot be found and stays.
 - An answer that only lists tasks, expenses or subscriptions you accepted stays, as these do.
 
+### Ids that are calculated from words
+
+Two phones that read the same note have to arrive at the same records. So the ids of these are the first 16 bytes of a SHA-256 hash, without a secret key, and they stay in the marks:
+
+- a person, organisation or place: from its type and name;
+- a mention: from the note's id and the id of the name;
+- a detail that was found, such as a date, an amount or a number: from the note's id and the value;
+- a suggested task: from the note's id and its title.
+
+An id does not show the words. But someone who has the database of the hub, a backup of it, or the opened database of a phone can calculate the id of a guess and compare. **For anything short this finds the value at once:** in a test a four-digit code of a deleted note was found among all 10,000 possible ones in 22 milliseconds. Long and unusual texts cannot be found this way. Deleting the account removes the marks from the hub, though not from its backups. This is not solved yet: [issue 5](https://github.com/ashuthoshreddy10/ORIVYN-AI/issues/5) weighs the ways to do it.
+
 ### Copies that remain
 
-- **Backups of the hub keep the note for about five weeks**, and longer if the hub is switched off for a while, since old backups go when new ones are made. Copies you put on another disk stay until you delete them. After [restoring one](DEPLOYMENT.md#back-up-and-restore), deletions made since have to be sent again.
+- **Backups of the hub keep the note for about five weeks**: the newest 7 are kept, and before them one for each of 4 weeks. It takes longer if the hub is switched off for a while, since old backups go when new ones are made. Copies you put on another disk stay until you delete them. After [restoring one](DEPLOYMENT.md#back-up-and-restore), deletions made since have to be sent again.
 - **Backups and exports of the phone** that you saved keep what was in them. A backup that is restored on a phone without the hub brings the note back there, until that phone connects.
 - **Older versions.** An older app keeps names, and its own answers that quote the note, until it is updated. It has no recovered texts: with a new hub, words that someone writes in the note after its deletion are lost. An older hub still stores what phones send, and makes a "(conflicted copy)" note of such words, for all phones to see.
 - **Copies are notes of their own.** When two phones change a note at the same time, the hub keeps both versions, one as "(conflicted copy)". That copy, and any that an older hub made, stays when the original is deleted, because you may want to keep just that one. Delete it by hand.
