@@ -111,12 +111,14 @@ export function extractionPrompt(text: string, capturedAt: number) {
     { role: 'user' as const, content: `Capture date: ${isoDate(d)} (${d.toLocaleDateString('en-US', { weekday: 'long' })})\n\n<text>\n${body}\n</text>` }];
 }
 
-/** How often the model failed on a note since the app started. Those notes wait behind the others, so that one of them cannot stop the rest. */
+/** How often a model failed on a note or a passage since the app started. Those wait behind the others, so that one of them cannot stop the rest. */
 const failed = new Map<string, number>();
+const tries = (x: { id: string }) => failed.get(x.id) ?? 0;
+const fairly = (a: { id: string }, b: { id: string }) => tries(a) - tries(b);
+
 /** Second pass with a language model for items only the rules have read. Newest first; stops at the first failure. */
 export async function enrich(repo: Repo, llm: LLMProvider, max = 5): Promise<number> {
-  const tries = (i: { id: string }) => failed.get(i.id) ?? 0;
-  const waiting = (await repo.db.all<{ id: string }>("SELECT id FROM item WHERE deleted = 0 AND status = 'ready' AND engine IS NULL AND extraction IS NULL ORDER BY created_at DESC")).sort((a, b) => tries(a) - tries(b));
+  const waiting = (await repo.db.all<{ id: string }>("SELECT id FROM item WHERE deleted = 0 AND status = 'ready' AND engine IS NULL AND extraction IS NULL ORDER BY created_at DESC")).sort(fairly);
   let n = 0;
   for (const { id } of waiting.slice(0, max)) {
     const i = await repo.get('item', id);
@@ -144,11 +146,16 @@ export const embedText = (title: string, text: string): string => (title && !/\.
 /** Passages without numbers for search by meaning, or with those of a model that is no longer in use. */
 export const TO_EMBED = 'embedding IS NULL OR embed_model IS NOT ?';
 export async function embedPending(repo: Repo, e: EmbeddingProvider, max = 64): Promise<number> {
-  const rows = await repo.list('chunk', TO_EMBED, [e.model], `ORDER BY created_at DESC LIMIT ${max}`);
+  const waiting = (await repo.db.all<{ id: string }>(`SELECT id FROM chunk WHERE deleted = 0 AND (${TO_EMBED}) ORDER BY created_at DESC`, [e.model])).sort(fairly).slice(0, max);
+  const all = new Map((await repo.list('chunk', `id IN (${waiting.map(() => '?').join(',')})`, waiting.map((c) => c.id))).map((c) => [c.id, c])), rows = waiting.flatMap((c) => all.get(c.id) ?? []);
   const titles = new Map((rows.length ? await repo.list('item', `id IN (${[...new Set(rows.map((c) => c.item_id))].map(() => '?').join(',')})`, [...new Set(rows.map((c) => c.item_id))]) : []).map((i) => [i.id, i.title]));
-  for (let i = 0; i < rows.length; i += 16) {
-    const batch = rows.slice(i, i + 16), vectors = await e.embed(batch.map((c) => embedText(titles.get(c.item_id) ?? '', c.text)), false);
+  for (let i = 0; i < rows.length;) {
+    // One that failed before goes alone. In company it would take the others down with it.
+    const batch = rows.slice(i, i + (tries(rows[i]!) ? 1 : 16)).filter((c, j) => !j || !tries(c));
+    let vectors: string[];
+    try { vectors = await e.embed(batch.map((c) => embedText(titles.get(c.item_id) ?? '', c.text)), false); } catch (x) { for (const c of batch) failed.set(c.id, tries(c) + 1); throw x; }
     await repo.tx(async (t) => { for (const [j, c] of batch.entries()) if ((await t.get('chunk', c.id))?.text === c.text) await t.put('chunk', c.id, { embedding: vectors[j]!, embed_model: e.model }); });
+    i += batch.length;
   }
   return rows.length;
 }

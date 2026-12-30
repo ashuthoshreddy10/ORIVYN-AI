@@ -74,6 +74,17 @@ def pack(vec: list[float]) -> str:
     return base64.b64encode(bytes(int(round(x / norm / top * 127)) & 0xFF for x in vec)).decode()
 
 
+async def _vectors(http: httpx.AsyncClient, texts: list[str]) -> list[str]:
+    s = settings()
+    r = await http.post(f"{s.embed_url}/embeddings", json={"model": s.embed_model, "input": texts}, headers=_headers() if s.is_external(s.embed_url) else {})
+    if r.status_code == 400 and len(texts) > 1:  # one of them is too long for the model: the others must not wait for it
+        return [v for t in texts for v in await _vectors(http, [t])]
+    if r.status_code == 400 and len(texts[0]) > 100:  # numbers and emoji take a token each; its beginning is enough to find it
+        return await _vectors(http, [texts[0][:len(texts[0]) // 2]])
+    r.raise_for_status()
+    return [pack(d["embedding"]) for d in sorted(r.json()["data"], key=lambda d: d["index"])]
+
+
 async def embed(texts: list[str], query: bool = False) -> list[str]:
     s = settings()
     if not s.embed_url:
@@ -83,9 +94,7 @@ async def embed(texts: list[str], query: bool = False) -> list[str]:
         async with httpx.AsyncClient(timeout=httpx.Timeout(120, connect=5)) as http:
             for i in range(0, len(texts), 16):
                 batch = [EMBED_PREFIX.get(s.embed_model, ("", ""))[0 if query else 1] + t[:1500] for t in texts[i:i + 16]]
-                r = await http.post(f"{s.embed_url}/embeddings", json={"model": s.embed_model, "input": batch}, headers=_headers() if s.is_external(s.embed_url) else {})
-                r.raise_for_status()
-                out += [pack(d["embedding"]) for d in sorted(r.json()["data"], key=lambda d: d["index"])]
+                out += await _vectors(http, batch)
     except (httpx.HTTPError, KeyError, ValueError) as e:
         raise AIUnavailable(type(e).__name__) from e
     return out

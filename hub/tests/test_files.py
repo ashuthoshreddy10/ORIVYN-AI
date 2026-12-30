@@ -311,6 +311,27 @@ async def test_reading_again_with_more_text_reaches_every_phone(ana, no_ai, monk
     assert await read("j ", "k ") == ["j", "k"]
 
 
+async def test_a_passage_too_long_for_the_model_does_not_stop_the_others(monkeypatch):
+    """Numbers and emoji take a token each. Such a passage is indexed by its beginning, as the phone does it."""
+    import httpx
+
+    from orivyn import ai
+    from orivyn.config import settings
+
+    def model(request):
+        texts = json.loads(request.content)["input"]
+        if any(len(t) > 512 for t in texts):
+            return httpx.Response(400, json={"error": {"type": "exceed_context_size_error"}})
+        return httpx.Response(200, json={"data": [{"index": i, "embedding": [len(t), 1.0]} for i, t in enumerate(texts)]})
+    real = httpx.AsyncClient
+    monkeypatch.setattr(settings(), "embed_url", "http://embed/v1")
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(model), **kw))
+    assert len(await ai.embed(["short"] * 17 + ["7" * 1260])) == 18
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(lambda _: httpx.Response(500)), **kw))
+    with pytest.raises(ai.AIUnavailable):
+        await ai.embed(["short"])
+
+
 async def test_crashed_worker_job_is_picked_up_again(ana, no_ai):
     from datetime import UTC, datetime, timedelta
 

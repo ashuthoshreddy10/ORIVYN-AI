@@ -204,6 +204,17 @@ describe('a note the model cannot cope with', () => {
     expect([(await repo.get('item', hard))!.engine, (await repo.get('item', good))!.engine]).toEqual([null, 'hub']);
   });
 
+  it('does not keep the passages of other notes from being indexed either', async () => {
+    const repo = await newRepo(), sizes: number[] = [];
+    for (let i = 0; i < 20; i++) await note(repo, `N${i}`, i === 18 ? '7391 7391 7391' : `Words of note ${i}.`, i); // numbers only: too many tokens for the model
+    const e = { place: 'hub' as const, model: 'm', embed: async (t: string[]) => { sizes.push(t.length); if (t.some((x) => x.includes('7391'))) throw new HubError(503, 'ai_unavailable', 'The embedding model is not running on the hub.'); return t.map(() => 'AAAA'); } };
+    const left = () => repo.count('chunk', 'embedding IS NULL');
+    for (let i = 0; i < 4; i++) await embedPending(repo, e, 32).catch(() => undefined);
+    expect(await left()).toBe(1);
+    sizes.length = 0; await embedPending(repo, e, 32).catch(() => undefined);
+    expect(sizes).toEqual([1]); // it is not given up, and costs one request
+  });
+
   it('does no harm with an answer of the wrong shape', async () => {
     for (const odd of [null, 5, [], 'x', { tasks: 5 }, { tasks: [null, 5, []], facts: [null], entities: [null] }, { expense: [], subscription: 7, title: {} }]) {
       const { repo } = await two();

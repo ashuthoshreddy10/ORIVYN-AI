@@ -211,9 +211,10 @@ async function round(): Promise<void> {
     await readLocally();
     await reviewPending(repo);
     const vectors = embedder();
+    let stuck: unknown = null; // a passage that cannot be indexed must not keep the model from reading the notes
     if (vectors && (await repo.count('chunk', TO_EMBED, [vectors.model]))) {
       set({ working: 'Indexing' });
-      while ((await embedPending(repo, vectors, 32)) === 32);
+      try { while ((await embedPending(repo, vectors, 32)) === 32); } catch (e) { stuck = e; }
     }
     const extract = routeFor('extract');
     if (extract.to !== 'wait' && (extract.to !== 'device' || AppState.currentState === 'active')) {
@@ -222,6 +223,7 @@ async function round(): Promise<void> {
     }
     // The hub is still reading something: look again shortly, but only while someone is watching.
     if (hub && state.online && AppState.currentState === 'active' && (await repo.count('item', "status IN ('queued', 'processing') OR engine = 'pending'"))) next = Math.min(next ?? Infinity, 2500);
+    if (stuck) throw stuck;
   } catch (e) {
     if (!(e instanceof HubError) && !/stopped|interrupted/.test(String(e))) { trouble('background work', e); next = Math.max(next ?? 0, 30_000); }
   } finally {
