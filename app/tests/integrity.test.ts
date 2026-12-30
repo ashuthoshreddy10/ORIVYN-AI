@@ -294,6 +294,35 @@ describe('what is deleted while the phone has no hub', () => {
   });
 });
 
+// --- finding 8 ------------------------------------------------------------------------------------------------------------
+
+describe('half an emoji', () => {
+  const half = 'x'.repeat(79) + '\ud83d\ude00'.slice(0, 1);
+
+  it('is never saved or sent, in a text or inside a payload', async () => {
+    const hub = newHub(), a = await phone(hub);
+    const id = await a.repo.put('item', null, { kind: 'note', title: half, body: `${half}\0 and \ud83d\ude00`, status: 'ready' });
+    await a.repo.put('suggestion', null, { type: 'task', payload: { title: half, due_date: null, due_time: null }, state: 'pending' } as never);
+    const good = await a.repo.put('task', null, { title: 'Fine 😀' });
+    await a.sync();
+    expect([await a.repo.pending(), hub.live('item').length, hub.live('suggestion').length, hub.rows.get(`task:${good}`)!.fields.title]).toEqual([0, 1, 1, 'Fine 😀']);
+    expect((await a.repo.get('item', id))!.body).toBe(`${'x'.repeat(79)} and 😀`);
+  });
+
+  it('that already waits from an older version no longer stops everything behind it', async () => {
+    const hub = newHub(), a = await phone(hub), id = randomUUID();
+    await a.repo.db.run("INSERT INTO outbox (op_id, kind, id, clock, fields) VALUES (?, 'task', ?, ?, ?)", [randomUUID(), id, a.repo.clock.next(), JSON.stringify({ title: half })]);
+    const good = await a.repo.put('task', null, { title: 'Fine' });
+    await a.sync();
+    expect(hub.live('task').map((r) => r.id).sort()).toEqual([id, good].sort());
+  });
+
+  it('does not come from cutting a long text into passages', async () => {
+    const repo = await newRepo(), text = `${'a'.repeat(899)}😀${'b'.repeat(900)}`, id = await note(repo, 'Long', text);
+    expect((await itemText(repo, id)).replace(/\n/g, '')).toBe(text);
+  });
+});
+
 // --- finding 9 ------------------------------------------------------------------------------------------------------------
 
 describe('a note the model cannot cope with', () => {

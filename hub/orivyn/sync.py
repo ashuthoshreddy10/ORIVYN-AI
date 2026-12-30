@@ -17,6 +17,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 from sqlalchemy import BigInteger, Boolean, Float, Integer, String, select
 from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import storage
@@ -56,6 +57,18 @@ def hub_stamp(after: str = "") -> str:
     return f"{ms:013d}-0000-hub"
 
 
+UNSOUND = re.compile("[\ud800-\udfff\x00]")
+
+
+def sound(value: Any) -> Any:
+    """Half an emoji, which phones that cut a text used to send, and NUL cannot be stored. Everything around them is kept."""
+    if isinstance(value, str):
+        return UNSOUND.sub("\ufffd", value)
+    if isinstance(value, list):
+        return [sound(v) for v in value]
+    return {sound(k): sound(v) for k, v in value.items()} if isinstance(value, dict) else value
+
+
 def coerce(kind: str, name: str, value: Any) -> Any:
     col = fields_of(kind).get(name)
     if col is None:
@@ -84,7 +97,7 @@ def coerce(kind: str, name: str, value: Any) -> Any:
         ok = False
     if not ok:
         raise Invalid(f"{name} has an invalid value")
-    return value
+    return sound(value)
 
 
 def _empty(col) -> Any:
@@ -160,10 +173,14 @@ async def _keep_copy(db: AsyncSession, user: User, seed: uuid.UUID, title: str, 
 async def apply(db: AsyncSession, user: User, op: Op) -> dict:
     if (done := await db.get(SyncOp, (user.id, op.op_id))) is not None:
         return done.result
+    files = list(db.info.get("files_to_delete", []))
     try:
-        result = await _apply(db, user, op)
-    except Invalid as e:
-        result = {"status": "rejected", "reason": str(e)}
+        async with db.begin_nested():  # one that cannot be stored is undone alone; the others in the batch stay
+            result = await _apply(db, user, op)
+    except (Invalid, DataError, IntegrityError) as e:  # any other error, such as a lost connection, is not the op's fault: the phone sends it again
+        result = {"status": "rejected", "reason": sound(str(e)) if isinstance(e, Invalid) else "could not be stored"}
+        db.info["files_to_delete"] = files
+        await db.refresh(user)
     result = {"op_id": str(op.op_id), **result}
     db.add(SyncOp(user_id=user.id, op_id=op.op_id, result=result))
     await db.flush()

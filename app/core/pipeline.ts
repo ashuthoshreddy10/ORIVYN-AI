@@ -25,7 +25,7 @@ export function chunkSegments(segments: Segment[]): Segment[] {
     while (rest.length > SIZE * 1.4) {
       const head = rest.slice(0, SIZE);
       let at = Math.max(head.lastIndexOf('. '), head.lastIndexOf('\n'), head.lastIndexOf('? '), head.lastIndexOf('! '), head.lastIndexOf('। ')) + 1;
-      if (at <= SIZE / 2) at = head.lastIndexOf(' ') > SIZE / 2 ? head.lastIndexOf(' ') : SIZE;
+      if (at <= SIZE / 2) at = head.lastIndexOf(' ') > SIZE / 2 ? head.lastIndexOf(' ') : rest.codePointAt(SIZE - 1)! > 0xffff ? SIZE - 1 : SIZE; // never through an emoji
       pieces.push(rest.slice(0, at).trim());
       rest = rest.slice(at).trim();
     }

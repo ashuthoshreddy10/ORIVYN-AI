@@ -160,6 +160,57 @@ async def post_raw(acc, *ops):
     return r.json()
 
 
+async def test_half_an_emoji_does_not_stop_the_batch_nor_lose_the_text(ana):
+    r = await post_raw(ana, note(ana, title="Good", body="one"), note(ana, title="a" * 79 + HALF, body="two" + HALF),
+                       ana.op("suggestion", type="task", payload={"title": "x" + HALF, "deep": [{"k" + HALF: "nul\x00"}]}, quote="q" + HALF))
+    assert [x["status"] for x in r["results"]] == ["applied"] * 3
+    rows = await ana.rows()
+    assert [x["fields"]["title"] for x in rows if x["kind"] == "item"] == ["Good", "a" * 79 + "\ufffd"]
+    assert next(x["fields"]["body"] for x in rows if x["fields"].get("body", "").startswith("two")) == "two\ufffd"
+    assert next(x["fields"]["payload"] for x in rows if x["kind"] == "suggestion") == {"title": "x\ufffd", "deep": [{"k\ufffd": "nul\ufffd"}]}
+
+
+async def test_a_reason_can_always_be_stored(ana):
+    r = await post_raw(ana, ana.op("task", **{"bad" + HALF: 1}), ana.op("task", title="Good"))
+    assert [x["status"] for x in r["results"]] == ["rejected", "applied"]
+
+
+async def test_an_op_the_database_refuses_is_undone_alone(ana, monkeypatch):
+    from orivyn import sync
+    n, att, body = str(uuid.uuid4()), str(uuid.uuid4()), b"keep me"
+    await ana.sync(note(ana, n, title="Photo"), ana.op("attachment", att, item_id=n, name="a.txt", sha256=hashlib.sha256(body).hexdigest()))
+    assert (await ana.req("PUT", f"/v1/attachments/{att}/content", content=body)).status_code == 200
+    real = sync._apply
+
+    async def refuses(db, user, op):
+        result = await real(db, user, op)
+        if op.deleted or op.fields.get("title") == "Bad":
+            await db.execute(text("select '{\"a\": \"\\u0000\"}'::jsonb ->> 'a'"))  # Postgres: "unsupported Unicode escape sequence"
+        return result
+    monkeypatch.setattr(sync, "_apply", refuses)
+    r = await ana.sync(ana.op("task", title="Before"), ana.op("task", title="Bad"), ana.op("item", n, deleted=True), ana.op("task", title="After"))
+    assert [x["status"] for x in r["results"]] == ["applied", "rejected", "rejected", "applied"]
+    rows = await ana.rows()
+    assert sorted(x["fields"]["title"] for x in rows if x["kind"] == "task") == ["After", "Before"]
+    assert len({x["seq"] for x in rows}) == len(rows)
+    assert (await ana.req("GET", f"/v1/attachments/{att}/content")).content == body  # the deletion was undone, so the file stays
+
+
+async def test_a_database_that_is_away_is_not_a_refusal(ana, monkeypatch):
+    from orivyn import sync
+
+    async def away(db, user, op):
+        await db.execute(text("select pg_terminate_backend(pg_backend_pid())"))
+    monkeypatch.setattr(sync, "_apply", away)
+    op = ana.op("task", title="Keep")
+    try:
+        assert (await ana.req("POST", "/v1/sync", json={"cursor": 0, "ops": [op]})).status_code >= 500
+    except Exception:  # the test client hands the error on instead of a 500
+        pass
+    monkeypatch.undo()
+    assert (await ana.sync(op))["results"][0]["status"] == "applied"
+
+
 async def test_a_deletion_is_final_also_when_it_comes_first(ana):
     t, n = str(uuid.uuid4()), str(uuid.uuid4())
     r = await ana.sync(ana.op("task", t, stamp(5), deleted=True), ana.op("item", n, stamp(5), deleted=True, base_body=stamp(1)))

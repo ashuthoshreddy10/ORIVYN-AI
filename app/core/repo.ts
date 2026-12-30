@@ -3,6 +3,7 @@ import { foldIndic } from './indic';
 import { Clock } from './hlc';
 import { derivedId, uuid } from './ids';
 import { CHILDREN, KINDS, SCHEMA, type Kind, type RowOf } from './schema';
+import { sound, soundly } from './text';
 import { decodeVector, type Vector } from './vector';
 
 export type Clocks = Record<string, string>;
@@ -129,6 +130,7 @@ export class Repo {
       const stamp = clock ?? t.clock.next();
       const values: Record<string, unknown> = { ...fields };
       if (!cur && values.created_at === undefined) values.created_at = Date.now();
+      for (const [f, v] of Object.entries(values)) if (typeof v === 'string') values[f] = sound(v); else if (v && typeof v === 'object') values[f] = JSON.parse(JSON.stringify(v, soundly));
       const names = Object.keys(values).filter((f) => values[f] !== undefined && f in SCHEMA[kind] && stamp > (clocks[f] ?? ''));
       if (!names.length) return;
       const base = kind === 'item' && names.includes('body') ? clocks.body ?? null : null;
