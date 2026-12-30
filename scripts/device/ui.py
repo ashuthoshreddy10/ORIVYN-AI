@@ -9,7 +9,7 @@ from pathlib import Path
 SDK = Path(os.environ.get("ANDROID_HOME", Path.home() / "AppData/Local/Android/Sdk"))
 ADB = str(SDK / "platform-tools" / ("adb.exe" if os.name == "nt" else "adb"))
 SERIAL = os.environ.get("ANDROID_SERIAL", "emulator-5580")
-APP = "app.orivyn"
+APP = os.environ.get("APP", "app.orivyn")  # app.orivyn.test is the test app of scripts/device/keyed_ids.py
 SHOTS = Path(os.environ.get("SHOTS", "shots"))
 
 
@@ -145,7 +145,7 @@ def launch(clear=False):
     if clear:
         sh(f"pm clear {APP}")
     adb("logcat", "-c")
-    sh(f"am start -n {APP}/.MainActivity")
+    sh(f"am start -n {APP}/app.orivyn.MainActivity")
 
 
 def errors():
