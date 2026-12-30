@@ -25,7 +25,7 @@ The export is a plain zip on purpose, so other programs can read it. The app say
 - **Rate limits** cover sign-in, sign-up and AI use.
 - **Logs** contain ids, timings and error types. They never contain content, questions or email addresses. Builds before the evening of 24 December 2026 broke this rule when a model on the phone was used: its library wrote questions and passages, as token numbers, to Android's system log. Only a computer connected with USB debugging, or a bug report someone shares, can read that log, and Android overwrites it. On iPhone the library is used as its makers compiled it and prints the same to the app's standard output, which iOS does not store.
 - **The app's own list of problems and timings** (*Settings, How it is running*) stays on the phone, in the encrypted database. Quoted text, numbers, addresses and paths are removed first. Only the person can share it.
-- **Deletion is real, and [stays so](#what-happens-to-a-deleted-note).** Deleting an item empties its records, search index and files on the phone and the hub, and removes answers that quote it. Deleting the account removes all rows and files at once. The hub's daily backups keep a copy until newer ones replace them, after about five weeks of use. What is deleted while a phone has no hub is deleted on the hub and on other phones once each of them has connected; until then they still have it.
+- **Deletion is real, and [stays so](#what-happens-to-a-deleted-note).** Deleting an item empties its records, search index and files on the phone and the hub, and removes answers and names that came only from it. Deleting the account removes all rows and files at once. The hub's daily backups keep a copy until newer ones replace them, after about five weeks of use. What is deleted while a phone has no hub is deleted on the hub and on other phones once each of them has connected; until then they still have it.
 - **A changed password signs out every other phone**, and a reset on the hub's computer signs out all of them.
 - **No stray copies.** Pickers, the camera and the recorder leave a copy in the app's cache. It is deleted once the file is saved, and a wipe empties the whole cache.
 - **Phone backups leave ORIVYN's data out** (Android backup and iCloud), because the database key would not survive them. Use the app's own backup.
@@ -36,23 +36,42 @@ The export is a plain zip on purpose, so other programs can read it. The app say
 
 Until 31 December 2026 a phone that had not heard of a deletion could bring words of the note back to the hub, where no screen showed them (audit finding 12). **Every hub and phone with an older version still has this gap until it is updated.** Update the hub first.
 
-1. The phone empties the note, its passages with their search data, suggestions, details, files and mentions, and removes answers that quote it. Changes to these that still wait to be sent are dropped.
+1. The phone empties the note, its passages with their search data, suggestions, details, files and mentions. It removes answers that were made from it, and names that no other note mentions. Changes to these that still wait to be sent are dropped.
 2. What stays is a mark: the id, the ids of what it belonged to, and the time of the deletion. No words, titles or names.
 3. The hub does the same, and sends the marks to every phone, whenever that phone comes back.
-4. From then on neither the hub nor a phone takes anything that belongs to the note: not from a phone that was away, not a second time, not in another order, not from work that was still going on, not from a backup of the phone.
+4. From then on neither the hub nor a phone takes anything that belongs to the note: not from a phone that was away, not a second time, not in another order, not from work that was still going on, not from a backup of the phone. **No clock is asked.** A phone whose clock is wrong by years cannot bring a note back.
 5. **The marks are kept for as long as the account exists**, on a phone until it is emptied. There is no date after which they go, because a phone may have been away for any length of time.
-6. What earlier versions left is removed when the new hub and the new app start for the first time. The other phones hear of it.
+6. What earlier versions left is removed when the new hub and the new app start for the first time.
 
-**What it does not do:**
+### Text written in a note that is gone
 
-- **Words written after the deletion are kept.** If someone writes on in the note, on a phone that does not know yet, that text becomes a new note, "(conflicted copy)", in plain sight. It may repeat the old text. A change from *before* the deletion goes with the note, also if nobody else has seen it. The phones' clocks decide which it is; one that is wrong can be wrong about this.
-- Such copies made by an older hub stay. They are ordinary notes and have to be deleted by hand.
-- **Names of people, organisations and places** found in a note stay in the database after their last note is deleted. No screen shows them, and they are not tied to the note any more. They can be removed one by one while a note still mentions them.
+| Written | What happens |
+|---|---|
+| Before the deletion | It goes with the note, also if nobody else has seen it. |
+| After the deletion, on a phone that did not know | It is kept on that phone alone, as a *recovered text*. It is not sent to the hub, indexed, searched, used in answers, exported or backed up. Home shows a warning that the note was deleted on another device. The person restores it as a new note or discards it for good. |
+
+A recovered text may contain parts of the deleted note, and the app says so before it is restored. The note that is made of it has an id of its own; the deleted one stays deleted.
+
+The phones' clocks decide only which of the two rows applies. If a clock is wrong, a text from before the deletion may be kept aside on the phone it was written on, or one from after it may be lost. Neither can bring the note back.
+
+### Names, and answers
+
+- A name of a person, organisation or place goes with the last note that mentions it, on the phone and the hub. If another note has it, it stays. A later note can have the name again.
+- What stays of a name is its id, on the hub and in the marks. The id is calculated from the name: it does not show the name, but someone who has the database can check a guess against it.
+- An answer goes with every note that was given to the model for it, whether it cites the note or not, and so do answers that build on such an answer. The questions stay.
+- Answers from before this version recorded only what they cite. One that used a note without citing it cannot be found and stays.
+- An answer that only lists tasks, expenses or subscriptions you accepted stays, as these do.
+
+### Copies that remain
+
+- **Backups of the hub keep the note for about five weeks**, and longer if the hub is switched off for a while, since old backups go when new ones are made. Copies you put on another disk stay until you delete them. After [restoring one](DEPLOYMENT.md#back-up-and-restore), deletions made since have to be sent again.
+- **Backups and exports of the phone** that you saved keep what was in them. A backup that is restored on a phone without the hub brings the note back there, until that phone connects.
+- **Older versions.** An older app keeps names, and its own answers that quote the note, until it is updated. It has no recovered texts: with a new hub, words that someone writes in the note after its deletion are lost. An older hub still stores what phones send, and makes a "(conflicted copy)" note of such words, for all phones to see.
+- **Copies are notes of their own.** When two phones change a note at the same time, the hub keeps both versions, one as "(conflicted copy)". That copy, and any that an older hub made, stays when the original is deleted, because you may want to keep just that one. Delete it by hand.
 - **Tasks and expenses you accepted stay**, with their titles. The app says so before it deletes.
-- A passage that was removed by *editing* a note can come back when the phones move to a new hub and one of them had missed the edit. The note itself is right, and the passage goes with it when the note is deleted.
 - A phone that never connects again keeps what it has.
-- Backups of the hub keep a copy until newer ones replace them. After [restoring one](DEPLOYMENT.md#back-up-and-restore), deletions made since have to be sent again.
-- Databases write over freed space later, not at once. On the phone that space is encrypted. On the hub it is as safe as the hub's disk.
+- A passage that was removed by *editing* a note can come back when the phones move to a new hub and one of them had missed the edit. It goes when the note is deleted.
+- Databases write over freed space later, not at once. The search index on the phone removes deleted words at once. The rest of the phone's freed space is encrypted; on the hub it is as safe as the hub's disk. An export stays in the app's own temporary folder until the app is next started.
 
 ## Known limits
 
