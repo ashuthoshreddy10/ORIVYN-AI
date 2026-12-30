@@ -16,7 +16,7 @@ Vectors are packed to 8 bits (384 bytes each) and compared by brute force. Thous
 
 ## 4. Sync by field with hybrid logical clocks
 
-Every change is an operation with an id, so a repeated push has no effect. The latest write wins per field, not per record. When both sides edit the same text offline, the losing text is kept as a copy marked as a conflict. Deletes replace content with a tombstone. *Rejected:* CRDT libraries (size, opaque storage), record-level last write wins (loses edits).
+Every change is an operation with an id, so a repeated push has no effect. The latest write wins per field, not per record. When both sides edit the same text offline, the losing text is kept as a copy marked as a conflict. Deletes replace content with a tombstone, in whatever order things arrive: a hub also keeps the tombstone of a record it has not seen, and a phone that connects sends its own. A deleted id is never used again; what is derived again takes the next id. An operation the hub cannot store is refused alone, the phone keeps the record and shows the reason, and nothing refused is sent again unless it is corrected or the person asks. Only the hub says which files it has. *Rejected:* CRDT libraries (size, opaque storage), record-level last write wins (loses edits).
 
 ## 5. The hub is one Python service, one worker and PostgreSQL
 
