@@ -10,7 +10,7 @@ import { addDays, isoDate, fromIso } from '../core/dates';
 import { Hub, HubEmbedder, HubError, HubLLM } from '../core/hub';
 import { embedPending, enrich, indexText, reviewPending } from '../core/pipeline';
 import type { Repo } from '../core/repo';
-import type { ItemKind } from '../core/schema';
+import { KINDS, type ItemKind } from '../core/schema';
 import { groupByItem, search } from '../core/search';
 import { SyncEngine } from '../core/sync';
 import { acceptSuggestion, planReminders } from '../core/tasks';
@@ -128,6 +128,37 @@ describe.runIf(live).concurrent('journeys against a live hub', { timeout: 150_00
     const strip = async (r: Repo) => (await r.db.all('SELECT id, title, body, status FROM item WHERE deleted = 0 ORDER BY id'));
     expect(await strip(b.repo)).toEqual(await strip(a.repo));
     expect((await a.repo.list('chunk', 'item_id = ?', [cap])).map((c) => c.text).join(' ')).toMatch(/CORNER CAFE/);
+  });
+
+  it('7. a deleted note stays deleted on three phones and the hub, whatever a phone that was away sends', async () => {
+    const email = address(), a = await phone(email, 'register'), b = await phone(email, 'login'), c = await phone(email, 'login'), trace = /Zebediah|4711|Hideout/;
+    const id = await note(a.repo, 'Hideout', 'I need to call Zebediah by 5 January 2027. The code is 4711.'), kept = await note(a.repo, 'Garden', 'The roses are red.');
+    await a.sync(); await b.sync(); await c.sync();
+    b.net.up = c.net.up = false;
+    await b.repo.put('item', id, { body: `The code is 4711.\n\n${'Zebediah '.repeat(200)}` }); await indexText(b.repo, id);
+    const data = new TextEncoder().encode('Zebediah 4711'), file = await b.repo.put('attachment', null, { item_id: id, name: 'Hideout.txt', mime: 'text/plain', size: data.length, sha256: createHash('sha256').update(data).digest('hex'), ord: 0 });
+    b.files.data.set(file, data); await b.repo.db.run('INSERT INTO file VALUES (?, ?)', [file, file]);
+    const chat = await b.repo.put('conversation', null, { title: 'Numbers' });
+    await b.repo.put('message', null, { conversation_id: chat, role: 'assistant', content: 'It is 4711 [1]', citations: [{ n: 1, kind: 'chunk', id: 'x', item_id: id, label: 'Hideout', page: null, t0: null, quote: '4711' }] });
+    const fresh = await note(b.repo, 'Trip', 'Written while away.');
+    await a.repo.remove('item', id); await a.sync();
+    b.net.up = c.net.up = true;
+    const stale = await b.repo.outbox(100);
+    expect(JSON.stringify(stale)).toMatch(trace);
+    await b.hub.sync(0, stale); // arrives, but the answer is lost
+    for (let round = 0; round < 2; round++) {
+      for (const p of [b, c, a]) await p.sync();
+      expect(JSON.stringify((await a.hub.sync(0, stale.map((o) => ({ ...o, op_id: crypto.randomUUID() })))).changes)).not.toMatch(trace); // and once more, as from a phone that connects again
+      const zip = new TextDecoder('latin1').decode(await (await a.hub.request('GET', '/v1/me/export')).arrayBuffer());
+      expect(zip).not.toMatch(/files\//);
+    }
+    await expect(b.hub.upload(file, data)).rejects.toMatchObject({ status: 404 });
+    for (const p of [a, b, c]) {
+      expect((await p.repo.list('item')).map((i) => i.id).sort()).toEqual([kept, fresh].sort());
+      for (const k of [...KINDS, 'outbox', 'search']) expect(JSON.stringify(await p.repo.db.all(`SELECT * FROM "${k}"`))).not.toMatch(trace);
+      expect([await search(p.repo, 'Zebediah'), await p.repo.refused(), await p.repo.pending()]).toEqual([[], [], 0]);
+      expect(await search(p.repo, 'roses')).not.toEqual([]);
+    }
   });
 
   it('6. export matches, deletion removes server rows and files, and the account can be erased', async () => {
