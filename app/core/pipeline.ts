@@ -3,7 +3,6 @@ import type { EmbeddingProvider, LLMProvider, Parsed, Segment } from './ai';
 import contract from './contract.json';
 import { isoDate } from './dates';
 import { groundExtraction, mergeDrafts, rulesExtract, saveDraft } from './extract';
-import { derivedId } from './ids';
 import type { Repo } from './repo';
 import type { Chunk, Item } from './schema';
 
@@ -46,22 +45,35 @@ export function chunkSegments(segments: Segment[]): Segment[] {
 export async function storeParsed(repo: Repo, item: Item, parsed: Parsed, engine: string | null): Promise<void> {
   const chunks = chunkSegments(punctuate(parsed.segments));
   await repo.tx(async (t) => {
-    const old = await t.list('chunk', 'item_id = ?', [item.id]);
-    for (const c of old) if (c.ord >= chunks.length) await t.remove('chunk', c.id);
+    // One passage for each place. The one that is there is kept, whichever device made it; what is left over goes.
+    const old = await t.list('chunk', 'item_id = ?', [item.id], 'ORDER BY ord, id'), kept = chunks.map((_, ord) => old.find((o) => o.ord === ord));
+    for (const c of old) if (!kept.includes(c)) await t.remove('chunk', c.id);
     for (const [ord, c] of chunks.entries()) {
-      const id = derivedId('chunk', item.id, ord), before = old.find((o) => o.id === id);
+      const before = kept[ord];
       if (before?.text === c.text && before.page === c.page) continue;
-      await t.put('chunk', id, { ...c, ord, item_id: item.id, embedding: null, embed_model: null });
+      await t.put('chunk', before?.id ?? (await t.freshId('chunk', item.id, ord)), { ...c, ord, item_id: item.id, embedding: null, embed_model: null });
     }
     await t.put('item', item.id, { status: 'ready', error: chunks.length ? null : item.kind === 'voice' ? 'No speech was heard in this recording.' : 'No readable text was found.', lang: parsed.lang, extraction: null, reviewed: false, engine });
   });
   await review(repo, item.id);
 }
 
+const passages = (body: string): Segment[] => body.split(/\n{2,}/).filter((p) => p.trim()).map((p) => plain(p));
 /** Notes and links: text is already here, so they are searchable the moment they are saved. */
 export async function indexText(repo: Repo, itemId: string): Promise<void> {
   const item = await repo.get('item', itemId);
-  if (item) await storeParsed(repo, item, { segments: item.body.split(/\n{2,}/).filter((p) => p.trim()).map((p) => plain(p)), pages: null, lang: null }, null);
+  if (item) await storeParsed(repo, item, { segments: passages(item.body), pages: null, lang: null }, null);
+}
+
+/** Until 30 December 2026 a note that had been shortened and then grew again lost the passages it had once had. Its text is all there. */
+export async function repairPassages(repo: Repo): Promise<number> {
+  let n = 0;
+  const short = await repo.db.all<{ id: string }>("SELECT id FROM item WHERE deleted = 0 AND kind IN ('note', 'link') AND status = 'ready' AND length(body) > (SELECT coalesce(sum(length(c.text)), 0) FROM chunk c WHERE c.item_id = item.id AND c.deleted = 0)");
+  for (const { id } of short) {
+    const body = (await repo.get('item', id))?.body ?? '';
+    if ((await repo.count('chunk', 'item_id = ?', [id])) < chunkSegments(passages(body)).length) { await indexText(repo, id); n++; }
+  }
+  return n;
 }
 
 export const itemText = async (repo: Repo, itemId: string): Promise<string> =>

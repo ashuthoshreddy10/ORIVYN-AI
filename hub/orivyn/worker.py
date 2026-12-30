@@ -186,16 +186,23 @@ async def read(job: Job) -> dict:
         if item is None or item.deleted:  # deleted while we worked: discard everything
             return {"skipped": "deleted"}
         stamp = hub_stamp(max((v for v in item.clock.values()), default=""))
-        for old in (await db.execute(select(Chunk).where(Chunk.item_id == item.id, Chunk.deleted.is_(False)))).scalars().all():
-            if old.id not in {uuid.uuid5(item.id, f"chunk-{c['ord']}") for c in chunks}:
+        # One passage for each place. The one that is there is kept, whichever device made it. A phone never takes back an id that it has
+        # seen deleted, so a passage that returns gets a new id, and one that an older hub revived is replaced.
+        there: dict[int, Chunk] = {}
+        for old in (await db.execute(select(Chunk).where(Chunk.item_id == item.id, Chunk.deleted.is_(False)).order_by(Chunk.ord, Chunk.id))).scalars().all():
+            if 0 <= old.ord < len(chunks) and old.ord not in there and "deleted" not in old.clock:
+                there[old.ord] = old
+            else:
                 await tombstone(db, user, "chunk", old, stamp)
         for c, v in zip(chunks, vectors):
-            cid = uuid.uuid5(item.id, f"chunk-{c['ord']}")
-            row = await db.get(Chunk, cid)
+            row = there.get(c["ord"])
             if row is None:
+                n, cid = 0, uuid.uuid5(item.id, f"chunk-{c['ord']}")
+                while await db.get(Chunk, cid) is not None:
+                    n += 1
+                    cid = uuid.uuid5(item.id, f"chunk-{c['ord']}-{n}")
                 row = Chunk(id=cid, user_id=user.id, clock={}, seq=0, item_id=item.id)
                 db.add(row)
-            row.deleted = False
             write_fields(user, row, {**{k: c[k] for k in ("ord", "page", "section", "text", "source", "confidence", "t0", "t1")},
                                      "item_id": item.id, "embedding": v, "embed_model": settings().embed_model if v else None,
                                      "created_at": now_ms()}, hub_stamp(max((x for x in row.clock.values()), default="")))

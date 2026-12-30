@@ -114,3 +114,71 @@ describe('a repeating task', () => {
   });
 });
 
+// --- finding 3 ------------------------------------------------------------------------------------------------------------
+
+describe('a note that is edited', () => {
+  const part = (word: string) => `${word} `.repeat(120).trim(), long = [part('alder'), part('birch'), part('cedar')].join('\n\n');
+  const whole = async (repo: Repo, id: string, body: string) => {
+    expect((await itemText(repo, id)).split(/\s+/)).toEqual(body.split(/\s+/));
+    const ords = (await repo.list('chunk', 'item_id = ?', [id], 'ORDER BY ord')).map((c) => c.ord);
+    expect(ords).toEqual(ords.map((_, i) => i)); // each place once
+  };
+
+  it('keeps every passage when it gets shorter and then longer again', async () => {
+    const repo = await newRepo(), id = await note(repo, 'Trees', long);
+    for (let i = 0; i < 3; i++) {
+      await edit(repo, id, 'Only this.'); await whole(repo, id, 'Only this.');
+      await edit(repo, id, long); await whole(repo, id, long);
+      expect((await search(repo, 'cedar')).length).toBeGreaterThan(0);
+    }
+  });
+
+  it('is the same on the second phone, with no passage twice', async () => {
+    const hub = newHub(), a = await phone(hub), b = await phone(hub), id = await note(a.repo, 'Trees', long);
+    await a.sync(); await edit(a.repo, id, 'Only this.'); await edit(a.repo, id, long); await a.sync(); await b.sync();
+    await whole(b.repo, id, long);
+    await edit(b.repo, id, `${long}\n\n${part('damson')}`); await b.sync(); await a.sync();
+    for (const p of [a, b]) await whole(p.repo, id, `${long}\n\n${part('damson')}`);
+  });
+
+  it('gets its suggestions and details back when the words come back', async () => {
+    const repo = await newRepo(), body = 'I need to call the bank by 5 January 2027. The total is $40.00.', id = await note(repo, 'Bank', body);
+    const found = async () => [(await repo.list('suggestion', "state = 'pending'")).map((s) => s.quote), (await repo.list('fact')).map((f) => f.norm).sort()];
+    const first = await found();
+    expect(first[0]).toHaveLength(1); expect(first[1]!.length).toBeGreaterThan(0);
+    await edit(repo, id, 'Nothing to do.'); expect(await found()).toEqual([[], []]);
+    await edit(repo, id, body); expect(await found()).toEqual(first);
+  });
+
+  it('gets back what the model found, and the people in it', async () => {
+    const repo = await newRepo(), body = 'Lena wrote about the garden. The roof wants a look before the winter.', id = await note(repo, 'Letter', body);
+    const llm = model(async () => ({ ...nothing, tasks: [{ title: 'Look at the roof', due: null, quote: 'The roof wants a look before the winter.' }], entities: [{ name: 'Lena', type: 'person' }] }));
+    const found = async () => [(await repo.list('suggestion', "state = 'pending'")).map((s) => (s.payload as { title: string }).title), await repo.count('mention'), (await repo.list('entity')).map((e) => e.name)];
+    await enrich(repo, llm); const first = await found();
+    expect(first).toEqual([['Look at the roof'], 1, ['Lena']]);
+    await edit(repo, id, `${body} Thanks!`); // only the quick rules have read this version yet
+    await enrich(repo, llm); expect(await found()).toEqual(first);
+  });
+
+  it('does not bring back what the person has answered or removed', async () => {
+    const repo = await newRepo(), body = 'I need to call the bank tomorrow. Lena wrote about the garden.', id = await note(repo, 'Bank', body);
+    const llm = model(async () => ({ ...nothing, entities: [{ name: 'Lena', type: 'person' }] }));
+    await enrich(repo, llm);
+    await repo.put('suggestion', (await repo.list('suggestion'))[0]!.id, { state: 'dismissed' });
+    await repo.remove('entity', (await repo.list('entity'))[0]!.id);
+    await edit(repo, id, 'Empty.'); await edit(repo, id, body); await enrich(repo, llm);
+    expect((await repo.list('suggestion')).map((s) => s.state)).toEqual(['dismissed']);
+    expect([await repo.count('entity'), await repo.count('mention')]).toEqual([0, 0]);
+  });
+
+  it('that lost passages before this was repaired gets them back, once', async () => {
+    const repo = await newRepo(), id = await note(repo, 'Trees', long), whole1 = await note(repo, 'Whole', long);
+    for (const c of await repo.list('chunk', 'item_id = ? AND ord > 0', [id])) await repo.remove('chunk', c.id); // as older versions left it
+    const untouched = (await repo.list('chunk', 'item_id = ?', [whole1])).map((c) => c.id);
+    expect(await repairPassages(repo)).toBe(1);
+    await whole(repo, id, long);
+    expect((await repo.list('chunk', 'item_id = ?', [whole1])).map((c) => c.id)).toEqual(untouched);
+    expect(await repairPassages(repo)).toBe(0);
+  });
+});
+

@@ -8,7 +8,7 @@ import { fileType, phoneReads } from '@core/documents';
 import { recordProblem, recordTime } from '@core/diagnostics';
 import { repairCurrencies } from '@core/money';
 import { Hub, HubEmbedder, HubError, HubLLM, type AiStatus, type Session } from '@core/hub';
-import { TO_EMBED, embedPending, enrich, reviewPending, storeParsed } from '@core/pipeline';
+import { TO_EMBED, embedPending, enrich, repairPassages, reviewPending, storeParsed } from '@core/pipeline';
 import { Repo } from '@core/repo';
 import { SyncEngine } from '@core/sync';
 import native from '@native';
@@ -84,7 +84,7 @@ export function start(): Promise<void> {
       if (session && repo.connected) attach(session);
       repo.subscribe(() => kick(900));
       set({ phase: 'ready' });
-      void repairCurrencies(repo).catch((e: unknown) => trouble('repair', e));
+      void repairCurrencies(repo).then(() => repairPassages(repo)).catch((e: unknown) => trouble('repair', e));
       void recordTime(repo, 'Open the database', performance.now() - t0).catch(() => undefined);
     } catch (e) {
       starting = null;
