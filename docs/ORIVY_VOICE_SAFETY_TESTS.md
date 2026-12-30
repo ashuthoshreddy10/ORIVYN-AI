@@ -75,6 +75,18 @@ Found in the same days by the language tests: "डेढ़ घंटे का 
 
 30 December. The stored texts of the present model, the larger one and the four trained here were read again by the new rules. No model was run. **With every one of them: 0 of 112 refusals taken as a yes, and nothing of 180 to 630 pieces of talk and noise carried out.** Before, 5 of 180 were with one of the trained models and 1 of 630 with another. The price: "yes" to "Delete it?" is asked again, 43 or 44 of 44 times, because only the button deletes. [Tables](eval/speech-models-new-rules-2026-12-30).
 
+## What the stricter yes costs
+
+30 December. "Yes, add it", "Yes, move it" and the like, in the words the app asks for, spoken by computer voices and written down by the hub's present model. Counted as understood when the app takes it as the agreement it is:
+
+| | Quiet | With a television |
+|---|---|---|
+| English | **24 of 45** | **12 of 45** |
+| Hindi | 16 of 21 | 12 of 21 |
+| Telugu | 16 of 21 | 15 of 21 |
+
+So in English about every second spoken agreement fails, mostly by a small slip: "Yes, added", "Yes, started", "Yes, I did". Then nothing happens and the question stays on the screen, where the button always works. The rule was **not** loosened for this. How well Android's own recogniser does, which a phone asks first, is not known.
+
 ## Open
 
 - Real voices, a real microphone, a real room: nothing of this has been tried on the phone.

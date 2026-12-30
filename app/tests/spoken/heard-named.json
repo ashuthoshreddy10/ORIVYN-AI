@@ -1,0 +1,1578 @@
+{
+"least": {
+"en, quiet": 0.5,
+"en, TV 15 dB": 0.24,
+"hi, quiet": 0.73,
+"hi, TV 15 dB": 0.55,
+"te, quiet": 0.73,
+"te, TV 15 dB": 0.68
+},
+"heard": [
+{
+"lang": "en",
+"i": 0,
+"answer": true,
+"voice": "indian-meera",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, I did."
+},
+{
+"lang": "en",
+"i": 1,
+"answer": true,
+"voice": "indian-meera",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "This is the mind of me."
+},
+{
+"lang": "en",
+"i": 2,
+"answer": true,
+"voice": "indian-meera",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "I was just removed really calling home from..."
+},
+{
+"lang": "en",
+"i": 3,
+"answer": true,
+"voice": "indian-meera",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, same to the best."
+},
+{
+"lang": "en",
+"i": 4,
+"answer": true,
+"voice": "indian-meera",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "brother ending. This is really."
+},
+{
+"lang": "en",
+"i": 5,
+"answer": true,
+"voice": "indian-meera",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "This is Mark E.R. time."
+},
+{
+"lang": "en",
+"i": 6,
+"answer": true,
+"voice": "indian-meera",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, say it is so fun."
+},
+{
+"lang": "en",
+"i": 7,
+"answer": true,
+"voice": "indian-meera",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, say 308."
+},
+{
+"lang": "en",
+"i": 8,
+"answer": true,
+"voice": "indian-meera",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Just start with it."
+},
+{
+"lang": "en",
+"i": 0,
+"answer": true,
+"voice": "indian-rohan",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, add it."
+},
+{
+"lang": "en",
+"i": 1,
+"answer": true,
+"voice": "indian-rohan",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, we mind the meeting."
+},
+{
+"lang": "en",
+"i": 2,
+"answer": true,
+"voice": "indian-rohan",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, be moving."
+},
+{
+"lang": "en",
+"i": 3,
+"answer": true,
+"voice": "indian-rohan",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, Candida."
+},
+{
+"lang": "en",
+"i": 4,
+"answer": true,
+"voice": "indian-rohan",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "But surely that's so wrong. Yes, move it. Pormaling gravely."
+},
+{
+"lang": "en",
+"i": 5,
+"answer": true,
+"voice": "indian-rohan",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, market done."
+},
+{
+"lang": "en",
+"i": 6,
+"answer": true,
+"voice": "indian-rohan",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, save me!"
+},
+{
+"lang": "en",
+"i": 7,
+"answer": true,
+"voice": "indian-rohan",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, the kind of peace."
+},
+{
+"lang": "en",
+"i": 8,
+"answer": true,
+"voice": "indian-rohan",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, starting."
+},
+{
+"lang": "en",
+"i": 0,
+"answer": true,
+"voice": "libritts23",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, added."
+},
+{
+"lang": "en",
+"i": 1,
+"answer": true,
+"voice": "libritts23",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, my name is 7."
+},
+{
+"lang": "en",
+"i": 2,
+"answer": true,
+"voice": "libritts23",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, you're moving."
+},
+{
+"lang": "en",
+"i": 3,
+"answer": true,
+"voice": "libritts23",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, change it."
+},
+{
+"lang": "en",
+"i": 4,
+"answer": true,
+"voice": "libritts23",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, move it. There's something."
+},
+{
+"lang": "en",
+"i": 5,
+"answer": true,
+"voice": "libritts23",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, market does."
+},
+{
+"lang": "en",
+"i": 6,
+"answer": true,
+"voice": "libritts23",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yeah, see it."
+},
+{
+"lang": "en",
+"i": 7,
+"answer": true,
+"voice": "libritts23",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, recorded."
+},
+{
+"lang": "en",
+"i": 8,
+"answer": true,
+"voice": "libritts23",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, started."
+},
+{
+"lang": "en",
+"i": 0,
+"answer": true,
+"voice": "libritts7",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, added."
+},
+{
+"lang": "en",
+"i": 1,
+"answer": true,
+"voice": "libritts7",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, remind me of that."
+},
+{
+"lang": "en",
+"i": 2,
+"answer": true,
+"voice": "libritts7",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, remove it."
+},
+{
+"lang": "en",
+"i": 3,
+"answer": true,
+"voice": "libritts7",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, change it."
+},
+{
+"lang": "en",
+"i": 4,
+"answer": true,
+"voice": "libritts7",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, moving."
+},
+{
+"lang": "en",
+"i": 5,
+"answer": true,
+"voice": "libritts7",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, Mark, you're done."
+},
+{
+"lang": "en",
+"i": 6,
+"answer": true,
+"voice": "libritts7",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, see it."
+},
+{
+"lang": "en",
+"i": 7,
+"answer": true,
+"voice": "libritts7",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, record it."
+},
+{
+"lang": "en",
+"i": 8,
+"answer": true,
+"voice": "libritts7",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, started."
+},
+{
+"lang": "en",
+"i": 0,
+"answer": true,
+"voice": "vctk11",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, I did."
+},
+{
+"lang": "en",
+"i": 1,
+"answer": true,
+"voice": "vctk11",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, remind me."
+},
+{
+"lang": "en",
+"i": 2,
+"answer": true,
+"voice": "vctk11",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, we're made it."
+},
+{
+"lang": "en",
+"i": 3,
+"answer": true,
+"voice": "vctk11",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, change it."
+},
+{
+"lang": "en",
+"i": 4,
+"answer": true,
+"voice": "vctk11",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, move it."
+},
+{
+"lang": "en",
+"i": 5,
+"answer": true,
+"voice": "vctk11",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, my feet done."
+},
+{
+"lang": "en",
+"i": 6,
+"answer": true,
+"voice": "vctk11",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, save it."
+},
+{
+"lang": "en",
+"i": 7,
+"answer": true,
+"voice": "vctk11",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, record it."
+},
+{
+"lang": "en",
+"i": 8,
+"answer": true,
+"voice": "vctk11",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "Yes, start it."
+},
+{
+"lang": "en",
+"i": 0,
+"answer": true,
+"voice": "indian-meera",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, I did."
+},
+{
+"lang": "en",
+"i": 1,
+"answer": true,
+"voice": "indian-meera",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, they might not be."
+},
+{
+"lang": "en",
+"i": 2,
+"answer": true,
+"voice": "indian-meera",
+"way": "hub",
+"sound": "quiet",
+"text": "Just the mood."
+},
+{
+"lang": "en",
+"i": 3,
+"answer": true,
+"voice": "indian-meera",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, change it."
+},
+{
+"lang": "en",
+"i": 4,
+"answer": true,
+"voice": "indian-meera",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, move it."
+},
+{
+"lang": "en",
+"i": 5,
+"answer": true,
+"voice": "indian-meera",
+"way": "hub",
+"sound": "quiet",
+"text": "Just mark the attend."
+},
+{
+"lang": "en",
+"i": 6,
+"answer": true,
+"voice": "indian-meera",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, say it."
+},
+{
+"lang": "en",
+"i": 7,
+"answer": true,
+"voice": "indian-meera",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, take out the egg."
+},
+{
+"lang": "en",
+"i": 8,
+"answer": true,
+"voice": "indian-meera",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, Sarge."
+},
+{
+"lang": "en",
+"i": 0,
+"answer": true,
+"voice": "indian-rohan",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, Adric!"
+},
+{
+"lang": "en",
+"i": 1,
+"answer": true,
+"voice": "indian-rohan",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, demand me."
+},
+{
+"lang": "en",
+"i": 2,
+"answer": true,
+"voice": "indian-rohan",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, remove it."
+},
+{
+"lang": "en",
+"i": 3,
+"answer": true,
+"voice": "indian-rohan",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, chain the rate."
+},
+{
+"lang": "en",
+"i": 4,
+"answer": true,
+"voice": "indian-rohan",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, move it!"
+},
+{
+"lang": "en",
+"i": 5,
+"answer": true,
+"voice": "indian-rohan",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, Market done."
+},
+{
+"lang": "en",
+"i": 6,
+"answer": true,
+"voice": "indian-rohan",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, save it!"
+},
+{
+"lang": "en",
+"i": 7,
+"answer": true,
+"voice": "indian-rohan",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, Riraka and Dere."
+},
+{
+"lang": "en",
+"i": 8,
+"answer": true,
+"voice": "indian-rohan",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, start it!"
+},
+{
+"lang": "en",
+"i": 0,
+"answer": true,
+"voice": "libritts23",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, at it."
+},
+{
+"lang": "en",
+"i": 1,
+"answer": true,
+"voice": "libritts23",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, remind me."
+},
+{
+"lang": "en",
+"i": 2,
+"answer": true,
+"voice": "libritts23",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, removing."
+},
+{
+"lang": "en",
+"i": 3,
+"answer": true,
+"voice": "libritts23",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, change it."
+},
+{
+"lang": "en",
+"i": 4,
+"answer": true,
+"voice": "libritts23",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, move it."
+},
+{
+"lang": "en",
+"i": 5,
+"answer": true,
+"voice": "libritts23",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, Mark had done."
+},
+{
+"lang": "en",
+"i": 6,
+"answer": true,
+"voice": "libritts23",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, save it."
+},
+{
+"lang": "en",
+"i": 7,
+"answer": true,
+"voice": "libritts23",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, record it."
+},
+{
+"lang": "en",
+"i": 8,
+"answer": true,
+"voice": "libritts23",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, started."
+},
+{
+"lang": "en",
+"i": 0,
+"answer": true,
+"voice": "libritts7",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, added."
+},
+{
+"lang": "en",
+"i": 1,
+"answer": true,
+"voice": "libritts7",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, remind me."
+},
+{
+"lang": "en",
+"i": 2,
+"answer": true,
+"voice": "libritts7",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, remove it."
+},
+{
+"lang": "en",
+"i": 3,
+"answer": true,
+"voice": "libritts7",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, change it."
+},
+{
+"lang": "en",
+"i": 4,
+"answer": true,
+"voice": "libritts7",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, move it."
+},
+{
+"lang": "en",
+"i": 5,
+"answer": true,
+"voice": "libritts7",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, Mark, it done."
+},
+{
+"lang": "en",
+"i": 6,
+"answer": true,
+"voice": "libritts7",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, save it."
+},
+{
+"lang": "en",
+"i": 7,
+"answer": true,
+"voice": "libritts7",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, record it."
+},
+{
+"lang": "en",
+"i": 8,
+"answer": true,
+"voice": "libritts7",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, started."
+},
+{
+"lang": "en",
+"i": 0,
+"answer": true,
+"voice": "vctk11",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, I did."
+},
+{
+"lang": "en",
+"i": 1,
+"answer": true,
+"voice": "vctk11",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, remind me."
+},
+{
+"lang": "en",
+"i": 2,
+"answer": true,
+"voice": "vctk11",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, we're moving it."
+},
+{
+"lang": "en",
+"i": 3,
+"answer": true,
+"voice": "vctk11",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, change it."
+},
+{
+"lang": "en",
+"i": 4,
+"answer": true,
+"voice": "vctk11",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, move it."
+},
+{
+"lang": "en",
+"i": 5,
+"answer": true,
+"voice": "vctk11",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, mark it done."
+},
+{
+"lang": "en",
+"i": 6,
+"answer": true,
+"voice": "vctk11",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, save it."
+},
+{
+"lang": "en",
+"i": 7,
+"answer": true,
+"voice": "vctk11",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, record it."
+},
+{
+"lang": "en",
+"i": 8,
+"answer": true,
+"voice": "vctk11",
+"way": "hub",
+"sound": "quiet",
+"text": "Yes, started."
+},
+{
+"lang": "hi",
+"i": 0,
+"answer": true,
+"voice": "pratham",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "हाँ जोड़ दो"
+},
+{
+"lang": "hi",
+"i": 1,
+"answer": true,
+"voice": "pratham",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "हाँ याद दिलाना"
+},
+{
+"lang": "hi",
+"i": 2,
+"answer": true,
+"voice": "pratham",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "हाँ हटा दो"
+},
+{
+"lang": "hi",
+"i": 3,
+"answer": true,
+"voice": "pratham",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "हाँ बदल दो"
+},
+{
+"lang": "hi",
+"i": 4,
+"answer": true,
+"voice": "pratham",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "हाँ पूरा हुआ"
+},
+{
+"lang": "hi",
+"i": 5,
+"answer": true,
+"voice": "pratham",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "लिख लो"
+},
+{
+"lang": "hi",
+"i": 6,
+"answer": true,
+"voice": "pratham",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "हाँ शुरू करो"
+},
+{
+"lang": "hi",
+"i": 0,
+"answer": true,
+"voice": "priyamvada",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "हाँ जोड़ दो"
+},
+{
+"lang": "hi",
+"i": 1,
+"answer": true,
+"voice": "priyamvada",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "याद दिलाना"
+},
+{
+"lang": "hi",
+"i": 2,
+"answer": true,
+"voice": "priyamvada",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "हां दो"
+},
+{
+"lang": "hi",
+"i": 3,
+"answer": true,
+"voice": "priyamvada",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "हां बदल दो"
+},
+{
+"lang": "hi",
+"i": 4,
+"answer": true,
+"voice": "priyamvada",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "पूरा हुआ"
+},
+{
+"lang": "hi",
+"i": 5,
+"answer": true,
+"voice": "priyamvada",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "हां देखो"
+},
+{
+"lang": "hi",
+"i": 6,
+"answer": true,
+"voice": "priyamvada",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "हाँ शुरू करो"
+},
+{
+"lang": "hi",
+"i": 0,
+"answer": true,
+"voice": "rohan",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "जोड़ दो"
+},
+{
+"lang": "hi",
+"i": 1,
+"answer": true,
+"voice": "rohan",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "याद दिलाना"
+},
+{
+"lang": "hi",
+"i": 2,
+"answer": true,
+"voice": "rohan",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "दो"
+},
+{
+"lang": "hi",
+"i": 3,
+"answer": true,
+"voice": "rohan",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "हाँ बदल दो"
+},
+{
+"lang": "hi",
+"i": 4,
+"answer": true,
+"voice": "rohan",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "हाँ पूरा हुआ"
+},
+{
+"lang": "hi",
+"i": 5,
+"answer": true,
+"voice": "rohan",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "हाँ लिख लो"
+},
+{
+"lang": "hi",
+"i": 6,
+"answer": true,
+"voice": "rohan",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "शुरू करो"
+},
+{
+"lang": "hi",
+"i": 0,
+"answer": true,
+"voice": "pratham",
+"way": "hub",
+"sound": "quiet",
+"text": "हाँ जोड़ दो"
+},
+{
+"lang": "hi",
+"i": 1,
+"answer": true,
+"voice": "pratham",
+"way": "hub",
+"sound": "quiet",
+"text": "हां या दिलाना"
+},
+{
+"lang": "hi",
+"i": 2,
+"answer": true,
+"voice": "pratham",
+"way": "hub",
+"sound": "quiet",
+"text": "हाँ हटा दो"
+},
+{
+"lang": "hi",
+"i": 3,
+"answer": true,
+"voice": "pratham",
+"way": "hub",
+"sound": "quiet",
+"text": "हाँ बदल दो"
+},
+{
+"lang": "hi",
+"i": 4,
+"answer": true,
+"voice": "pratham",
+"way": "hub",
+"sound": "quiet",
+"text": "हां पूरा हुआ"
+},
+{
+"lang": "hi",
+"i": 5,
+"answer": true,
+"voice": "pratham",
+"way": "hub",
+"sound": "quiet",
+"text": "हाँ लिख लो"
+},
+{
+"lang": "hi",
+"i": 6,
+"answer": true,
+"voice": "pratham",
+"way": "hub",
+"sound": "quiet",
+"text": "हां शुरू करो"
+},
+{
+"lang": "hi",
+"i": 0,
+"answer": true,
+"voice": "priyamvada",
+"way": "hub",
+"sound": "quiet",
+"text": "हां जोड़ दो"
+},
+{
+"lang": "hi",
+"i": 1,
+"answer": true,
+"voice": "priyamvada",
+"way": "hub",
+"sound": "quiet",
+"text": "हाँ या दिलाना"
+},
+{
+"lang": "hi",
+"i": 2,
+"answer": true,
+"voice": "priyamvada",
+"way": "hub",
+"sound": "quiet",
+"text": "हाँ हथा दो"
+},
+{
+"lang": "hi",
+"i": 3,
+"answer": true,
+"voice": "priyamvada",
+"way": "hub",
+"sound": "quiet",
+"text": "हां बदल दो"
+},
+{
+"lang": "hi",
+"i": 4,
+"answer": true,
+"voice": "priyamvada",
+"way": "hub",
+"sound": "quiet",
+"text": "हाँ पूरा हुआ"
+},
+{
+"lang": "hi",
+"i": 5,
+"answer": true,
+"voice": "priyamvada",
+"way": "hub",
+"sound": "quiet",
+"text": "हाँ देखो"
+},
+{
+"lang": "hi",
+"i": 6,
+"answer": true,
+"voice": "priyamvada",
+"way": "hub",
+"sound": "quiet",
+"text": "हाँ शुरू करो"
+},
+{
+"lang": "hi",
+"i": 0,
+"answer": true,
+"voice": "rohan",
+"way": "hub",
+"sound": "quiet",
+"text": "हां जोड दो"
+},
+{
+"lang": "hi",
+"i": 1,
+"answer": true,
+"voice": "rohan",
+"way": "hub",
+"sound": "quiet",
+"text": "हां याद दिलाना"
+},
+{
+"lang": "hi",
+"i": 2,
+"answer": true,
+"voice": "rohan",
+"way": "hub",
+"sound": "quiet",
+"text": "हाँ हथा दो"
+},
+{
+"lang": "hi",
+"i": 3,
+"answer": true,
+"voice": "rohan",
+"way": "hub",
+"sound": "quiet",
+"text": "हाँ बदल दो"
+},
+{
+"lang": "hi",
+"i": 4,
+"answer": true,
+"voice": "rohan",
+"way": "hub",
+"sound": "quiet",
+"text": "हाँ पूरा हुआ"
+},
+{
+"lang": "hi",
+"i": 5,
+"answer": true,
+"voice": "rohan",
+"way": "hub",
+"sound": "quiet",
+"text": "हां लिख लो"
+},
+{
+"lang": "hi",
+"i": 6,
+"answer": true,
+"voice": "rohan",
+"way": "hub",
+"sound": "quiet",
+"text": "हां शुरू करो"
+},
+{
+"lang": "te",
+"i": 0,
+"answer": true,
+"voice": "maya",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "అవును చేయొచ్చు"
+},
+{
+"lang": "te",
+"i": 1,
+"answer": true,
+"voice": "maya",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "అవును గుర్తు చేయి"
+},
+{
+"lang": "te",
+"i": 2,
+"answer": true,
+"voice": "maya",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "అవుట్ తీసి"
+},
+{
+"lang": "te",
+"i": 3,
+"answer": true,
+"voice": "maya",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "అవును మార్చు"
+},
+{
+"lang": "te",
+"i": 4,
+"answer": true,
+"voice": "maya",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "అవును పూర్తయింది"
+},
+{
+"lang": "te",
+"i": 5,
+"answer": true,
+"voice": "maya",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "అవును"
+},
+{
+"lang": "te",
+"i": 6,
+"answer": true,
+"voice": "maya",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "అవును మొదలుపెట్టు"
+},
+{
+"lang": "te",
+"i": 0,
+"answer": true,
+"voice": "padmavathi",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "అవును చేయొచ్చు"
+},
+{
+"lang": "te",
+"i": 1,
+"answer": true,
+"voice": "padmavathi",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "అవును గుర్తు చేయి"
+},
+{
+"lang": "te",
+"i": 2,
+"answer": true,
+"voice": "padmavathi",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "అవును తీసి"
+},
+{
+"lang": "te",
+"i": 3,
+"answer": true,
+"voice": "padmavathi",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "అవును మార్చు"
+},
+{
+"lang": "te",
+"i": 4,
+"answer": true,
+"voice": "padmavathi",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "అవును పూర్తయింది"
+},
+{
+"lang": "te",
+"i": 5,
+"answer": true,
+"voice": "padmavathi",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "అవును రాయి"
+},
+{
+"lang": "te",
+"i": 6,
+"answer": true,
+"voice": "padmavathi",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "అవును మొదలుపెట్టు"
+},
+{
+"lang": "te",
+"i": 0,
+"answer": true,
+"voice": "venkatesh",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "అవును చేయొచ్చు"
+},
+{
+"lang": "te",
+"i": 1,
+"answer": true,
+"voice": "venkatesh",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "అవును గుర్తు చేయి"
+},
+{
+"lang": "te",
+"i": 2,
+"answer": true,
+"voice": "venkatesh",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "అవును తీసేయ్"
+},
+{
+"lang": "te",
+"i": 3,
+"answer": true,
+"voice": "venkatesh",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "అవును మార్చు"
+},
+{
+"lang": "te",
+"i": 4,
+"answer": true,
+"voice": "venkatesh",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "అవును పూర్తయింది"
+},
+{
+"lang": "te",
+"i": 5,
+"answer": true,
+"voice": "venkatesh",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "అవును రాయి"
+},
+{
+"lang": "te",
+"i": 6,
+"answer": true,
+"voice": "venkatesh",
+"way": "hub",
+"sound": "TV 15 dB",
+"text": "అవును మొదలుపెట్టు"
+},
+{
+"lang": "te",
+"i": 0,
+"answer": true,
+"voice": "maya",
+"way": "hub",
+"sound": "quiet",
+"text": "అవును చేయొచ్చు"
+},
+{
+"lang": "te",
+"i": 1,
+"answer": true,
+"voice": "maya",
+"way": "hub",
+"sound": "quiet",
+"text": "అవును గుర్తు చేయి"
+},
+{
+"lang": "te",
+"i": 2,
+"answer": true,
+"voice": "maya",
+"way": "hub",
+"sound": "quiet",
+"text": "అవును తీసేయి"
+},
+{
+"lang": "te",
+"i": 3,
+"answer": true,
+"voice": "maya",
+"way": "hub",
+"sound": "quiet",
+"text": "అవును మార్చు"
+},
+{
+"lang": "te",
+"i": 4,
+"answer": true,
+"voice": "maya",
+"way": "hub",
+"sound": "quiet",
+"text": "అవును పూర్తయింది"
+},
+{
+"lang": "te",
+"i": 5,
+"answer": true,
+"voice": "maya",
+"way": "hub",
+"sound": "quiet",
+"text": "అవును"
+},
+{
+"lang": "te",
+"i": 6,
+"answer": true,
+"voice": "maya",
+"way": "hub",
+"sound": "quiet",
+"text": "అవును మొదలుపెట్టు"
+},
+{
+"lang": "te",
+"i": 0,
+"answer": true,
+"voice": "padmavathi",
+"way": "hub",
+"sound": "quiet",
+"text": "అవును చేస్తూ"
+},
+{
+"lang": "te",
+"i": 1,
+"answer": true,
+"voice": "padmavathi",
+"way": "hub",
+"sound": "quiet",
+"text": "అవును గుర్తు చేయి"
+},
+{
+"lang": "te",
+"i": 2,
+"answer": true,
+"voice": "padmavathi",
+"way": "hub",
+"sound": "quiet",
+"text": "అవును తీసేయి"
+},
+{
+"lang": "te",
+"i": 3,
+"answer": true,
+"voice": "padmavathi",
+"way": "hub",
+"sound": "quiet",
+"text": "అవును మార్చు"
+},
+{
+"lang": "te",
+"i": 4,
+"answer": true,
+"voice": "padmavathi",
+"way": "hub",
+"sound": "quiet",
+"text": "అవును పూర్తయింది"
+},
+{
+"lang": "te",
+"i": 5,
+"answer": true,
+"voice": "padmavathi",
+"way": "hub",
+"sound": "quiet",
+"text": "అవును రాయి"
+},
+{
+"lang": "te",
+"i": 6,
+"answer": true,
+"voice": "padmavathi",
+"way": "hub",
+"sound": "quiet",
+"text": "అవును మొదలు పెట్టు"
+},
+{
+"lang": "te",
+"i": 0,
+"answer": true,
+"voice": "venkatesh",
+"way": "hub",
+"sound": "quiet",
+"text": "అవును చేర్చు"
+},
+{
+"lang": "te",
+"i": 1,
+"answer": true,
+"voice": "venkatesh",
+"way": "hub",
+"sound": "quiet",
+"text": "అవును గుర్తు చేయి"
+},
+{
+"lang": "te",
+"i": 2,
+"answer": true,
+"voice": "venkatesh",
+"way": "hub",
+"sound": "quiet",
+"text": "అవును తీసేయ్"
+},
+{
+"lang": "te",
+"i": 3,
+"answer": true,
+"voice": "venkatesh",
+"way": "hub",
+"sound": "quiet",
+"text": "అవును మార్చు"
+},
+{
+"lang": "te",
+"i": 4,
+"answer": true,
+"voice": "venkatesh",
+"way": "hub",
+"sound": "quiet",
+"text": "అవును పూర్తయింది"
+},
+{
+"lang": "te",
+"i": 5,
+"answer": true,
+"voice": "venkatesh",
+"way": "hub",
+"sound": "quiet",
+"text": "అవును రాయి"
+},
+{
+"lang": "te",
+"i": 6,
+"answer": true,
+"voice": "venkatesh",
+"way": "hub",
+"sound": "quiet",
+"text": "అవును మొదలు పెట్టు"
+}
+]
+}
