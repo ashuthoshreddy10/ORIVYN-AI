@@ -17,6 +17,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     func,
@@ -45,6 +46,8 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255))
     seq: Mapped[int] = mapped_column(BigInteger, server_default="0", default=0)
     allow_external_ai: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
+    # Sealed, see ids.py. Once they are there, no id that is calculated without a key is taken any more.
+    id_keys: Mapped[bytes | None] = mapped_column(LargeBinary)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
