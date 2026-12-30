@@ -27,6 +27,14 @@ export class SyncEngine {
       await this.repo.tx(async (t) => {
         await t.applyRemote(r.changes);
         await t.ack(ops.map((o) => o.n));
+        for (const x of r.results) if (x.status === 'rejected') {
+          const o = ops.find((y) => y.op_id === x.op_id);
+          if (!o) continue;
+          await t.refuse(o.kind, o.id, x.reason ?? 'not accepted');
+          // An item that waits for the hub would wait for ever.
+          const item = o.kind === 'item' ? o.id : o.kind === 'attachment' ? (await t.get('attachment', o.id))?.item_id : undefined;
+          if (item && (await t.get('item', item))?.status === 'queued') await t.put('item', item, { status: 'failed', error: `The hub did not accept this: ${x.reason ?? 'no reason given'}.` });
+        }
         await t.setKv('cursor', String(r.cursor));
       });
       report.pushed += ops.length;

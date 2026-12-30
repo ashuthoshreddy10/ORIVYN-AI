@@ -35,9 +35,9 @@ const DEFAULTS: Settings = { name: '', mode: 'auto', theme: 'system', onboarded:
 
 export interface State {
   phase: 'starting' | 'ready' | 'broken'; error: string | null; settings: Settings; session: Pick<Session, 'url' | 'email' | 'device_id'> | null;
-  online: boolean; working: string | null; lastSync: number | null; syncError: string | null; signedOut: boolean; status: AiStatus | null; models: string[]; pending: number;
+  online: boolean; working: string | null; lastSync: number | null; syncError: string | null; signedOut: boolean; status: AiStatus | null; models: string[]; pending: number; /** Records the hub did not accept. */ refused: number;
 }
-let state: State = { phase: 'starting', error: null, settings: DEFAULTS, session: null, online: false, working: null, lastSync: null, syncError: null, signedOut: false, status: null, models: [], pending: 0 };
+let state: State = { phase: 'starting', error: null, settings: DEFAULTS, session: null, online: false, working: null, lastSync: null, syncError: null, signedOut: false, status: null, models: [], pending: 0, refused: 0 };
 const listeners = new Set<() => void>();
 const set = (patch: Partial<State>) => { state = { ...state, ...patch }; listeners.forEach((l) => l()); };
 export const getState = () => state;
@@ -154,7 +154,7 @@ async function forgetHub(): Promise<void> {
   hub = null; engine = null;
   await saveSession(null);
   await repo.disconnect();
-  set({ session: null, status: null, online: false, signedOut: false, lastSync: null, syncError: null });
+  set({ session: null, status: null, online: false, signedOut: false, lastSync: null, syncError: null, refused: 0 });
 }
 export async function deleteHubAccount(password: string): Promise<void> {
   if (!hub) return;
@@ -228,7 +228,7 @@ async function round(): Promise<void> {
     if (!(e instanceof HubError) && !/stopped|interrupted/.test(String(e))) { trouble('background work', e); next = Math.max(next ?? 0, 30_000); }
   } finally {
     await tidy();
-    set({ working: null, pending: await repo.pending() });
+    set({ working: null, pending: await repo.pending(), refused: (await repo.refused()).length });
     if (next !== null) kick(next);
   }
 }
@@ -304,7 +304,7 @@ export async function erasePhone(): Promise<void> {
   clearCache();
   await refreshNotifications(repo, DEFAULTS).catch(() => undefined);
   await refreshWidget(repo, DEFAULTS).catch(() => undefined);
-  set({ session: null, status: null, online: false, signedOut: false, settings: DEFAULTS, lastSync: null, syncError: null, pending: 0 });
+  set({ session: null, status: null, online: false, signedOut: false, settings: DEFAULTS, lastSync: null, syncError: null, pending: 0, refused: 0 });
 }
 
 /** Foreground lifecycle. Returns a function that stops listening. */

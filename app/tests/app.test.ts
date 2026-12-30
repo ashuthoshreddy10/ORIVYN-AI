@@ -37,3 +37,11 @@ it('reads a note with the model although a passage cannot be indexed', async () 
   expect([(await repo.get('item', id))!.engine, await repo.count('chunk', 'embedding IS NULL')]).toEqual(['device', 1]);
 });
 
+it('counts what the hub did not accept, for the line on the home screen, until it is deleted', async () => {
+  const id = await repo.put('task', null, { title: 'T' });
+  await repo.refuse('task', id, 'title has an invalid value');
+  await app.work(); expect(app.getState().refused).toBe(1);
+  await repo.remove('task', id);
+  await app.work(); expect(app.getState().refused).toBe(0);
+});
+

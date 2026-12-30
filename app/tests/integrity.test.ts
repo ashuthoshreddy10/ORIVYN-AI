@@ -365,3 +365,58 @@ describe('a note the model cannot cope with', () => {
   });
 });
 
+// --- finding 10 -----------------------------------------------------------------------------------------------------------
+
+describe('a change the hub refuses', () => {
+  const long = 't'.repeat(301);
+
+  it('is remembered with its reason, is not sent again by itself, and holds up nothing else', async () => {
+    const hub = newHub(), a = await phone(hub), id = await note(a.repo, long, 'The words that matter.'), good = await a.repo.put('task', null, { title: 'Fine' });
+    await a.sync();
+    expect(hub.live('task').map((r) => r.id)).toEqual([good]);
+    expect((await a.repo.refused()).find((r) => r.id === id)).toEqual({ kind: 'item', id, reason: 'title has an invalid value' });
+    const n = hub.sent.length; a.kicked.n = 0;
+    for (let i = 0; i < 3; i++) await a.sync();
+    expect([hub.sent.length, a.kicked.n, await a.repo.pending()]).toEqual([n, 0, 0]);
+    expect((await a.repo.get('item', id))!.body).toBe('The words that matter.');
+  });
+
+  it('arrives as a whole, with all that belongs to it, once the person has corrected it', async () => {
+    const hub = newHub(), a = await phone(hub), b = await phone(hub), id = await note(a.repo, long, 'I need to call the bank tomorrow.');
+    await a.sync();
+    await a.repo.put('item', id, { title: 'Short' }); await a.sync(); await b.sync();
+    expect(await b.repo.get('item', id)).toMatchObject({ kind: 'note', title: 'Short', body: 'I need to call the bank tomorrow.' });
+    expect([await itemText(b.repo, id), await b.repo.count('suggestion')]).toEqual(['I need to call the bank tomorrow.', 1]);
+    expect(await a.repo.refused()).toEqual([]);
+  });
+
+  it('can be sent again by hand, for example after the hub was updated', async () => {
+    const hub = newHub(), a = await phone(hub), id = await a.repo.put('task', null, { title: 'T', item_id: null });
+    const real = hub.fetcher; let old = true;
+    a.engine = new SyncEngine(a.repo, new Hub({ url: 'http://localhost', email: '', access_token: 'a', refresh_token: 'r', user_id: '', device_id: '' }, async (u, i) => {
+      const r = await real(u, old && u.endsWith('/v1/sync') ? { ...i, body: JSON.stringify({ ...JSON.parse(i.body as string), ops: [] }) } : i);
+      if (!old || !u.endsWith('/v1/sync')) return r;
+      const ops = (JSON.parse(i.body as string) as { ops: OutOp[] }).ops;
+      return new Response(JSON.stringify({ ...(await r.json() as object), results: ops.map((o) => ({ op_id: o.op_id, status: 'rejected', reason: 'unknown field series_id' })) }));
+    }, () => undefined), a.files);
+    await a.sync(); old = false; await a.sync();
+    expect([hub.live('task').length, (await a.repo.refused()).length]).toEqual([0, 1]);
+    await a.repo.sendRefused(); await a.sync();
+    expect([hub.live('task').map((r) => r.id), await a.repo.refused()]).toEqual([[id], []]);
+  });
+
+  it('is no longer reported once the record is deleted, or the phone has left the hub', async () => {
+    const hub = newHub(), a = await phone(hub), one = await note(a.repo, long, 'I need to call the bank tomorrow.');
+    await a.repo.put('task', null, { title: 'x'.repeat(301) }); await a.sync();
+    await a.repo.remove('item', one);
+    expect((await a.repo.refused()).map((r) => r.kind)).toEqual(['task']);
+    await a.repo.disconnect(); expect(await a.repo.refused()).toEqual([]);
+  });
+
+  it('does not stop the reading of other items', async () => {
+    const hub = newHub(), a = await phone(hub), bad = await photo(a), good = await photo(a);
+    await a.repo.put('item', bad.item, { title: long }); await a.repo.put('item', bad.item, { created_at: 1 });
+    await a.sync(); await a.sync();
+    expect(hub.started).toContain(good.item);
+  });
+});

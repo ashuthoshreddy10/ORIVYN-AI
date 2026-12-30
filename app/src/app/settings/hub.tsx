@@ -1,15 +1,17 @@
 import * as Device from 'expo-device';
+import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { isoDate, sayDate } from '@core/dates';
 import type { Account } from '@core/hub';
-import { checkHub, connectHub, disconnectHub, getHub, kick, moveHub, saveSettings, useApp } from '@/lib/app';
+import { checkHub, connectHub, disconnectHub, getHub, getRepo, kick, moveHub, saveSettings, useApp } from '@/lib/app';
+import { useQuery } from '@/lib/hooks';
 import { space, useTheme } from '@/lib/theme';
 import { Button, Chips, confirm, Field, Notice, problem, Row, Screen, Section, success, T, Toggle } from '@/ui/kit';
 
 const mb = (n: number) => (n < 1e6 ? `${Math.ceil(n / 1000)} KB` : `${(n / 1e6).toFixed(1)} MB`);
 export default function HubScreen() {
-  const { settings, session, online, status, lastSync, pending, working, syncError, signedOut } = useApp((s) => s);
+  const { settings, session, online, status, lastSync, pending, refused, working, syncError, signedOut } = useApp((s) => s);
   return (
     <Screen testID="hub" title="Hub and AI" keyboard>
       <Chips label="Where your data may go" value={settings.mode} onChange={(mode) => void saveSettings({ mode })} options={[{ value: 'auto', label: 'Phone and my hub' }, { value: 'device', label: 'This phone only' }]} />
@@ -23,6 +25,7 @@ export default function HubScreen() {
             <Button title="Sync now" kind="quiet" busy={!!working} onPress={async () => { await checkHub(true); kick(0); }} style={{ marginTop: space.m }} />
           </Section>
           {!online && !working && <Moved />}
+          {refused > 0 && <Refused n={refused} />}
           <AiPart key={`${online}${status?.allow_external_ai}`} />
           <Button title="Disconnect this phone" kind="danger" style={{ marginTop: space.xl }} onPress={async () => { if (await confirm('Disconnect from the hub?', `Your data stays on this phone and on the hub, but they stop syncing.${pending ? ` ${pending} changes have not reached the hub yet.` : ''}`, 'Disconnect')) await disconnectHub(); }} />
         </>
@@ -39,6 +42,21 @@ function Moved() {
       <T tone="soft">Home routers change addresses now and then. You stay signed in.</T>
       <Field testID="hub-new-url" label="New address" value={url} onChangeText={setUrl} placeholder="192.168.1.20:8000" autoCapitalize="none" autoCorrect={false} keyboardType="url" />
       <Button title="Use this address" kind="quiet" busy={busy} disabled={!url.trim()} onPress={go} style={{ marginTop: space.m }} />
+    </Section>
+  );
+}
+
+/** What did not get to the hub, so that nobody takes it for safe there. */
+function Refused({ n }: { n: number }) {
+  const router = useRouter();
+  const list = useQuery(async (r) => Promise.all((await r.refused()).slice(0, 20).map(async (x) => {
+    const row = await r.get(x.kind, x.id) as { title?: string; name?: string; merchant?: string; item_id?: string | null } | null, item = x.kind === 'item' ? x.id : row?.item_id;
+    return { ...x, item, title: row?.title || row?.merchant || (item && (await r.get('item', item))?.title) || row?.name || 'Untitled' };
+  })), ['item', 'task', 'expense', 'subscription'], [n]);
+  return (
+    <Section title="Not on your hub">
+      <Notice tone="due" action="Try again" onAction={() => void getRepo().sendRefused().then(() => kick(0), problem)}>{`${n} ${n === 1 ? 'record is' : 'records are'} not on your hub, or not with the last change. The reasons are below. What is on this phone stays as it is.`}</Notice>
+      {list?.map((x, i) => <Row key={`${x.kind}${x.id}`} first={!i} title={x.title} detail={`${x.kind}: ${x.reason}`} onPress={x.item ? () => router.push(`/item/${x.item}`) : undefined} />)}
     </Section>
   );
 }
