@@ -241,16 +241,20 @@ export class Repo {
     if (ns.length) await this.db.run(`DELETE FROM outbox WHERE n IN (${ns.map(() => '?').join(',')})`, ns);
   }
 
-  /** Start syncing: queue everything already on this device, keeping each field's original stamp. */
+  /** Start syncing from the beginning: queue everything already on this device, keeping each field's original stamp. The hub may be another one than before. */
   async connect(): Promise<void> {
     await this.tx(async (t) => {
       t.s.connected = true;
       await t.setKv('connected', '1');
-      await t.db.run('DELETE FROM outbox');
+      await t.forgetHub();
       const order: Kind[] = ['item', 'entity', 'conversation', ...KINDS.filter((k) => !['item', 'entity', 'conversation'].includes(k))];
       for (const kind of order) {
         for (const raw of await t.db.all<Record<string, unknown> & { id: string; clock: string }>(`SELECT * FROM "${kind}" WHERE deleted = 0`)) {
           const clocks = JSON.parse(raw.clock) as Clocks;
+          if (clocks.uploaded) { // only a hub can say which files it has
+            delete clocks.uploaded;
+            await t.db.run('UPDATE attachment SET uploaded = NULL, clock = ? WHERE id = ?', [JSON.stringify(clocks), raw.id]);
+          }
           const row = fromDb(kind, raw) as unknown as Record<string, unknown>;
           const byStamp = new Map<string, Record<string, unknown>>();
           for (const [f, c] of Object.entries(clocks)) byStamp.set(c, { ...byStamp.get(c), [f]: row[f] ?? null });
@@ -264,9 +268,13 @@ export class Repo {
     await this.tx(async (t) => {
       t.s.connected = false;
       await t.setKv('connected', null);
-      await t.setKv('cursor', null);
-      await t.db.run('DELETE FROM outbox');
+      await t.forgetHub();
     });
+  }
+  private async forgetHub(): Promise<void> {
+    await this.setKv('cursor', null);
+    await this.db.run("DELETE FROM kv WHERE key LIKE 'refused:%'");
+    await this.db.run('DELETE FROM outbox');
   }
 
   /** Merge rows from the hub, field by field, using the same rule the hub uses. */

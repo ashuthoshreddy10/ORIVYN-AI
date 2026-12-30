@@ -1,6 +1,10 @@
+import hashlib
 import itertools
+import json
 import random
 import uuid
+
+from sqlalchemy import text
 
 from orivyn.sync import now_ms
 
@@ -142,3 +146,39 @@ async def test_tenants_are_isolated(ana, make_account):
     assert {x["status"] for x in r["results"]} == {"rejected"}
     assert (await ana.rows("item"))[0]["fields"]["title"] == "Ana's note"
     assert (await bob.req("POST", f"/v1/items/{n}/process")).status_code == 404
+
+
+# --- one bad record, deletions in any order, and what only the hub can know ---------------------------------------------------
+
+HALF = "\ud83d"  # half an emoji, as a phone that cuts a text leaves it
+
+
+async def post_raw(acc, *ops):
+    """As a phone sends it: JSON may hold half an emoji, which httpx itself refuses to encode."""
+    r = await acc.client.post("/v1/sync", headers={**acc.headers, "Content-Type": "application/json"}, content=json.dumps({"cursor": 0, "ops": list(ops)}))
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def test_only_the_hub_says_that_it_has_a_file(ana):
+    n, att, body = str(uuid.uuid4()), str(uuid.uuid4()), b"hello"
+    sha = hashlib.sha256(body).hexdigest()
+    r = await ana.sync(note(ana, n, title="Photo"), ana.op("attachment", att, stamp(1), item_id=n, name="a.txt", sha256=sha, uploaded=True))
+    assert [x["status"] for x in r["results"]] == ["applied", "applied"]
+    assert (await ana.rows("attachment"))[0]["fields"]["uploaded"] is None
+    assert (await ana.req("POST", f"/v1/items/{n}/process")).status_code == 409
+    await ana.req("PUT", f"/v1/attachments/{att}/content", content=body)
+    assert (await ana.rows("attachment"))[0]["fields"]["uploaded"] is True
+
+
+async def test_a_file_that_is_missing_is_asked_for_again(ana):
+    """Hubs before this believed phones that said "uploaded" of a file only an earlier hub had."""
+    from orivyn import storage
+    n, att, body = str(uuid.uuid4()), str(uuid.uuid4()), b"hello"
+    await ana.sync(note(ana, n, title="Photo"), ana.op("attachment", att, item_id=n, name="a.txt", sha256=hashlib.sha256(body).hexdigest()))
+    await ana.req("PUT", f"/v1/attachments/{att}/content", content=body)
+    storage.delete(uuid.UUID(ana.session["user_id"]), uuid.UUID(att))
+    assert (await ana.req("GET", f"/v1/attachments/{att}/content")).status_code == 404
+    assert (await ana.rows("attachment"))[0]["fields"]["uploaded"] is None
+    await ana.req("PUT", f"/v1/attachments/{att}/content", content=body)
+    assert (await ana.req("GET", f"/v1/attachments/{att}/content")).content == body

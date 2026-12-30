@@ -242,6 +242,22 @@ describe('files on their way to the hub', () => {
 
 });
 
+// --- finding 6 ------------------------------------------------------------------------------------------------------------
+
+describe('a phone that gets another hub', () => {
+  it('sends it the files that the earlier hub already had', async () => {
+    const first = newHub(), a = await phone(first), { file } = await photo(a);
+    await a.sync();
+    expect((await a.repo.get('attachment', file))!.uploaded).toBe(true);
+    await a.repo.disconnect();
+    const second = newHub(); await a.join(second);
+    expect([...second.files.keys()]).toEqual([file]);
+    expect(second.sent.filter((o) => 'uploaded' in o.fields)).toEqual([]); // only a hub can say what it has
+    await a.repo.disconnect(); await a.join(second);
+    expect(second.uploads).toEqual([file]); // the same hub again: it has it
+  });
+});
+
 // --- finding 9 ------------------------------------------------------------------------------------------------------------
 
 describe('a note the model cannot cope with', () => {

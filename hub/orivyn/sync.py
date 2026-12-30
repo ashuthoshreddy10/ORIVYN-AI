@@ -180,6 +180,7 @@ async def _apply(db: AsyncSession, user: User, op: Op) -> dict:
     if int(clock[:13]) > now_ms() + MAX_DRIFT_MS:  # a wrong device clock must not win for ever
         clock = f"{now_ms():013d}{clock[13:]}"
     values = {k: coerce(op.kind, k, v) for k, v in op.fields.items()}
+    values.pop("uploaded", None)  # only the upload itself says so: a phone may mean an earlier hub
     for name, parent in PARENTS.items():
         if (pid := values.get(name)) is not None:
             p = await db.get(SYNCED[parent], pid)
