@@ -50,6 +50,12 @@ export default function Data() {
           </View>
         )}
       </Section>
+      <Section title="When you delete something">
+        <T as="small" tone="soft">It is removed from this phone at once, with the names and answers that came only from it.{session ? ' Your hub and your other phones remove it when they next connect, and do not take it back from a phone that was away.' : ''} Tasks and expenses you accepted stay.</T>
+        <T as="small" tone="soft" style={{ marginTop: space.s }}>{session ? 'Copies remain in backups of the hub for about five weeks, on a phone that never connects again, and in part on a phone or hub with an older ORIVYN until it is updated. ' : ''}Backups and exports you saved yourself keep what was in them.</T>
+        <T as="small" tone="soft" style={{ marginTop: space.s }}>If you write in a note that was deleted on another device, your text is kept on this phone and you decide about it.</T>
+        <Button title="Recovered text" kind="plain" onPress={() => router.push('/drafts')} style={{ alignSelf: 'flex-start', paddingHorizontal: 0 }} />
+      </Section>
       <Section title="Delete">
         {session && (
           <>
