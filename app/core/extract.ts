@@ -17,7 +17,7 @@ export type DraftFact = Pick<Fact, 'label' | 'value' | 'vtype' | 'norm' | 'quote
 
 export const normalize = (s: string): string => s.normalize('NFKC').toLowerCase().replace(/[\s|]+/g, ' ').replace(/[“”„]/g, '"').replace(/[‘’]/g, "'").trim();
 // Vowel signs of Indian scripts are marks (\p{M}), not letters. Without them words would fall apart.
-const loose = (s: string) => foldIndic(plainDigits(normalize(s))).replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+export const loose = (s: string): string => foldIndic(plainDigits(normalize(s))).replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
 export const sentences = (text: string): string[] => text.split(/\n+|(?<=[.!?])(?<!(?:रु|రూ|डॉ|డా)\.)\s+(?=[\p{Lu}\p{Lo}\p{N}"'(-])|(?<=।)\s*/u).map((s) => s.trim()).filter(Boolean);
 const STOP = new Set('a an and are as at be by for from has have i in is it its me my of on or our that the their this to was we were will with you your'.split(' ').concat(STOP_INDIC));
 export const words = (s: string): string[] => loose(s).split(' ').filter((w) => w.length > 1 && !STOP.has(w));
@@ -258,9 +258,9 @@ export async function saveDraft(repo: Repo, item: Item, draft: Draft, stamp: str
       await t.put('fact', id, { ...f, item_id: item.id, state: 'unverified', created_at: item.created_at }, machine);
     }
     for (const e of draft.entities) {
-      const entity = derivedId('entity', e.type, loose(e.name));
-      if ((await t.freshId('entity', e.type, loose(e.name))) !== entity) continue; // the person has removed this entry
-      const mention = mentions.find((m) => m.entity_id === entity)?.id ?? (await t.freshId('mention', item.id, entity));
+      const name = derivedId('entity', e.type, loose(e.name)), entity = await t.known('entity', name);
+      if (!entity) continue; // the person has removed this entry
+      const mention = mentions.find((m) => m.entity_id === entity)?.id ?? (await t.freshId('mention', item.id, name));
       keep.add(mention);
       if (!(await t.get('entity', entity))) await t.put('entity', entity, { name: e.name, type: e.type, created_at: item.created_at }, machine);
       await t.put('mention', mention, { item_id: item.id, entity_id: entity, origin: 'llm', created_at: item.created_at }, machine);

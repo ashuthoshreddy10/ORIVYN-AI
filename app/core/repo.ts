@@ -1,8 +1,9 @@
 import type { Db, Param } from './db';
 import { foldIndic } from './indic';
+import { loose } from './extract';
 import { Clock } from './hlc';
-import { derivedId, uuid } from './ids';
-import { CHILDREN, KINDS, SCHEMA, quotedItems, type Kind, type RowOf } from './schema';
+import { derivedId, isOpenId, markOf, newKey, sealedId, uuid } from './ids';
+import { CHILDREN, KINDS, SCHEMA, quotedItems, type Citation, type Kind, type RowOf } from './schema';
 import { sound, soundly } from './text';
 import { decodeVector, type Vector } from './vector';
 
@@ -10,6 +11,8 @@ export type Clocks = Record<string, string>;
 export interface Change { kind: Kind; id: string; deleted: boolean; clock: Clocks; fields: Record<string, unknown>; seq?: number }
 export interface OutOp { n: number; op_id: string; kind: Kind; id: string; clock: string; fields: Record<string, unknown>; deleted: boolean; base_body: string | null }
 export interface Refused { kind: Kind; id: string; reason: string }
+/** Where the account's keys for calculated ids are kept: the phone's keystore, never the database. */
+export interface Vault { load(): Promise<string[]>; save(keys: string[]): Promise<void> }
 export interface LostText { id: string; title: string; body: string; at: number }
 type Raw = Record<string, unknown> & { id: string; clock: string; deleted: number };
 const PARENTS_FIRST: Kind[] = ['item', 'entity', 'conversation', ...KINDS.filter((k) => !['item', 'entity', 'conversation'].includes(k))];
@@ -36,15 +39,18 @@ const fromDb = <K extends Kind>(kind: K, raw: Record<string, unknown>): RowOf[K]
 interface Shared {
   queue: Promise<unknown>; listeners: Set<(kinds: Set<Kind>) => void>; touched: Set<Kind>;
   vectors: Map<string, { item: string; vec: Vector; model: string }> | null; connected: boolean;
+  /** New ids are made with the first. None: this phone has not been in an account yet. */ keys: string[]; /** Ids that changed while the app was running: a screen may still hold an old one. */ sealed: Map<string, string>;
 }
 
 export class Repo {
   /** `nested` marks the handle a transaction hands to its callback. Only that handle writes inside the transaction. */
-  private constructor(readonly db: Db, readonly clock: Clock, private readonly s: Shared, private readonly nested = false) {}
+  private constructor(readonly db: Db, readonly clock: Clock, private readonly s: Shared, private readonly vault: Vault, private readonly nested = false) {}
 
   get connected(): boolean { return this.s.connected; }
+  get keys(): string[] { return this.s.keys; }
+  get mark(): string | null { return markOf(this.s.keys); }
 
-  static async open(db: Db, now: () => number = Date.now): Promise<Repo> {
+  static async open(db: Db, now: () => number = Date.now, vault: Vault = { load: async () => [], save: async () => undefined }): Promise<Repo> {
     const get = async (k: string) => (await db.all<{ value: string }>('SELECT value FROM kv WHERE key = ?', [k]))[0]?.value;
     let node = await get('node');
     if (!node) {
@@ -54,7 +60,11 @@ export class Repo {
     const clock = new Clock(node, now);
     const last = await get('clock');
     if (last) clock.observe(last);
-    return new Repo(db, clock, { queue: Promise.resolve(), listeners: new Set(), touched: new Set(), vectors: null, connected: (await get('connected')) === '1' });
+    const repo = new Repo(db, clock, { queue: Promise.resolve(), listeners: new Set(), touched: new Set(), vectors: null, connected: (await get('connected')) === '1', keys: [], sealed: new Map() }, vault);
+    const keys = await vault.load(), sealed = (await get('sealed')) === '1';
+    if (sealed && keys.length) repo.s.keys = keys;
+    else if (sealed || keys.length) await repo.useKeys(keys.length ? keys : [newKey()]); // stopped halfway; or the keystore lost them, and the hub tells them again
+    return repo;
   }
 
   subscribe(fn: (kinds: Set<Kind>) => void): () => void {
@@ -70,9 +80,10 @@ export class Repo {
     if (this.nested) return fn(this);
     const s = this.s;
     const run = s.queue.then(async () => {
+      const keys = s.keys;
       await this.db.exec('BEGIN IMMEDIATE');
       try {
-        const r = await fn(new Repo(this.db, this.clock, s, true));
+        const r = await fn(new Repo(this.db, this.clock, s, this.vault, true));
         await this.db.exec('COMMIT');
         const kinds = s.touched;
         s.touched = new Set();
@@ -81,6 +92,7 @@ export class Repo {
         await this.db.exec('ROLLBACK');
         s.vectors = null;
         s.touched = new Set();
+        if (s.keys !== keys) { s.keys = keys; s.sealed.clear(); } // the new ids were undone with the rest
         s.connected = (await this.kv('connected')) === '1';
         throw e;
       }
@@ -100,7 +112,7 @@ export class Repo {
   }
 
   async get<K extends Kind>(kind: K, id: string): Promise<RowOf[K] | null> {
-    const [r] = await this.db.all(`SELECT * FROM "${kind}" WHERE id = ? AND deleted = 0`, [id]);
+    const [r] = await this.db.all(`SELECT * FROM "${kind}" WHERE id = ? AND deleted = 0`, [this.s.sealed.get(id) ?? id]);
     return r ? fromDb(kind, r) : null;
   }
   async list<K extends Kind>(kind: K, where = '1=1', params: Param[] = [], tail = ''): Promise<RowOf[K][]> {
@@ -116,8 +128,93 @@ export class Repo {
    */
   async freshId(kind: Kind, ...parts: (string | number)[]): Promise<string> {
     for (let n = 0; ; n++) {
-      const id = derivedId(kind, ...parts, ...(n ? [n] : []));
-      if (!(await this.db.all(`SELECT 1 FROM "${kind}" WHERE id = ? AND deleted = 1`, [id])).length) return id;
+      const id = await this.known(kind, derivedId(kind, ...parts, ...(n ? [n] : [])));
+      if (id) return id;
+    }
+  }
+  /** What a calculated id is called in the database: the first is for new records, the others are from earlier keys. */
+  idsOf(open: string): string[] { return this.s.keys.length ? this.s.keys.map((k) => sealedId(k, open)) : [open]; }
+  /** The id of this record, under whichever key it was made, or null when it was deleted. */
+  async known(kind: Kind, open: string): Promise<string | null> {
+    const ids = this.idsOf(open), rows = await this.db.all<{ id: string; deleted: number }>(`SELECT id, deleted FROM "${kind}" WHERE id IN (${ids.map(() => '?').join(',')})`, ids);
+    return rows.some((r) => r.deleted) ? null : rows.some((r) => r.id === ids[0]) ? ids[0]! : rows[0]?.id ?? ids[0]!;
+  }
+
+  /**
+   * Takes the keys of the account and seals every id that was calculated without one. A sealed id depends on the old id and the key alone, so
+   * every phone and the hub arrive at the same one, and the mark of a deleted record is sealed too, though its content is gone.
+   */
+  async useKeys(keys: string[], restored = false): Promise<void> {
+    await this.vault.save(keys); // first: if the app stops here, `open` does the rest
+    await this.tx(async (t) => {
+      const joined = restored || keys.some((k, i) => i > 0 && !t.s.keys.includes(k)) || (t.s.keys.length > 0 && t.s.keys[0] !== keys[0]);
+      if (keys[0] !== t.s.keys[0]) t.s.sealed.clear();
+      t.s.keys = keys;
+      await t.sealAll();
+      if (joined) await t.joinNames();
+      await t.setKv('sealed', '1');
+    });
+  }
+  private readonly seal = <T>(id: T): T | string => {
+    if (!isOpenId(id)) return id;
+    if (!this.s.sealed.has(id)) this.s.sealed.set(id, sealedId(this.s.keys[0]!, id));
+    return this.s.sealed.get(id)!;
+  };
+  private sealFields(fields: Record<string, unknown>): Record<string, unknown> {
+    const out = { ...fields };
+    for (const f of ['entity_id', 'series_id']) if (out[f]) out[f] = this.seal(out[f]);
+    if (Array.isArray(out.citations)) out.citations = (out.citations as Citation[]).map((c) => ({ ...c, id: this.seal(c.id) }));
+    return out;
+  }
+  private async sealAll(): Promise<void> {
+    const { db } = this, open = (col: string) => `substr("${col}", 15, 1) = '8'`;
+    // Made on this phone and not sent yet. The next phone calculates such an id from the sealed id of the suggestion or series, so this one gets that too.
+    if (await this.kv('cursor')) {
+      const unsent = (await this.waiting('task', 'expense', 'subscription')).filter((o) => isOpenId(o.id) && 'created_at' in o.fields), again = new Map<string, string>();
+      for (const { id } of unsent.length ? await db.all<{ id: string }>(`SELECT id FROM suggestion WHERE ${open('id')}`) : []) again.set(derivedId('accepted', id), derivedId('accepted', this.seal(id)));
+      for (const { id, fields: { series_id: s, due_date: d } } of unsent) {
+        if (isOpenId(s) && id === derivedId('task', s, String(d))) again.set(id, derivedId('task', this.seal(s), String(d)));
+        const to = again.get(id);
+        if (!to || this.s.sealed.has(id)) continue;
+        this.s.sealed.set(id, sealedId(this.s.keys[0]!, to));
+        for (const o of unsent) if (o.id === id) await db.run('UPDATE outbox SET op_id = ? WHERE n = ?', [uuid(), o.n]); // the hub may know the old message
+      }
+    }
+    const ids = new Set<string>(), columns: [string, string][] = [...KINDS.map((k): [string, string] => [k, 'id']), ['mention', 'entity_id'], ['task', 'series_id'], ['outbox', 'id'], ['search_ref', 'ref']];
+    for (const [table, col] of columns) for (const { id } of await db.all<{ id: string }>(`SELECT DISTINCT "${col}" id FROM "${table}" WHERE ${open(col)}`)) ids.add(id);
+    await db.run('CREATE TEMP TABLE sealing (old TEXT PRIMARY KEY, new TEXT NOT NULL) WITHOUT ROWID');
+    for (let list = [...ids]; list.length; list = list.slice(400)) {
+      const some = list.slice(0, 400);
+      await db.run(`INSERT INTO sealing VALUES ${some.map(() => '(?, ?)').join(', ')}`, some.flatMap((id) => [id, this.seal(id)]));
+    }
+    for (const [table, col] of columns) await db.run(`UPDATE "${table}" SET "${col}" = (SELECT new FROM sealing WHERE old = "${col}") WHERE ${open(col)}`);
+    await db.run('DROP TABLE sealing');
+    for (const m of await db.all<{ id: string; citations: string }>("SELECT id, citations FROM message WHERE citations LIKE '[{%'")) await db.run('UPDATE message SET citations = ? WHERE id = ?', [JSON.stringify(this.sealFields({ citations: JSON.parse(m.citations) }).citations), m.id]);
+    for (const o of await this.waiting('mention', 'task', 'message')) await db.run('UPDATE outbox SET fields = ? WHERE n = ?', [JSON.stringify(this.sealFields(o.fields)), o.n]);
+    for (const { key, value } of await db.all<{ key: string; value: string }>("SELECT key, value FROM kv WHERE key LIKE 'refused:%' OR key LIKE 'settled:%'")) {
+      const at = key.lastIndexOf(':') + 1, to = key.slice(0, at) + this.seal(key.slice(at));
+      if (to !== key) { await this.setKv(key, null); await this.setKv(to, value); }
+    }
+    this.s.vectors = null;
+    if (ids.size) for (const k of KINDS) this.s.touched.add(k);
+  }
+  /** After two accounts met on this phone: a name that both have becomes one, as an ordinary change that every phone gets. */
+  private async joinNames(): Promise<void> {
+    for (const e of await this.list('entity')) {
+      const ids = this.idsOf(derivedId('entity', e.type, loose(e.name))), to = ids[0]!;
+      if (ids.indexOf(e.id) < 1 || (await this.db.all('SELECT 1 FROM entity WHERE id = ? AND deleted = 1', [to])).length) continue;
+      // What waits to be sent goes out under the new id at once: this hub has never heard of the other.
+      if ((await this.db.all("SELECT 1 FROM outbox WHERE kind = 'entity' AND id = ?", [e.id])).length) {
+        await this.db.run("UPDATE outbox SET id = ? WHERE kind = 'entity' AND id = ?", [to, e.id]);
+        for (const o of await this.waiting('mention')) if (o.fields.entity_id === e.id) await this.db.run('UPDATE outbox SET fields = ? WHERE n = ?', [JSON.stringify({ ...o.fields, entity_id: to }), o.n]);
+      }
+      const [{ clock }] = await this.db.all<{ clock: string }>('SELECT clock FROM entity WHERE id = ?', [e.id]) as [{ clock: string }];
+      await this.put('entity', to, { name: e.name, type: e.type, created_at: e.created_at }, (JSON.parse(clock) as Clocks).name);
+      for (const m of await this.list('mention', 'entity_id = ?', [e.id])) {
+        if (await this.count('mention', 'item_id = ? AND entity_id = ?', [m.item_id, to])) await this.remove('mention', m.id);
+        else await this.put('mention', m.id, { entity_id: to });
+      }
+      await this.forgetName(e.id, true);
     }
   }
 
@@ -126,8 +223,9 @@ export class Repo {
    * the derived value from ever overriding something the user did since.
    */
   async put<K extends Kind>(kind: K, id: string | null, fields: Fields<K>, clock?: string): Promise<string> {
-    const rowId = id ?? uuid();
+    let rowId = id ?? uuid();
     await this.tx(async (t) => {
+      rowId = t.s.sealed.get(rowId) ?? rowId;
       const [cur] = await t.db.all<{ clock: string; deleted: number }>(`SELECT clock, deleted FROM "${kind}" WHERE id = ?`, [rowId]);
       if (cur?.deleted) return;
       const clocks: Clocks = cur ? JSON.parse(cur.clock) : {};
@@ -154,6 +252,7 @@ export class Repo {
 
   async remove(kind: Kind, id: string): Promise<void> {
     await this.tx(async (t) => {
+      id = t.s.sealed.get(id) ?? id;
       if (!(await t.db.all(`SELECT 1 FROM "${kind}" WHERE id = ? AND deleted = 0`, [id])).length) return;
       const stamp = t.clock.next();
       await t.scrub(kind, id, stamp);
@@ -315,7 +414,11 @@ export class Repo {
   }
 
   async outbox(limit: number): Promise<OutOp[]> {
-    const rows = await this.db.all<Omit<OutOp, 'fields' | 'deleted'> & { fields: string; deleted: number }>('SELECT * FROM outbox ORDER BY n LIMIT ?', [limit]);
+    return this.ops('ORDER BY n LIMIT ?', [limit]);
+  }
+  private waiting(...kinds: Kind[]): Promise<OutOp[]> { return this.ops(`WHERE kind IN (${kinds.map(() => '?').join(',')}) ORDER BY n`, kinds); }
+  private async ops(tail: string, params: Param[]): Promise<OutOp[]> {
+    const rows = await this.db.all<Omit<OutOp, 'fields' | 'deleted'> & { fields: string; deleted: number }>(`SELECT * FROM outbox ${tail}`, params);
     return rows.map((r) => ({ ...r, fields: JSON.parse(r.fields), deleted: r.deleted === 1 }));
   }
   async pending(): Promise<number> {
@@ -394,6 +497,7 @@ export class Repo {
     await this.tx(async (t) => {
       for (const ch of changes) {
         if (!(ch.kind in SCHEMA)) continue; // a newer hub may know kinds this version does not
+        if (t.s.keys.length) { ch.id = t.seal(ch.id); ch.fields = t.sealFields(ch.fields); } // a backup from before
         const [cur] = await t.db.all<{ clock: string; deleted: number }>(`SELECT clock, deleted FROM "${ch.kind}" WHERE id = ?`, [ch.id]);
         Object.values(ch.clock).forEach((c) => t.clock.observe(c));
         if (cur?.deleted) continue;
@@ -430,6 +534,8 @@ export class Repo {
       t.s.vectors = null;
     });
     await this.db.exec('VACUUM');
+    await this.vault.save([]);
+    this.s.keys = []; this.s.sealed.clear();
     return files;
   }
 }

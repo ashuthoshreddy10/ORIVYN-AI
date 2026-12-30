@@ -98,3 +98,7 @@ Rule 18 said that a tap starts every recording. "Hey Orivy" needs the microphone
 ## 22. Rules decide what a voice may do; a language model only suggests
 
 A model may choose from a short list of harmless actions when the rules do not understand an order, and may use only words that were said. Its suggestion is checked like any input and is always confirmed by the person. *Rejected:* letting the model call functions itself, and pressing buttons in other apps.
+
+## 23. Calculated ids are sealed with a key of the account
+
+Phones must arrive at the same id for the same name or detail, but a bare hash of it lets anyone with the database test guesses. The stored id is `HMAC-SHA-256(key of the account, old id)`. It is made from the old id, not from the words, because the mark of a deleted record has no words left. That also makes the change the same on every device, whatever each of them knows. Sealed ids look like random ones (version 4); version 8 means "not sealed yet". Updated apps use `/v2/sync` and say which key they have, so an older app can neither read nor write once the ids are sealed. *Rejected:* random ids, which bring removed records back and double the others when two phones read a note without a connection; changing the ids when the hub is updated, which would shut out all phones at once and make a different key after a restore. *Cost:* a key to keep, and phones with the old app must be updated.
