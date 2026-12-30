@@ -123,7 +123,7 @@ This is the version with the database change `0004`. Update the hub first, then 
 
 5. **Backups from before still have the old ids**, on this disk and on every copy you made. They are your way back, so keep them until you are sure of the new version. Then delete them, or wait about five weeks until newer ones have replaced those on this disk. Delete old backups of the phones too, after you have made new ones.
 
-There is no way back by starting the older version on the changed database: it does not start. Restore the backup from step 1 with the older version. Phones that were already updated then wait until the hub is updated again.
+There is no way back by starting the older version on the changed database. Its migration step stops with "Can't locate revision", so `docker compose up` does not start it. If somebody starts its server on its own, sign-in and sync fail with an error and nothing is written. Restore the backup from step 1 with the older version. Phones that were already updated then wait until the hub is updated again.
 
 ## Android app
 

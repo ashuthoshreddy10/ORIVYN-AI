@@ -45,7 +45,7 @@ class User(Base):
     id: Mapped[uuid.UUID] = _pk()
     email: Mapped[str] = mapped_column(String(254), unique=True)
     password_hash: Mapped[str] = mapped_column(String(255))
-    seq: Mapped[int] = mapped_column(BigInteger, server_default="0", default=0)
+    seq: Mapped[int] = mapped_column("sync_seq", BigInteger, server_default="0", default=0)  # the name in the database keeps an older worker out, see 0004
     allow_external_ai: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
     # Sealed, see ids.py. Once they are there, no id that is calculated without a key is taken any more.
     id_keys: Mapped[bytes | None] = mapped_column(LargeBinary)
@@ -58,7 +58,7 @@ class Device(Base):
     user_id: Mapped[uuid.UUID] = _user_fk()
     name: Mapped[str] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_seen_at: Mapped[datetime] = mapped_column("seen_at", DateTime(timezone=True), server_default=func.now())  # as above, for an older server
     __table_args__ = (Index("ix_devices_user", "user_id"),)
 
 

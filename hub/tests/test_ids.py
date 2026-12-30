@@ -192,6 +192,27 @@ async def test_two_accounts_have_their_own_keys_and_the_same_name(make_account):
     assert (await ana.req("POST", "/v1/me/ids", json={"keys": ["short"]})).status_code == 422
 
 
+async def test_two_accounts_with_the_same_name_are_sealed_apart(make_account):
+    """Before the change the name has the same id in both. What one does must not reach the other, whoever comes first."""
+    ana, ben = await make_account(), await make_account()
+    (n, _), (m, _) = await filled(ana), await filled(ben)
+    who = calculated("entity", "person", "zebediah")
+    before = await everything(ben)
+    [a] = await seal(ana)
+    assert await everything(ben) == before and who in before
+    await ben.sync(ben.op("item", m, title="Still fine"))  # an older app of the other account goes on
+    [b] = await seal(ben)
+    for acc, key, item in (ana, a, n), (ben, b, m):
+        rows = (await keyed(acc, [key])).json()["changes"]
+        assert len(rows) == 13 and not any(ids.is_open(r["id"]) for r in rows)
+        [name] = [r for r in rows if r["kind"] == "entity"]
+        assert (name["id"], name["fields"]["name"]) == (str(ids.sealed(key, who)), "zebediah")
+        assert [r["fields"]["item_id"] for r in rows if r["kind"] == "mention" and not r["deleted"] and r["fields"]["entity_id"] == name["id"]] == [item]
+    # One account gives the name up; the other keeps it.
+    assert (await keyed(ana, [a], ana.op("entity", str(ids.sealed(a, who)), deleted=True))).status_code == 200
+    assert [r["deleted"] for r in (await keyed(ben, [b])).json()["changes"] if r["kind"] == "entity"] == [False]
+
+
 async def test_phones_that_come_with_a_key_of_their_own(ana):
     mine, other = "11" * 32, "22" * 32
     assert await seal(ana, mine) == [mine]  # a new account takes the phone's
