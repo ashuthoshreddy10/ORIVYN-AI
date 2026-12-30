@@ -28,7 +28,7 @@ void SplashScreen.preventAutoHideAsync();
 LogBox.ignoreAllLogs(); // the banner covers the buttons at the bottom; warnings are still in the log
 
 /** Every other route. One that is missing here could be opened before the introduction is done (tests/routes.test.ts checks). */
-const SCREENS = ['note', 'item/[id]', 'viewer/[id]', 'chat/[id]', 'conversations', 'task/[id]', 'review/index', 'review/[id]', 'calendar', 'money', 'expense/[id]', 'subscription/[id]', 'search', 'graph', 'entity/[id]', 'compare', 'settings/index', 'settings/hub', 'settings/models', 'settings/briefing', 'settings/data', 'settings/health', 'settings/quick', 'week', 'reminders', 'voice', 'settings/voice'];
+const SCREENS = ['note', 'drafts', 'item/[id]', 'viewer/[id]', 'chat/[id]', 'conversations', 'task/[id]', 'review/index', 'review/[id]', 'calendar', 'money', 'expense/[id]', 'subscription/[id]', 'search', 'graph', 'entity/[id]', 'compare', 'settings/index', 'settings/hub', 'settings/models', 'settings/briefing', 'settings/data', 'settings/health', 'settings/quick', 'week', 'reminders', 'voice', 'settings/voice'];
 
 // An error outside of drawing a screen, for example in a button. It is noted first; then React Native does what it always does.
 const system = ErrorUtils.getGlobalHandler();

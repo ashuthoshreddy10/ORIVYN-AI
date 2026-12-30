@@ -10,6 +10,7 @@ export type Clocks = Record<string, string>;
 export interface Change { kind: Kind; id: string; deleted: boolean; clock: Clocks; fields: Record<string, unknown>; seq?: number }
 export interface OutOp { n: number; op_id: string; kind: Kind; id: string; clock: string; fields: Record<string, unknown>; deleted: boolean; base_body: string | null }
 export interface Refused { kind: Kind; id: string; reason: string }
+export interface LostText { id: string; title: string; body: string; at: number }
 type Raw = Record<string, unknown> & { id: string; clock: string; deleted: number };
 const PARENTS_FIRST: Kind[] = ['item', 'entity', 'conversation', ...KINDS.filter((k) => !['item', 'entity', 'conversation'].includes(k))];
 type Fields<K extends Kind> = Partial<Omit<RowOf[K], 'id'>>;
@@ -134,6 +135,7 @@ export class Repo {
       const values: Record<string, unknown> = { ...fields };
       if (!cur && values.created_at === undefined) values.created_at = Date.now();
       for (const [f, v] of Object.entries(values)) if (typeof v === 'string') values[f] = sound(v); else if (v && typeof v === 'object') values[f] = JSON.parse(JSON.stringify(v, soundly));
+      const [known] = kind === 'mention' && !cur ? await t.db.all<Raw>('SELECT * FROM entity WHERE id = ? AND deleted = 0', [String(values.entity_id)]) : [];
       const names = Object.keys(values).filter((f) => values[f] !== undefined && f in SCHEMA[kind] && stamp > (clocks[f] ?? ''));
       if (!names.length || (await t.belongsToDeleted(kind, values))) return;
       const base = kind === 'item' && names.includes('body') ? clocks.body ?? null : null;
@@ -141,6 +143,8 @@ export class Repo {
       await t.write(kind, rowId, Object.fromEntries(names.map((f) => [f, values[f]])), clocks);
       if (t.s.connected && (await t.kv(`refused:${kind}:${rowId}`))) await t.sendRefused({ id: rowId, base });
       else if (t.s.connected) {
+        // The name goes along: the hub may have let go of it, with the last note it knew of.
+        if (known && !(await t.db.all("SELECT 1 FROM outbox WHERE kind = 'entity' AND id = ?", [known.id])).length) await t.enqueueRow('entity', known);
         await t.enqueue({ kind, id: rowId, clock: stamp, fields: Object.fromEntries(names.map((f) => [f, values[f] ?? null])), deleted: false, base_body: base });
       }
       await t.setKv('clock', stamp > ((await t.kv('clock')) ?? '') ? stamp : (await t.kv('clock')));
@@ -155,6 +159,39 @@ export class Repo {
       await t.scrub(kind, id, stamp);
       if (t.s.connected) await t.enqueue({ kind, id, clock: stamp, fields: {}, deleted: true, base_body: null });
     });
+  }
+
+  // --- text written in a note that is gone ------------------------------------------------------------------------------
+
+  /**
+   * Saves a note. When it was deleted in the meantime, the text is kept as a draft instead, and the answer is null. A draft is what somebody wrote
+   * not knowing that the note was deleted on another device. It is in `kv` and in none of the tables: it is not synced, searched, read by the
+   * assistant, exported or backed up until the person restores it, and then it is a new note.
+   */
+  async writeNote(id: string | null, title: string, body: string): Promise<string | null> {
+    return this.tx(async (t) => {
+      if (id && !(await t.get('item', id))) { await t.keepDraft(id, title, body); return null; }
+      return t.put('item', id, { kind: 'note', title, body, status: 'ready', ...(id ? {} : { summary: '', category: '' }) });
+    });
+  }
+  private async keepDraft(id: string, title: string, body: string): Promise<void> {
+    await this.setKv(`draft:${id}`, JSON.stringify({ title, body, at: Date.now() }));
+    this.s.touched.add('item');
+  }
+  async drafts(): Promise<LostText[]> {
+    return (await this.db.all<{ key: string; value: string }>("SELECT key, value FROM kv WHERE key LIKE 'draft:%'")).map(({ key, value }) => ({ id: key.slice(6), ...(JSON.parse(value) as Omit<LostText, 'id'>) })).sort((a, b) => b.at - a.at);
+  }
+  /** Makes a new note of it. The deleted one stays deleted. */
+  async restoreDraft(id: string): Promise<string | null> {
+    return this.tx(async (t) => {
+      const d = (await t.drafts()).find((x) => x.id === id);
+      if (!d) return null;
+      await t.discardDraft(id);
+      return t.writeNote(null, d.title, d.body);
+    });
+  }
+  async discardDraft(id: string): Promise<void> {
+    await this.tx(async (t) => { await t.setKv(`draft:${id}`, null); t.s.touched.add('item'); });
   }
 
   /** Something that is part of a deleted record, or an answer made from a deleted note: slow work that ends after the deletion, or an older hub, may still bring it. */
@@ -174,27 +211,47 @@ export class Repo {
       }
       for (const m of await t.list('message', "citations LIKE '%item_id%'")) if (await t.belongsToDeleted('message', { citations: m.citations })) left.push(['message', m.id]);
       for (const [kind, id] of left) await t.remove(kind, id);
+      if (!(await t.kv('names'))) { // once. After that each deletion does it, and a name without a note may be one whose note is still on its way from the hub.
+        for (const e of await t.db.all<Raw>('SELECT * FROM entity WHERE deleted = 0')) if (!(await t.forgetName(e.id)) && t.s.connected) await t.enqueueRow('entity', e); // sent with each mention from now on
+        await t.setKv('names', '1');
+      }
       return left.length;
     });
   }
 
+  /** Removes a name that no note mentions any more, without a mark: a later note may have it again. The hub does the same in `_forget_name`. */
+  private async forgetName(id: unknown, unsent = false): Promise<boolean> {
+    if (typeof id !== 'string' || (await this.count('mention', 'entity_id = ?', [id]))) return false;
+    const [e] = await this.db.all<Raw>('SELECT * FROM entity WHERE id = ? AND deleted = 0', [id]);
+    if (!e) return false;
+    const waits = await this.db.all("SELECT 1 FROM outbox WHERE kind = 'entity' AND id = ?", [id]);
+    await this.db.run('DELETE FROM entity WHERE id = ?', [id]);
+    await this.db.run("DELETE FROM outbox WHERE kind = 'entity' AND id = ?", [id]);
+    await this.setKv(`refused:entity:${id}`, null);
+    // The hub got the name, and never what mentions it. With its own old stamp, so that a hub that does not know this message changes nothing.
+    if (this.s.connected && unsent && !waits.length) await this.enqueue({ kind: 'entity', id, clock: (JSON.parse(e.clock) as Clocks).name ?? this.clock.next(), fields: { name: '' }, deleted: false, base_body: null });
+    this.s.touched.add('entity');
+    return true;
+  }
+
   private async scrub(kind: Kind, id: string, stamp: string): Promise<void> {
-    for (const [child, fk] of CHILDREN[kind] ?? []) {
-      for (const { id: c } of await this.db.all<{ id: string }>(`SELECT id FROM "${child}" WHERE "${fk}" = ? AND deleted = 0`, [id])) await this.scrub(child, c, stamp);
-    }
+    const [name] = kind === 'mention' ? await this.db.all<{ entity_id: string }>('SELECT entity_id FROM mention WHERE id = ?', [id]) : [], unsent = name && (await this.db.all("SELECT 1 FROM outbox WHERE kind = 'mention' AND id = ?", [id])).length > 0;
     if (kind === 'item') for (const m of await this.list('message', 'citations LIKE ?', [`%${id}%`])) if (quotedItems(m.citations).includes(id)) await this.scrub('message', m.id, stamp);
     if (kind === 'attachment') await this.db.run("INSERT INTO kv SELECT 'trash:' || attachment_id, uri FROM file WHERE attachment_id = ? ON CONFLICT DO NOTHING", [id]);
     if (kind === 'attachment') await this.db.run('DELETE FROM file WHERE attachment_id = ?', [id]);
     if (kind === 'item') await this.db.run('DELETE FROM opened WHERE item_id = ?', [id]);
     if (kind === 'conversation') await this.setKv(`about:${id}`, null);
     await this.setKv(`refused:${kind}:${id}`, null);
-    // Unsent changes would only carry private text to the hub for nothing. One made after the deletion, on this phone that did not know, is still sent.
-    await this.db.run('DELETE FROM outbox WHERE kind = ? AND id = ? AND clock <= ?', [kind, id, stamp]);
+    await this.db.run('DELETE FROM outbox WHERE kind = ? AND id = ?', [kind, id]); // they would only carry private text to the hub for nothing
     await this.db.run(`UPDATE "${kind}" SET deleted = 1, clock = ?, ${Object.keys(SCHEMA[kind]).map((f) => `"${f}" = NULL`).join(', ')} WHERE id = ?`,
       [JSON.stringify({ deleted: stamp }), id]);
     await this.unindex(id);
     this.s.vectors?.delete(id);
     this.s.touched.add(kind);
+    for (const [child, fk] of CHILDREN[kind] ?? []) {
+      for (const { id: c } of await this.db.all<{ id: string }>(`SELECT id FROM "${child}" WHERE "${fk}" = ? AND deleted = 0`, [id])) await this.scrub(child, c, stamp);
+    }
+    await this.forgetName(name?.entity_id, unsent);
   }
 
   private async write(kind: Kind, id: string, fields: Record<string, unknown>, clocks: Clocks): Promise<void> {
@@ -340,12 +397,19 @@ export class Repo {
         const [cur] = await t.db.all<{ clock: string; deleted: number }>(`SELECT clock, deleted FROM "${ch.kind}" WHERE id = ?`, [ch.id]);
         Object.values(ch.clock).forEach((c) => t.clock.observe(c));
         if (cur?.deleted) continue;
+        if (ch.kind === 'entity' && !ch.deleted && !Object.keys(ch.clock).length) { await t.forgetName(ch.id); continue; } // the hub has let go of this name
         if (ch.deleted) {
+          const stamp = ch.clock.deleted ?? t.clock.next();
           if (!cur) await t.db.run(`INSERT INTO "${ch.kind}" (id) VALUES (?)`, [ch.id]);
-          await t.scrub(ch.kind, ch.id, ch.clock.deleted ?? t.clock.next());
+          else if (ch.kind === 'item') { // Written on this phone, and after the deletion as far as the clocks can tell. They decide this alone, never whether the note is gone.
+            const item = await t.get('item', ch.id), written = (JSON.parse(cur.clock) as Clocks).body ?? '';
+            if (item?.kind === 'note' && item.body?.trim() && written > stamp && written.endsWith(`-${t.clock.node}`)) await t.keepDraft(ch.id, item.title, item.body);
+          }
+          await t.scrub(ch.kind, ch.id, stamp);
+          if (ch.kind === 'mention') await t.forgetName(ch.fields.entity_id);
           continue;
         }
-        if (await t.belongsToDeleted(ch.kind, ch.fields)) continue;
+        if (await t.belongsToDeleted(ch.kind, ch.fields)) { if (ch.kind === 'mention') await t.forgetName(ch.fields.entity_id); continue; }
         const clocks: Clocks = cur ? JSON.parse(cur.clock) : {};
         const take = Object.keys(ch.clock).filter((f) => f in SCHEMA[ch.kind] && ch.clock[f]! > (clocks[f] ?? ''));
         if (!take.length) continue;

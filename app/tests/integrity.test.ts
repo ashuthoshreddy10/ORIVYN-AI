@@ -1,17 +1,20 @@
 /** What is saved stays, what is deleted goes, and one bad record holds up nothing else: on one phone, on two, and with a new hub. */
 import { randomUUID } from 'node:crypto';
+import { strFromU8, unzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import type { LLMProvider } from '../core/ai';
 import { Hub, HubError } from '../core/hub';
 import { converse } from '../core/assistant';
-import { createBackup, restoreBackup } from '../core/backup';
+import { migrate } from '../core/db';
+import { createBackup, exportZip, restoreBackup } from '../core/backup';
+import { saveDraft, type Draft } from '../core/extract';
 import { embedPending, enrich, indexText, itemText, repairPassages, reviewPending, storeParsed } from '../core/pipeline';
-import type { Change, OutOp, Repo } from '../core/repo';
+import { Repo, type Change, type OutOp } from '../core/repo';
 import { CHILDREN, KINDS, quotedItems, type Citation, type Kind } from '../core/schema';
 import { search } from '../core/search';
 import { SyncEngine } from '../core/sync';
 import { completeTask, reopenTask } from '../core/tasks';
-import { memoryFiles, newRepo, note } from './helpers';
+import { memoryFiles, newRepo, nodeDb, note } from './helpers';
 
 const CHILDREN_OF: Partial<Record<Kind, [Kind, string][]>> = {};
 for (const [parent, list] of Object.entries(CHILDREN)) for (const [child, fk] of list) (CHILDREN_OF[child] ??= []).push([parent as Kind, fk]);
@@ -26,7 +29,13 @@ function newHub(older = false) {
   const limits: Record<string, number> = { title: 300, source_url: 2048, name: 255 };
   const drop = (r: Required<Change>, stamp: string) => {
     for (const [kind, fk] of CHILDREN[r.kind] ?? []) for (const c of rows.values()) if (c.kind === kind && c.fields[fk] === r.id && !c.deleted) drop(c, stamp);
-    Object.assign(r, { deleted: true, fields: {}, clock: { ...r.clock, deleted: stamp }, seq: ++seq });
+    Object.assign(r, { deleted: true, fields: Object.fromEntries((CHILDREN_OF[r.kind] ?? []).map(([, fk]) => [fk, r.fields[fk]])), clock: { deleted: stamp }, seq: ++seq });
+    if (r.kind === 'mention') forget(r.fields.entity_id);
+  };
+  /** A name that no note mentions any more: the row stays, empty and without a clock. */
+  const forget = (id: unknown) => {
+    const r = rows.get(`entity:${String(id)}`);
+    if (r && !older && !r.deleted && ![...rows.values()].some((m) => m.kind === 'mention' && !m.deleted && m.fields.entity_id === id) && Object.keys(r.clock).length) Object.assign(r, { fields: {}, clock: {}, seq: ++seq });
   };
   const apply = (o: OutOp): { status: string; reason?: string } => {
     for (const [f, v] of Object.entries(o.fields)) {
@@ -42,7 +51,8 @@ function newHub(older = false) {
     if (!cur) for (const [, fk] of CHILDREN_OF[o.kind] ?? []) if (!o.fields[fk]) { rows.delete(key); return { status: 'rejected', reason: `${fk} is required` }; }
     // A hub from before 31 December 2026 takes what belongs to a deleted note.
     const lost = (CHILDREN_OF[o.kind] ?? []).some(([parent, fk]) => rows.get(`${parent}:${String(o.fields[fk])}`)?.deleted) || quotedItems(o.fields.citations).some((id) => rows.get(`item:${id}`)?.deleted);
-    if (lost && !older) { if (!cur) rows.delete(key); return { status: 'conflict', reason: 'deleted' }; }
+    if (lost && !older) { if (!cur) rows.delete(key); if (o.kind === 'mention') forget(o.fields.entity_id); return { status: 'conflict', reason: 'deleted' }; }
+    if (o.kind === 'entity' && o.fields.name === '' && !older) { if (cur) forget(o.id); else rows.delete(key); return { status: 'applied' }; }
     for (const [f, v] of Object.entries(o.fields)) if (o.clock > (row.clock[f] ?? '')) { row.clock[f] = o.clock; row.fields[f] = v; }
     row.seq = ++seq;
     return { status: 'applied' };
@@ -87,8 +97,8 @@ function newHub(older = false) {
 type FakeHub = ReturnType<typeof newHub>;
 const client = (hub: FakeHub) => new Hub({ url: 'http://localhost', email: '', access_token: 'a', refresh_token: 'r', user_id: '', device_id: '' }, hub.fetcher, () => undefined);
 
-async function phone(hub?: FakeHub) {
-  const repo = await newRepo(), files = memoryFiles(), kicked = { n: 0 };
+async function phone(hub?: FakeHub, now?: () => number) {
+  const repo = await newRepo(now), files = memoryFiles(), kicked = { n: 0 };
   const p = { repo, files, kicked, engine: null as SyncEngine | null, sync: () => p.engine!.run(), async join(h: FakeHub) { await repo.connect(); p.engine = new SyncEngine(repo, client(h), files); await p.sync(); } };
   repo.subscribe(() => { kicked.n++; }); // the app starts a round after every one of these
   if (hub) await p.join(hub);
@@ -307,11 +317,14 @@ describe('what is deleted while the phone has no hub', () => {
 // --- finding 12 -----------------------------------------------------------------------------------------------------------
 
 describe('a deleted note', () => {
-  const secret = 'I need to call Zebediah by 5 January 2027. The code is 4711.', trace = /Zebediah|4711|Hideout/;
+  const secret = 'I need to call Zebediah by 5 January 2027. The code is 4711.', trace = /Zebediah|Hideout|(?<![\w-])4711(?![\w-])/;
   /** Every table of the phone, not only what a screen shows. */
   const everything = async (repo: Repo) => JSON.stringify(await Promise.all([...KINDS, 'outbox', 'kv', 'search', 'search_ref', 'file'].map((k) => repo.db.all(`SELECT * FROM "${k}"`))));
+  /** What the search index itself has on disk: a word that no search finds may still be in it. */
+  const index = async (repo: Repo) => (await repo.db.all<{ block: Uint8Array }>('SELECT block FROM search_data')).map((r) => Buffer.from(r.block).toString('latin1')).join(' ');
   const clean = async (p: Awaited<ReturnType<typeof phone>>) => {
     expect(await everything(p.repo)).not.toMatch(trace);
+    expect(await index(p.repo)).not.toMatch(/zebediah|4711|hideout/);
     const items = (await p.repo.list('item')).map((i) => i.id), indexed = [...(await p.repo.allVectors()).values()].map((v) => v.item);
     expect([await search(p.repo, 'Zebediah'), indexed.filter((i) => !items.includes(i)), await p.repo.refused()]).toEqual([[], [], []]);
   };
@@ -404,15 +417,161 @@ describe('a deleted note', () => {
     expect(JSON.stringify([...hub.rows.values()])).not.toMatch(trace);
   });
 
-  it('can still be written on where the deletion is not known yet: later words are sent, earlier ones are not', async () => {
-    const hub = newHub(), a = await phone(hub), b = await phone(hub), id = await note(a.repo, 'Trip', 'old');
+  // --- text written in a note that is gone --------------------------------------------------------------------------------
+
+  const later = () => Date.now() + 60_000;
+  /** a deletes the note, and b, who does not know, writes on afterwards. */
+  async function writtenAfter(hub = newHub()) {
+    const a = await phone(hub), b = await phone(hub, later), c = await phone(hub), id = await note(a.repo, 'Trip', 'old');
+    await a.sync(); await b.sync(); await c.sync(); await a.repo.remove('item', id);
+    await b.repo.writeNote(id, 'Trip', 'old and Zebediah'); await indexText(b.repo, id);
+    return { hub, a, b, c, id };
+  }
+  const elsewhere = async (hub: FakeHub, ...others: Awaited<ReturnType<typeof phone>>[]) => { for (const p of others) { await clean(p); expect(await p.repo.drafts()).toEqual([]); } expect(JSON.stringify([...hub.rows.values()])).not.toMatch(trace); };
+
+  it.each([['the deletion reaches the hub first', true], ['the text reaches the hub and the other phone first', false]])('text written after the deletion stays on that phone alone, when %s', async (_, first) => {
+    const { hub, a, b, c, id } = await writtenAfter();
+    if (!first) { await b.sync(); await c.sync(); expect((await c.repo.get('item', id))!.body).toMatch(trace); }
+    for (let i = 0; i < 2; i++) for (const p of [a, b, c]) await p.sync();
+    expect(await b.repo.drafts()).toEqual([{ id, title: 'Trip', body: 'old and Zebediah', at: expect.any(Number) }]);
+    await elsewhere(hub, a, c);
+    // Nothing on this phone uses it: no list, search, answer, export or backup.
+    expect([await b.repo.count('item'), await b.repo.count('chunk'), await b.repo.pending(), (await b.repo.allVectors()).size, await search(b.repo, 'Zebediah')]).toEqual([0, 0, 0, 0, []]);
+    expect((await converse('Who is Zebediah?', null, { repo: b.repo, llm: null, embedder: null } as never)).answer.state).toBe('no_evidence');
+    const out = Object.values(unzipSync(await exportZip(b.repo, b.files))).map((x) => strFromU8(x)).join(' '), copy = await phone();
+    expect(out).not.toContain('old and'); expect(out).toContain('Who is Zebediah?'); // the question is the person's own
+    await restoreBackup(copy.repo, await createBackup(b.repo, b.files, 'a long passphrase'), 'a long passphrase', async (n) => n);
+    expect([await copy.repo.drafts(), await copy.repo.count('item')]).toEqual([[], 0]);
+    // Nor does it leave when everything is sent again.
+    await b.repo.disconnect(); await b.join(hub); await b.sync();
+    expect([hub.live('item'), (await b.repo.drafts()).length]).toEqual([[], 1]);
+  });
+
+  it('that text can be restored as a new note, once, which every phone gets, while the deleted one stays deleted', async () => {
+    const { hub, a, b, c, id } = await writtenAfter();
     await a.sync(); await b.sync();
-    await b.repo.put('item', id, { body: 'before' }); await a.repo.remove('item', id); await a.sync();
-    b.repo.clock.observe(JSON.parse((await a.repo.db.all<{ clock: string }>('SELECT clock FROM item WHERE id = ?', [id]))[0]!.clock).deleted);
-    await b.repo.put('item', id, { body: 'after' });
-    // The hub's answer arrives while the newer change still waits, as with more than a hundred changes.
-    await b.repo.applyRemote([...hub.rows.values()]);
-    expect((await b.repo.outbox(100)).filter((o) => o.id === id).map((o) => o.fields)).toEqual([{ body: 'after' }]);
+    const made = (await b.repo.restoreDraft(id))!;
+    expect([made === id, await b.repo.restoreDraft(id), await b.repo.drafts()]).toEqual([false, null, []]);
+    for (const p of [b, a, c]) { await p.sync(); expect((await p.repo.list('item')).map((i) => [i.id, i.title, i.body])).toEqual([[made, 'Trip', 'old and Zebediah']]); expect(await p.repo.get('item', id)).toBeNull(); }
+    await a.repo.remove('item', made); for (const p of [a, b, c]) await p.sync();
+    expect(await b.repo.drafts()).toEqual([]); await elsewhere(hub, a, b, c);
+  });
+
+  it('or be thrown away for good', async () => {
+    const { hub, a, b, c, id } = await writtenAfter();
+    await a.sync(); await b.sync(); await b.repo.discardDraft(id);
+    for (const p of [b, a, c]) await p.sync();
+    await elsewhere(hub, a, b, c);
+  });
+
+  it('a note that is deleted while it is open for writing does not swallow the text', async () => {
+    const { a, b, id } = await writtenAfter();
+    await a.sync(); await b.sync(); await b.repo.discardDraft(id);
+    expect(await b.repo.writeNote(id, 'Trip', 'still typing')).toBeNull();
+    expect((await b.repo.drafts()).map((d) => d.body)).toEqual(['still typing']);
+    expect([await b.repo.count('item'), await b.repo.pending()]).toEqual([0, 0]);
+  });
+
+  it('text from before the deletion, a page that was fetched, and what others wrote make no draft', async () => {
+    const hub = newHub(), a = await phone(hub), b = await phone(hub, later), id = await note(a.repo, 'Trip', 'old'), link = await a.repo.put('item', null, { kind: 'link', title: 'Page', body: '', status: 'ready' }), read = await note(a.repo, 'Read', 'only read there');
+    await a.sync(); await b.sync(); await b.repo.put('item', link, { body: 'the page' }); await b.repo.put('item', read, { summary: 'By the machine' });
+    const c = await phone(hub); await c.repo.writeNote(id, 'Trip', 'before'); await new Promise((r) => setTimeout(r, 5));
+    for (const i of [id, link, read]) await a.repo.remove('item', i);
+    for (let i = 0; i < 2; i++) for (const p of [a, b, c]) { await p.sync(); expect(await p.repo.drafts()).toEqual([]); }
+    expect(hub.live('item')).toEqual([]);
+  });
+
+  // --- wrong clocks -------------------------------------------------------------------------------------------------------
+
+  const DAY = 86_400_000, off = [-3650, -1, 0, 1, 3650];
+  it.each(off.flatMap((x) => off.map((y) => [x, y])))('no clock brings it back: %i days wrong where it is deleted, %i where it is changed', async (x, y) => {
+    for (const first of [true, false]) {
+      const hub = newHub(), a = await phone(hub, () => Date.now() + x * DAY), b = await phone(hub, () => Date.now() + y * DAY), c = await phone(hub), id = await note(c.repo, 'Hideout', secret);
+      for (const p of [c, a, b]) await p.sync();
+      await b.repo.writeNote(id, 'Hideout', `${secret} More.`); await indexText(b.repo, id);
+      await a.repo.remove('item', id);
+      if (!first) await b.sync();
+      for (let i = 0; i < 2; i++) for (const p of [a, b, c]) await p.sync();
+      await b.repo.disconnect(); await b.join(hub); for (const p of [a, c]) await p.sync();
+      expect([hub.live('item'), await a.repo.count('item'), await b.repo.count('item'), await c.repo.count('item')]).toEqual([[], 0, 0, 0]);
+      // At most the phone it was written on keeps the text aside. That is all a wrong clock can decide.
+      const kept = await b.repo.drafts(); expect(kept.length).toBeLessThan(2); for (const d of kept) await b.repo.discardDraft(d.id);
+      await elsewhere(hub, a, b, c);
+    }
+  });
+
+  // --- names --------------------------------------------------------------------------------------------------------------
+
+  const draft = (...names: string[]) => ({ suggestions: [], facts: [], entities: names.map((name) => ({ name, type: 'person' })) }) as unknown as Draft;
+  const names = async (p: { repo: Repo }) => (await p.repo.db.all<{ name: string }>('SELECT name FROM entity WHERE deleted = 0 ORDER BY name')).map((e) => e.name);
+  const mentions = async (p: { repo: Repo }, title: string, ...who: string[]) => { const id = await note(p.repo, title, 'x'); await saveDraft(p.repo, (await p.repo.get('item', id))!, draft(...who), p.repo.clock.next()); return id; };
+
+  it('names go with the last note that has them, on every phone and the hub, and come back with a new one', async () => {
+    const hub = newHub(), a = await phone(hub), b = await phone(hub), c = await phone(hub), one = await mentions(a, 'One', 'Zebediah', 'Ruth'), two = await mentions(a, 'Two', 'Ruth');
+    const all = async () => { for (let i = 0; i < 2; i++) for (const p of [a, b, c]) await p.sync(); return Promise.all([a, b, c].map(names)); }, onHub = () => hub.live('entity').map((e) => e.fields.name).filter(Boolean).sort();
+    expect(await all()).toEqual(Array(3).fill(['Ruth', 'Zebediah']));
+    await a.repo.remove('item', one);
+    expect(await all()).toEqual(Array(3).fill(['Ruth'])); expect(onHub()).toEqual(['Ruth']); await elsewhere(hub, a, b, c);
+    // b was away while the last note with Ruth was deleted, and has written a note about her.
+    const three = await mentions(b, 'Three', 'Ruth'); await a.repo.remove('item', two); await a.sync(); await c.sync();
+    expect([await names(a), await names(c), onHub()]).toEqual([[], [], []]);
+    expect(await all()).toEqual(Array(3).fill(['Ruth'])); expect(onHub()).toEqual(['Ruth']);
+    for (const p of [a, c]) expect(await p.repo.count('mention', 'item_id = ?', [three])).toBe(1);
+    await mentions(c, 'Four', 'Zebediah'); expect(await all()).toEqual(Array(3).fill(['Ruth', 'Zebediah'])); // it was deleted, not forbidden
+  });
+
+  it('a name whose note is deleted between two rounds does not stay on the hub, and the hub tells a phone that still has it', async () => {
+    const hub = newHub(), a = await phone(hub), b = await phone(hub), id = await note(a.repo, 'Hideout', 'x'); await a.sync(); await b.sync();
+    await saveDraft(b.repo, (await b.repo.get('item', id))!, draft('Zebediah'), b.repo.clock.next());
+    const [first] = await b.repo.outbox(1); expect(first!.kind).toBe('entity'); // the round ends here: the hub has the name, and not yet who mentions it
+    await client(hub).sync(0, [first!]); await b.repo.ack([first!.n]); await a.sync(); expect(await names(a)).toEqual(['Zebediah']);
+    await a.repo.remove('item', id); await a.sync(); expect(JSON.stringify([...hub.rows.values()])).toMatch(/Zebediah/);
+    for (const p of [b, a]) await p.sync();
+    await elsewhere(hub, a, b); expect([await names(a), await names(b)]).toEqual([[], []]);
+  });
+
+  it('a name the person removed stays removed, and one that only a late reading found is not kept', async () => {
+    const a = await phone(), id = await mentions(a, 'One', 'Zebediah'), item = (await a.repo.get('item', id))!, [who] = await a.repo.list('entity');
+    await a.repo.remove('entity', who!.id); await saveDraft(a.repo, item, draft('Zebediah'), a.repo.clock.next());
+    expect(await names(a)).toEqual([]);
+    await a.repo.remove('item', id); await saveDraft(a.repo, item, draft('Hideout'), a.repo.clock.next());
+    expect(await names(a)).toEqual([]); await clean(a);
+  });
+
+  it('names that earlier versions left, and those in a backup, go too', async () => {
+    const a = await phone(), id = await mentions(a, 'One', 'Zebediah', 'Ruth'); await mentions(a, 'Two', 'Ruth');
+    const backup = await createBackup(a.repo, a.files, 'a long passphrase'), [who] = await a.repo.list('entity', "name = 'Zebediah'");
+    await a.repo.remove('item', id);
+    await a.repo.db.run('INSERT INTO entity (id, name, type, clock) VALUES (?, ?, ?, ?)', [who!.id, 'Zebediah', 'person', '{"name":"1"}']);
+    const app = await Repo.open(a.repo.db); await app.sweep();
+    expect(await names({ repo: app })).toEqual(['Ruth']);
+    await restoreBackup(app, backup, 'a long passphrase', async (n) => n);
+    expect(await names({ repo: app })).toEqual(['Ruth']);
+  });
+
+  // --- answers ------------------------------------------------------------------------------------------------------------
+
+  it('takes answers along that were made from it without saying so, and those that build on them', async () => {
+    const a = await phone(), id = await note(a.repo, 'Hideout', 'Zebediah meets the plumber on Monday.'), other = await note(a.repo, 'Garden', 'The plumber fixes the garden tap.'), now = new Date();
+    const replies = ['The plumber fixes the garden tap, says Zebediah [2].', 'He is Zebediah [1].'], llm: LLMProvider = { place: 'hub', label: 'test', budget: 7000, json: async () => ({ answers: true }), async *stream() { yield replies.shift()!; } };
+    const d = { repo: a.repo, llm, embedder: null, now } as never, { conversation, answer } = await converse('What does the plumber do?', null, d);
+    expect(answer.citations.map((c) => c.item_id)).toHaveLength(1); // the person sees only what it cites
+    const [said] = await a.repo.list('message', "role = 'assistant'");
+    expect(new Set(quotedItems(said!.citations))).toEqual(new Set([id, other]));
+    await converse('And when is it?', conversation, d);
+    const quoted = (await a.repo.list('message', "role = 'assistant'", [], 'ORDER BY created_at')).map((m) => quotedItems(m.citations).includes(id));
+    expect(quoted).toEqual([true, true]);
+    await a.repo.remove('item', id);
+    expect((await a.repo.list('message', '1=1', [], 'ORDER BY created_at')).map((m) => m.content)).toEqual(['What does the plumber do?', 'And when is it?']);
+    await clean(a);
+  });
+
+  it('is gone from a search index that an earlier version left', async () => {
+    const db = nodeDb(); await migrate(db); await db.exec("INSERT INTO search(search, rank) VALUES('secure-delete', 0)");
+    const old = await Repo.open(db), id = await note(old, 'Hideout', secret); await note(old, 'Garden', 'The roses are red.');
+    await old.remove('item', id); expect(await index(old)).toMatch(/zebediah/); // no search finds it, but it is there
+    await db.exec('PRAGMA user_version = 2'); await migrate(db);
+    const a = await Repo.open(db); expect(await index(a)).not.toMatch(/zebediah|4711/); expect(await search(a, 'roses')).toHaveLength(1);
   });
 });
 

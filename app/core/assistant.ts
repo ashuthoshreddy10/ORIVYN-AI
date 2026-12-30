@@ -16,7 +16,7 @@ import { missingTerms, queryTerms, search, searchTerms, type Hit } from './searc
 import { isOverdue } from './tasks';
 import { myPromises, promisedToMe, reviewWeek, sayClash, sayEvent } from './week';
 
-export interface Answer { content: string; citations: Citation[]; state: AnswerState; engine: string | null; suggestionIds?: string[] }
+export interface Answer { content: string; citations: Citation[]; state: AnswerState; engine: string | null; suggestionIds?: string[]; /** Everything the model read for it, cited or not. */ read?: Citation[] }
 export interface AskDeps { repo: Repo; llm: LLMProvider | null; embedder: EmbeddingProvider | null; now?: Date; signal?: AbortSignal; onToken?: (t: string) => void;
   /** Answer from this one saved item only. */ about?: string | null; /** The conversation this belongs to. */ conversation?: string; /** The phone's calendar, if the person allows it. */ events?: ReadEvents }
 
@@ -113,6 +113,9 @@ const taskCite = (t: Task, n: number): Citation => ({ n, kind: 'task', id: t.id,
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 const RECALL = /^(?:ask|asked|question|questions|earlier|previous|past|last|recent|already|ever|today|yesterday|week|month|year|ago|before|january|february|march|april|may|june|july|august|september|october|november|december)$/;
+/** What an answer goes back to without citing it, one entry for each note: it is not shown, and the answer goes when one of these notes is deleted. */
+const behind = (read: Citation[]): Citation[] => [...new Set(quotedItems(read))].map((id) => ({ n: 0, kind: 'item', id, item_id: id, label: '', page: null, t0: null, quote: '' }));
+
 /** Conversation memory: what the person asked before, and what the answer was then. Quoted as it was, so an old answer is not taken for a new one. */
 async function recall(question: string, range: Range | null, d: AskDeps, today: string): Promise<Answer> {
   const terms = queryTerms(question).filter((t) => !RECALL.test(t)), here = d.conversation ?? '';
@@ -128,7 +131,7 @@ async function recall(question: string, range: Range | null, d: AskDeps, today: 
     const said = a && a.state !== 'error' && a.state !== 'action' ? a.content.replace(/\s*\[\d+\]/g, '').replace(/\s+/g, ' ').trim() : '', n = lines.length + 1;
     lines.push(`- “${m.content.replace(/\s+/g, ' ').slice(0, 140)}”, ${sayDate(isoDate(new Date(m.created_at)), today)}.${said ? ` The answer then: ${said.slice(0, 160)}${said.length > 160 ? '…' : ''}` : ''} [${n}]`);
     citations.push({ n, kind: 'conversation', id: m.conversation_id, item_id: null, label: m.content.slice(0, 80), page: null, t0: null, quote: said.slice(0, 280) });
-    if (said) for (const item of quotedItems(a!.citations)) citations.push({ n: 0, kind: 'item', id: item, item_id: item, label: '', page: null, t0: null, quote: '' }); // so that this goes too when that note is deleted
+    if (said) citations.push(...behind(a!.citations ?? []));
   }
   return { content: lines.length ? `You asked before:\n${lines.join('\n')}` : `I found no earlier question${terms.length ? ' about that' : ''}${range ? ` from ${range.label}` : ''}.`, citations, state: 'data', engine: null };
 }
@@ -384,7 +387,7 @@ async function inSteps(question: string, d: AskDeps, today: string): Promise<Ans
   const paid = all.flatMap((e) => findMoney(e.text).map((m) => ({ ...m, from: e.citation.id }))), gaps = paid.flatMap((a) => paid.filter((b) => b.from !== a.from && b.currency === a.currency && b.amount < a.amount).map((b) => String(Math.round((a.amount - b.amount) * 100) / 100)));
   const v = verify(raw, all, gaps), rest = open.length ? `\n\nI found nothing you've saved about: ${open.join(' ')}` : '';
   if (v.state === 'no_evidence' || v.invented) { const p = passages(all, UNSURE); return { ...p, content: p.content + rest }; }
-  return { content: v.content + rest, citations: (v.used.length ? v.used : all).map((e) => e.citation), state: v.state, engine: llm.label };
+  return { content: v.content + rest, citations: (v.used.length ? v.used : all).map((e) => e.citation), read: all.map((e) => e.citation), state: v.state, engine: llm.label };
 }
 
 /** Makes sense only together with the question before it. */
@@ -416,6 +419,7 @@ export async function ask(question: string, history: Message[], d: AskDeps): Pro
   if (!d.llm) return passages(evidence);
 
   const sources = evidence.map((e) => `[${e.citation.n}] ${e.citation.label}${e.citation.page ? `, page ${e.citation.page}` : ''}${e.date ? ` (saved ${e.date})` : ''}\n${e.text}`).join('\n\n');
+  const read = [...evidence.map((e) => e.citation), ...(followUp ? history.slice(-2).flatMap((m) => m.citations ?? []) : [])];
   const messages: ChatMessage[] = [
     { role: 'system', content: SYSTEM },
     ...(followUp ? history.slice(-2).map((m) => ({ role: m.role, content: m.content.slice(0, 600) })) : []),
@@ -425,7 +429,7 @@ export async function ask(question: string, history: Message[], d: AskDeps): Pro
   try {
     for await (const t of d.llm.stream(messages, 400, d.signal)) { raw += t; d.onToken?.(t); }
   } catch (e) {
-    if (d.signal?.aborted && raw.trim()) { const v = verify(raw, evidence); return { content: v.content, citations: v.used.map((u) => u.citation), state: 'unverified', engine: d.llm.label }; }
+    if (d.signal?.aborted && raw.trim()) { const v = verify(raw, evidence); return { content: v.content, citations: v.used.map((u) => u.citation), read, state: 'unverified', engine: d.llm.label }; }
     if (d.signal?.aborted) throw e;
     return passages(evidence, weak ? UNSURE : undefined);
   }
@@ -446,7 +450,7 @@ export async function ask(question: string, history: Message[], d: AskDeps): Pro
   if (sure === false) return passages(cited, UNSURE);
   if (doubtful && v.state !== 'grounded' && !(sure && v.translated)) return sure ? passages(cited, UNSURE) : { content: NOTHING, citations: [], state: 'no_evidence', engine: d.llm.label };
   if (sure === null) v.state = 'unverified';
-  return { content: v.content, citations: (v.used.length ? v.used : v.state === 'unverified' ? evidence : []).map((e) => e.citation), state: v.state, engine: d.llm.label };
+  return { content: v.content, citations: (v.used.length ? v.used : v.state === 'unverified' ? evidence : []).map((e) => e.citation), read, state: v.state, engine: d.llm.label };
 }
 const detectIntentSearch = (q: string, today: string) => { const i = detectIntent(q, today); return i.type === 'search' ? i : { type: 'search' as const, range: null, latest: false }; };
 
@@ -472,7 +476,7 @@ export async function converse(question: string, conversationId: string | null, 
   await d.repo.put('message', null, { conversation_id: conversation, role: 'user', content: question, created_at: asked });
   const about = d.about ?? (await d.repo.kv(`about:${conversation}`));
   const answer = await ask(question, history, { ...d, about, conversation });
-  await d.repo.put('message', null, { conversation_id: conversation, role: 'assistant', content: answer.content, citations: answer.suggestionIds ? answer.suggestionIds.map((id) => ({ n: 0, kind: 'suggestion' as const, id, item_id: null, label: '', page: null, t0: null, quote: '' })) : answer.citations,
+  await d.repo.put('message', null, { conversation_id: conversation, role: 'assistant', content: answer.content, citations: answer.suggestionIds ? answer.suggestionIds.map((id) => ({ n: 0, kind: 'suggestion' as const, id, item_id: null, label: '', page: null, t0: null, quote: '' })) : [...answer.citations, ...behind(answer.read ?? []).filter((b) => !quotedItems(answer.citations).includes(b.id))],
     engine: answer.engine, state: answer.state, created_at: Math.max(Date.now(), asked + 1) });
   return { conversation, answer };
 }

@@ -13,7 +13,7 @@ export default function Note() {
   useEffect(() => { if (id) void getRepo().get('item', id).then((i) => { if (i) { setTitle(i.title); setBody(i.body); setStart({ title: i.title, body: i.body }); } setReady(true); }); }, [id]);
   const changed = title !== start.title || body !== start.body;
   const leave = useLeaveGuard(changed, (go) => void confirm('Leave without saving?', 'What you wrote here will be lost.', 'Leave').then((y) => { if (y) go(); }));
-  const save = async () => { const item = await saveNote(title, body, id ?? null); success(); leave(() => (id ? router.back() : router.replace(`/item/${item}`))); };
+  const save = async () => { const item = await saveNote(title, body, id ?? null); success(); leave(() => (!item ? router.replace('/drafts') : id ? router.back() : router.replace(`/item/${item}`))); };
   return (
     <Screen testID="note" title={id ? 'Edit note' : 'New note'} keyboard footer={<Button title="Save" disabled={!body.trim() || !changed} onPress={save} />}>
       {ready && (

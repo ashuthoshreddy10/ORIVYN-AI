@@ -240,6 +240,7 @@ export async function saveDraft(repo: Repo, item: Item, draft: Draft, stamp: str
   const machine = `${stamp.slice(0, 18)}-0`; // sorts just below any later edit by the user
   const keep = new Set<string>();
   await repo.tx(async (t) => {
+    if (!(await t.get('item', item.id))) return; // deleted while it was read
     // The user may answer a suggestion of the quick reading before the thorough one is done. Never ask the same thing twice.
     const asked = await t.list('suggestion', 'item_id = ?', [item.id]), known = await t.list('fact', 'item_id = ?', [item.id]), mentions = await t.list('mention', 'item_id = ?', [item.id]), decided = asked.filter((s) => s.state !== 'pending');
     const spent = draft.suggestions.some((s) => s.type === 'expense'), before = spent ? await t.list('expense', "category <> ''", [], 'ORDER BY created_at DESC LIMIT 500') : [];
