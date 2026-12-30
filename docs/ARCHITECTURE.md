@@ -62,7 +62,7 @@ Without a hub, reading and searching happen on the phone. Answers then come from
 
 ## Sync in short
 
-Each record keeps a clock per field. A change is written locally together with an entry in an outbox. A sync sends the outbox and asks for everything after the last number it saw. The hub answers with the merged rows. Sending the same change twice has no effect. `docs/ARCHITECTURE_DECISIONS.md`, section 4, explains the choices.
+Each record keeps a clock per field. A change is written locally together with an entry in an outbox. A sync sends the outbox and asks for everything after the last number it saw. The hub answers with the merged rows. Sending the same change twice has no effect. A deletion leaves a mark that never expires, and whatever still belongs to that record is not taken, on either side ([what happens to a deleted note](SECURITY.md#what-happens-to-a-deleted-note)). `docs/ARCHITECTURE_DECISIONS.md`, section 4, explains the choices.
 
 ## The API
 

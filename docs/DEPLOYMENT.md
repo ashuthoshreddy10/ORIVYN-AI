@@ -92,6 +92,8 @@ docker run --rm -v orivyn_files:/data -v "$PWD/$B":/in:ro alpine sh -c "tar xzf 
 docker compose up -d
 ```
 
+The hub is then as it was on that day. What was deleted since is back on it. On each phone, disconnect the hub and connect it again (*Settings, Hub*): the phone then sends its deletions and everything it has.
+
 Check that each step succeeds before the next. If the database step fails and the hub is started anyway, it starts empty. In Git Bash on Windows, put `MSYS_NO_PATHCONV=1` before `docker run` and write `$(pwd -W)` instead of `$PWD`.
 
 ## Update

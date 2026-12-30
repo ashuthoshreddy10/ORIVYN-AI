@@ -25,20 +25,34 @@ The export is a plain zip on purpose, so other programs can read it. The app say
 - **Rate limits** cover sign-in, sign-up and AI use.
 - **Logs** contain ids, timings and error types. They never contain content, questions or email addresses. Builds before the evening of 24 December 2026 broke this rule when a model on the phone was used: its library wrote questions and passages, as token numbers, to Android's system log. Only a computer connected with USB debugging, or a bug report someone shares, can read that log, and Android overwrites it. On iPhone the library is used as its makers compiled it and prints the same to the app's standard output, which iOS does not store.
 - **The app's own list of problems and timings** (*Settings, How it is running*) stays on the phone, in the encrypted database. Quoted text, numbers, addresses and paths are removed first. Only the person can share it.
-- **Deletion is real, with one open exception that [blocks production](#open-and-blocking-production).** Deleting an item empties its records, search index and files on the phone and the hub. Deleting the account removes all rows and files at once. The hub's daily backups keep a copy until newer ones replace them, after about five weeks of use. What is deleted while a phone has no hub is deleted on the hub and on other phones once each of them has connected; until then they still have it.
+- **Deletion is real, and [stays so](#what-happens-to-a-deleted-note).** Deleting an item empties its records, search index and files on the phone and the hub, and removes answers that quote it. Deleting the account removes all rows and files at once. The hub's daily backups keep a copy until newer ones replace them, after about five weeks of use. What is deleted while a phone has no hub is deleted on the hub and on other phones once each of them has connected; until then they still have it.
 - **A changed password signs out every other phone**, and a reset on the hub's computer signs out all of them.
 - **No stray copies.** Pickers, the camera and the recorder leave a copy in the app's cache. It is deleted once the file is saved, and a wipe empties the whole cache.
 - **Phone backups leave ORIVYN's data out** (Android backup and iCloud), because the database key would not survive them. Use the app's own backup.
 - **On iPhone**, a sideloading tool signs the app with your Apple ID. That tool sees your Apple password and could change the app. Use one you trust, or your own Mac.
 - **ML Kit's usage reporting is removed** from the build by the manifest.
 
-## Open, and blocking production
+## What happens to a deleted note
 
-**Text of a deleted note can stay on the hub (audit finding 12, not fixed).** When a phone that has not heard of a deletion sends a passage of that note, the hub stores it. It then keeps the words in its database and in the backups made from it, and sends them to the other phones that sync. No screen of the app shows them, so nobody would notice. Reproduced on 30 December 2026: a note is deleted, a passage for it is sent afterwards, the hub answers "applied" and hands the passage out again.
+Until 31 December 2026 a phone that had not heard of a deletion could bring words of the note back to the hub, where no screen showed them (audit finding 12). **Every hub and phone with an older version still has this gap until it is updated.** Update the hub first.
 
-The cause is in `_apply` of `hub/orivyn/sync.py`: it checks that the note a passage belongs to exists, not whether it has been deleted. The same check covers everything else that belongs to a note. Deleting the hub account removes these rows too.
+1. The phone empties the note, its passages with their search data, suggestions, details, files and mentions, and removes answers that quote it. Changes to these that still wait to be sent are dropped.
+2. What stays is a mark: the id, the ids of what it belonged to, and the time of the deletion. No words, titles or names.
+3. The hub does the same, and sends the marks to every phone, whenever that phone comes back.
+4. From then on neither the hub nor a phone takes anything that belongs to the note: not from a phone that was away, not a second time, not in another order, not from work that was still going on, not from a backup of the phone.
+5. **The marks are kept for as long as the account exists**, on a phone until it is emptied. There is no date after which they go, because a phone may have been away for any length of time.
+6. What earlier versions left is removed when the new hub and the new app start for the first time. The other phones hear of it.
 
-**The app must not be released, and the hub must not be offered to others, until this is fixed, tested, and passages already left behind are cleaned up.**
+**What it does not do:**
+
+- **Words written after the deletion are kept.** If someone writes on in the note, on a phone that does not know yet, that text becomes a new note, "(conflicted copy)", in plain sight. It may repeat the old text. A change from *before* the deletion goes with the note, also if nobody else has seen it. The phones' clocks decide which it is; one that is wrong can be wrong about this.
+- Such copies made by an older hub stay. They are ordinary notes and have to be deleted by hand.
+- **Names of people, organisations and places** found in a note stay in the database after their last note is deleted. No screen shows them, and they are not tied to the note any more. They can be removed one by one while a note still mentions them.
+- **Tasks and expenses you accepted stay**, with their titles. The app says so before it deletes.
+- A passage that was removed by *editing* a note can come back when the phones move to a new hub and one of them had missed the edit. The note itself is right, and the passage goes with it when the note is deleted.
+- A phone that never connects again keeps what it has.
+- Backups of the hub keep a copy until newer ones replace them. After [restoring one](DEPLOYMENT.md#back-up-and-restore), deletions made since have to be sent again.
+- Databases write over freed space later, not at once. On the phone that space is encrypted. On the hub it is as safe as the hub's disk.
 
 ## Known limits
 
