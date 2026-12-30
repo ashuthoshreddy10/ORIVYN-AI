@@ -267,3 +267,12 @@ async def test_a_file_that_is_missing_is_asked_for_again(ana):
     assert (await ana.rows("attachment"))[0]["fields"]["uploaded"] is None
     await ana.req("PUT", f"/v1/attachments/{att}/content", content=body)
     assert (await ana.req("GET", f"/v1/attachments/{att}/content")).content == body
+
+
+async def test_a_number_the_database_cannot_hold_is_refused_alone(ana):
+    """It passes every check of ours, and only the database finds out."""
+    n, s, good = (str(uuid.uuid4()) for _ in range(3))
+    ops = [note(ana, n, stamp(1)), ana.op("suggestion", s, stamp(1), item_id=n, type="task", payload={"title": "T", "x": "HUGE"}, quote="", created_at=1), note(ana, good, stamp(1), title="Good")]
+    r = await ana.client.post("/v1/sync", headers={**ana.headers, "Content-Type": "application/json"}, content=json.dumps({"cursor": 0, "ops": ops}).replace('"HUGE"', "1e999"))
+    assert r.status_code == 200, r.text
+    assert [x["status"] for x in r.json()["results"]] == ["applied", "rejected", "applied"]

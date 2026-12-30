@@ -216,6 +216,7 @@ describe('files on their way to the hub', () => {
     expect(hub.uploads).toEqual([file, file]);
     hub.refuse.clear(); await a.repo.put('item', item, { status: 'queued', error: null, engine: null }); await a.sync();
     expect([hub.files.has(file), hub.started]).toEqual([true, [item]]);
+    expect(await a.repo.refused()).toEqual([]); // it is on the hub now
   });
 
   it('a refused original does not spoil an item that was read on the phone', async () => {
@@ -403,6 +404,19 @@ describe('a change the hub refuses', () => {
     expect([hub.live('task').length, (await a.repo.refused()).length]).toEqual([0, 1]);
     await a.repo.sendRefused(); await a.sync();
     expect([hub.live('task').map((r) => r.id), await a.repo.refused()]).toEqual([[id], []]);
+  });
+
+  it('sent again by hand also gets its file there, and is read', async () => {
+    const hub = newHub(), a = await phone(hub), big = await photo(a), read = await photo(a, 'ready'), named = await photo(a);
+    for (const f of [big.file, read.file]) hub.refuse.set(f, [413, 'Too large.']);
+    await a.repo.put('item', named.item, { title: long });
+    await a.sync(); await a.sync();
+    expect((await a.repo.refused()).map((r) => r.id).sort()).toEqual([big.file, read.file, named.item].sort());
+    hub.refuse.clear(); await a.repo.sendRefused(); await a.sync(); await a.sync();
+    expect([[...hub.files.keys()].sort(), hub.started]).toEqual([[big.file, read.file, named.file].sort(), [big.item]]);
+    expect(await a.repo.get('item', read.item)).toMatchObject({ status: 'ready', error: null });
+    expect((await a.repo.refused()).map((r) => r.id)).toEqual([named.item]); // still too long
+    const n = hub.sent.length; await a.sync(); expect(hub.sent.length).toBe(n); // and at rest
   });
 
   it('is no longer reported once the record is deleted, or the phone has left the hub', async () => {

@@ -62,7 +62,8 @@ export class SyncEngine {
     for (const a of waiting) {
       const data = await this.files.read(a.uri).catch(() => null);
       if (!data) { await this.refuse(a.item_id, 'The original could not be read on this phone.', a.id); continue; }
-      try { await this.hub.upload(a.id, data); report.uploaded++; } catch (e) { await this.refuse(a.item_id, lasting(e), a.id); }
+      try { await this.hub.upload(a.id, data); report.uploaded++; } catch (e) { await this.refuse(a.item_id, lasting(e), a.id); continue; }
+      await this.repo.setKv(`refused:attachment:${a.id}`, null);
     }
     if (report.uploaded) await this.exchange(report); // learn about our own uploads before asking for processing
     for (const { id } of await this.repo.list('item', "status = 'queued' AND NOT EXISTS (SELECT 1 FROM attachment a WHERE a.item_id = item.id AND a.deleted = 0 AND a.uploaded IS NOT 1)")) {

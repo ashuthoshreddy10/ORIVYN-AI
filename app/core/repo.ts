@@ -290,8 +290,11 @@ export class Repo {
   async sendRefused(edited?: { id: string; base: string | null }): Promise<void> {
     await this.tx(async (t) => {
       const all = await t.refused();
-      for (const kind of PARENTS_FIRST) for (const { id } of all.filter((r) => r.kind === kind)) {
-        await t.setKv(`refused:${kind}:${id}`, null);
+      for (const { kind, id } of all) await t.setKv(`refused:${kind}:${id}`, null);
+      for (const kind of PARENTS_FIRST) for (const { id, reason } of all.filter((r) => r.kind === kind)) {
+        // By hand: what failed for this reason waits for the hub again.
+        const item = edited ? null : kind === 'item' ? await t.get('item', id) : kind === 'attachment' ? await t.get('item', (await t.get('attachment', id))?.item_id ?? '') : null;
+        if (item?.error?.includes(reason)) await t.put('item', item.id, item.status === 'failed' ? { status: 'queued', error: null } : { error: null });
         const [raw] = await t.db.all<Raw>(`SELECT * FROM "${kind}" WHERE id = ? AND deleted = 0`, [id]);
         if (raw) await t.enqueueRow(kind, raw, id === edited?.id ? edited.base : null);
       }
