@@ -45,3 +45,28 @@ it('counts what the hub did not accept, for the line on the home screen, until i
   await app.work(); expect(app.getState().refused).toBe(0);
 });
 
+// --- "Delete everything on this phone": the microphone first
+
+const listen = async (background: boolean) => {
+  await app.saveSettings({ voice: { ...app.getState().settings.voice, on: true, background } });
+  if (background) phone.service = phone.background = phone.armed = true; else phone.armed = true;
+  await repo.put('item', null, { kind: 'note', title: 'Private', body: 'words' });
+};
+
+it.each([['in the background', true], ['only while the app is open', false]])('listening %s ends before anything is removed', async (_, background) => {
+  await listen(background);
+  await app.erasePhone();
+  expect(phone.cacheCleared).toEqual({ service: false, armed: false });
+  expect(phone).toMatchObject({ service: false, background: false, armed: false }); // `background` is what Android would start again from
+  expect(app.getState().settings.voice).toMatchObject({ on: false, background: false });
+  expect(await repo.count('item')).toBe(0);
+});
+
+it('ends although the rest cannot be erased', async () => {
+  await listen(true);
+  const wipe = vi.spyOn(Object.getPrototypeOf(repo) as Repo, 'wipe').mockRejectedValueOnce(new Error('disk full'));
+  await expect(app.erasePhone()).rejects.toThrow('disk full');
+  wipe.mockRestore();
+  expect(phone).toMatchObject({ service: false, background: false, armed: false });
+  expect(app.getState().settings.voice).toMatchObject({ on: false, background: false }); // nothing in the app turns it on again
+});

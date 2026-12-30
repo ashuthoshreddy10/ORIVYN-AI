@@ -295,6 +295,11 @@ export async function originalUri(attachmentId: string): Promise<string> {
 
 /** Erase everything on this phone. The hub, if any, is handled separately and explicitly. */
 export async function erasePhone(): Promise<void> {
+  // The microphone first, before anything is waited for: it is off even if something below fails. In this order, or the app would arm it again.
+  const off = saveSettings({ voice: VOICE }).catch((e: unknown) => trouble('erase', e));
+  native.voiceBackground?.(false);
+  native.earDisarm();
+  await off;
   if (timer) { clearTimeout(timer); timer = null; due = Infinity; }
   await running?.catch(() => undefined);
   await hub?.signOut();
