@@ -21,6 +21,7 @@ vi.mock('../src/lib/quick', () => ({ refreshWidget: async () => undefined }));
 vi.mock('../src/lib/storage', async () => {
   const { nodeDb } = await import('./helpers'), { migrate } = await import('../core/db');
   return {
+    idVault: { load: async () => [], save: async () => undefined },
     openDb: async () => { const db = nodeDb(); await migrate(db); return db; }, loadSession: async () => null, saveSession: async () => undefined, localFile: (uri: string) => ({ uri, exists: true }),
     deviceFiles: { read: async (u: string) => phone.files.get(u)!, remove: async (u: string) => { phone.files.delete(u); } },
     clearCache: () => { phone.cacheCleared = { service: phone.service, armed: phone.armed }; },

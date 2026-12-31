@@ -16,7 +16,7 @@ import { deviceEmbedder, deviceLLM, deviceParser, deviceSpeech, releaseModels } 
 import { installedModels, runsLlama } from './models';
 import { refreshNotifications } from './notify';
 import { refreshWidget } from './quick';
-import { clearCache, deviceFiles, loadSession, localFile, openDb, saveSession } from './storage';
+import { clearCache, deviceFiles, idVault, loadSession, localFile, openDb, saveSession } from './storage';
 
 /** Orivy Voice. Everything that opens the microphone by itself is off until the person turns it on. */
 export interface VoiceSettings {
@@ -76,7 +76,7 @@ export function start(): Promise<void> {
   starting ??= (async () => {
     const t0 = performance.now();
     try {
-      repo = await Repo.open(await openDb());
+      repo = await Repo.open(await openDb(), Date.now, idVault);
       const saved = JSON.parse((await repo.kv('settings')) ?? '{}') as Partial<Settings>;
       set({ settings: { ...DEFAULTS, ...saved, voice: { ...VOICE, ...saved.voice }, sections: { ...DEFAULTS.sections, ...saved.sections } }, lastSync: Number(await repo.kv('last_sync')) || null, models: installedModels() });
       hubEmbed = await repo.kv('hub_embed') ?? null;

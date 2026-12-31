@@ -41,7 +41,7 @@ hub.example.com {
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ORIVYN_SECRET` | none | At least 32 characters. Signs sessions and encrypts files. **Losing it makes stored files unreadable** |
+| `ORIVYN_SECRET` | none | At least 32 characters. Signs sessions, encrypts files, and seals each account's key for [calculated ids](SECURITY.md#ids-that-are-calculated-from-words). **Losing it makes stored files unreadable.** The key comes back from a phone |
 | `POSTGRES_PASSWORD` | none | Database password inside the Docker network |
 | `ORIVYN_ALLOW_SIGNUP` | `true` | Whether new accounts can be created |
 | `ORIVYN_BIND` | `127.0.0.1` | Address the API is published on |
@@ -81,7 +81,7 @@ docker compose exec backup sh /backup.sh now
 **Two things are left to you:**
 
 - **A copy on another disk.** A backup on the same disk does not survive that disk. `db.dump` is not encrypted and holds your notes in plain text, so use an encrypted disk or stick.
-- **A copy of `.env`**, kept apart from the backups. Without its `ORIVYN_SECRET` the stored files cannot be read again.
+- **A copy of `.env`**, kept apart from the backups. Without its `ORIVYN_SECRET` the stored files cannot be read again. Do not put it next to `db.dump`: together they hold the key that hides [calculated ids](SECURITY.md#ids-that-are-calculated-from-words).
 
 To restore on an empty installation, with the same `ORIVYN_SECRET` in `.env`, here from the backup `2026-12-27_105615`:
 
@@ -105,6 +105,27 @@ git pull && docker compose up -d --build
 ```
 
 Database changes run before the new version starts. Back up first.
+
+**A hub with several accounts, updated from a version of before 31 December 2026:** it refused the name of a person, organisation or place that another account already had. Nothing on the phones was lost, but they do not send it again by themselves. After the update, press *Try again* in *Settings, Hub* on phones that list records under *Not on your hub*. On phones with an older app, disconnect the hub and connect it again. Once two accounts have the same name, the way back to the older version is the backup.
+
+### After the update to keyed ids
+
+This is the version with the database change `0004`. Update the hub first, then the phones.
+
+1. Back up, and make sure you have `.env` as well.
+2. Update the hub. Phones with the old app go on syncing.
+3. Update one phone and let it sync. From then on the hub refuses phones with the old app; they keep what they have. Update them soon.
+4. When all phones have synced, make a new backup (`docker compose exec backup sh /backup.sh now`) and clear the old ids out of the database's files. The hub does not answer while this runs, which takes seconds for a personal hub:
+
+   ```bash
+   docker compose exec db vacuumdb -U orivyn -d orivyn --full
+   ```
+
+5. **Backups from before still have the old ids**, on this disk and on every copy you made. They are your way back, so keep them until you are sure of the new version. Then delete them, or wait about five weeks until newer ones have replaced those on this disk. Delete old backups of the phones too, after you have made new ones.
+
+Try the update on a phone first: [Test the update to keyed ids on real phones](KEYED_IDS_PHONE_TEST.md). iPhones have to wait until that has been done on one.
+
+There is no way back by starting the older version on the changed database. Its migration step stops with "Can't locate revision", so `docker compose up` does not start it. If somebody starts its server on its own, sign-in and sync fail with an error and nothing is written. Restore the backup from step 1 with the older version. Phones that were already updated then wait until the hub is updated again.
 
 ## Android app
 

@@ -27,5 +27,5 @@ STAMP=$(cat app.config.ts plugins/*.js package.json assets/*.png modules/*/expo-
 if [ ! -d android ] || [ "$(cat android/.stamp 2>/dev/null)" != "$STAMP" ]; then npx expo prebuild --platform android --no-install; echo "$STAMP" > android/.stamp; fi
 if [ -n "${ORIVYN_MIRROR_CMAKE:-}" ]; then printf 'sdk.dir=%s\ncmake.dir=%s\n' "$(cygpath -m "$ANDROID_HOME")" "$ORIVYN_MIRROR_CMAKE" > android/local.properties; fi
 cd android
-if [ "$KIND" = release ]; then ./gradlew :app:assembleRelease --console=plain; ls -l app/build/outputs/apk/release/*.apk
+if [ "$KIND" = release ]; then ./gradlew :app:assembleRelease ${ORIVYN_GRADLE_ARGS:-} --console=plain; ls -l app/build/outputs/apk/release/*.apk
 else ./gradlew :app:assembleDebug --console=plain; ls -l app/build/outputs/apk/debug/*.apk; fi

@@ -37,7 +37,7 @@ The export is a plain zip on purpose, so other programs can read it. The app say
 Until 31 December 2026 a phone that had not heard of a deletion could bring words of the note back to the hub, where no screen showed them (audit finding 12). **Every hub and phone with an older version still has this gap until it is updated.** Update the hub first.
 
 1. The phone empties the note, its passages with their search data, suggestions, details, files and mentions. It removes answers that were made from it, and names that no other note mentions. Changes to these that still wait to be sent are dropped.
-2. What stays is a mark: the id, the ids of what it belonged to, and the time of the deletion. No words, titles or names. Some of these ids are calculated from words, though, and [allow a guess to be checked](#ids-that-are-calculated-from-words).
+2. What stays is a mark: the id, the ids of what it belonged to, and the time of the deletion. No words, titles or names. Ids that are calculated from words are [sealed with a secret key](#ids-that-are-calculated-from-words).
 3. The hub does the same, and sends the marks to every phone, whenever that phone comes back.
 4. From then on neither the hub nor a phone takes anything that belongs to the note: not from a phone that was away, not a second time, not in another order, not from work that was still going on, not from a backup of the phone. **No clock is asked.** A phone whose clock is wrong by years cannot bring a note back.
 5. **The marks are kept for as long as the account exists**, on a phone until it is emptied. There is no date after which they go, because a phone may have been away for any length of time.
@@ -73,14 +73,41 @@ The difference between the clocks has to be larger than the time between the edi
 
 ### Ids that are calculated from words
 
-Two phones that read the same note have to arrive at the same records. So the ids of these are the first 16 bytes of a SHA-256 hash, without a secret key, and they stay in the marks:
+Two phones that read the same note have to arrive at the same records. So the ids of these are calculated:
 
 - a person, organisation or place: from its type and name;
-- a mention: from the note's id and the id of the name;
+- a mention: from the note's id and the name;
 - a detail that was found, such as a date, an amount or a number: from the note's id and the value;
 - a suggested task: from the note's id and its title.
 
-An id does not show the words. But someone who has the database of the hub, a backup of it, or the opened database of a phone can calculate the id of a guess and compare. **For anything short this finds the value at once:** in a test a four-digit code of a deleted note was found among all 10,000 possible ones in 22 milliseconds. Long and unusual texts cannot be found this way. Deleting the account removes the marks from the hub, though not from its backups. This is not solved yet: [issue 5](https://github.com/ashuthoshreddy10/ORIVYN-AI/issues/5) weighs the ways to do it.
+A bare hash of these would let anyone with a copy of the database test guesses. In a test, a four-digit code of a deleted note was found among all 10,000 possible ones in 22 milliseconds. So **every account has a secret key, and the id that is stored is an HMAC-SHA-256 of the hash** (`app/core/ids.ts`, `hub/orivyn/ids.py`). Without the key the same attack on a restored copy of a hub's database, and on the opened database of a phone, finds nothing. With the key it finds the code, so the key is what protects it.
+
+**Where the key is**
+
+| Place | How |
+|---|---|
+| Hub | In the database, sealed with AES-256-GCM under a key that comes from `ORIVYN_SECRET`. That is in `.env`, which is in no backup of the hub |
+| Phone | In the Android Keystore or iOS Keychain, on this device only. Not in the database |
+| Backup of the phone | Inside the part that the passphrase encrypts. The readable export does not have it |
+
+**How existing data changes.** Nothing changes when the hub is updated. The first updated phone that connects brings it about: hub and phone each turn the old id into the new one. The new id depends on the old id and the key alone, so all arrive at the same one, and the marks of deleted records change too, though their content is gone. It is one transaction on each side. If it stops halfway, nothing has changed, and it runs again.
+
+**Older apps** go on with an updated hub until then. After that the hub takes nothing from them, not even a part, and they say "Update ORIVYN on this phone". What they have is kept, and sent after the update. The other way round, an updated phone that has its key sends nothing to an older hub.
+
+**If the key is lost**
+
+- `ORIVYN_SECRET` changed or lost: the hub cannot open the key, and takes it back from the first phone that has it.
+- A phone lost it: it gets it from the hub when it connects.
+- A hub restored from a backup from before the change makes the same key again, as long as `ORIVYN_SECRET` is the same, or gets it from a phone.
+- Lost everywhere: the hub makes a new one. No record is lost, but names, details and suggestions may then appear twice, and ones that were removed may be suggested again when a note is read again. If an old phone or backup turns up with the old key, the account keeps both keys and recognises the records of both.
+
+**What this does not protect**
+
+- **Backups of the hub from before the change still have the old ids, and guesses can still be tested against them.** They go by themselves after about five weeks of use. So do backups of a phone from before, for someone who knows their passphrase, until you delete them. Restoring either one is safe: the ids are changed on the way in. [What to do](DEPLOYMENT.md#after-the-update-to-keyed-ids).
+- Someone who has the database **and** `.env`, or an unlocked phone, has the key as well.
+- **A phone that has never been in an account has no key.** Its ids stay as they were until it connects. Its database is encrypted with a key from the same keystore, so whoever can open the one could read the other.
+- Postgres keeps old rows in its own files for a while. In a test the old ids were there until a `VACUUM FULL`, and in its write-ahead log until that was written over. Backups made with `backup.sh` have neither.
+- A suggestion accepted twice without a connection, once on a phone with the old app and once on an updated one, becomes one task. If the old phone had also lost the hub's answer to it, it can become two.
 
 ### Copies that remain
 

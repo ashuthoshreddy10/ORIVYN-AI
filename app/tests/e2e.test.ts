@@ -119,7 +119,7 @@ describe.runIf(live).concurrent('journeys against a live hub', { timeout: 150_00
     a.net.up = true;
     // The hub receives the first push but its response never arrives.
     const ops = await a.repo.outbox(100);
-    await a.hub.sync(0, ops);
+    await a.hub.sync(0, ops, a.repo.mark);
     await a.settle(); await b.sync(); await b.sync();
     expect(await a.repo.pending()).toBe(0);
     for (const p of [a, b]) {
@@ -149,10 +149,10 @@ describe.runIf(live).concurrent('journeys against a live hub', { timeout: 150_00
     b.net.up = c.net.up = true;
     const stale = await b.repo.outbox(100);
     expect(JSON.stringify(stale)).toMatch(trace);
-    await b.hub.sync(0, stale); // arrives, but the answer is lost
+    await b.hub.sync(0, stale, b.repo.mark); // arrives, but the answer is lost
     for (let round = 0; round < 2; round++) {
       for (const p of [b, c, a]) await p.sync();
-      expect(JSON.stringify((await a.hub.sync(0, stale.map((o) => ({ ...o, op_id: crypto.randomUUID() })))).changes)).not.toMatch(trace); // and once more, as from a phone that connects again
+      expect(JSON.stringify((await a.hub.sync(0, stale.map((o) => ({ ...o, op_id: crypto.randomUUID() })), a.repo.mark)).changes)).not.toMatch(trace); // and once more, as from a phone that connects again
       const zip = Object.entries(unzipSync(new Uint8Array(await (await a.hub.request('GET', '/v1/me/export')).arrayBuffer())));
       for (const [name, bytes] of zip) { expect(name).not.toMatch(/^files\//); expect(strFromU8(bytes)).not.toMatch(trace); }
     }
@@ -170,12 +170,28 @@ describe.runIf(live).concurrent('journeys against a live hub', { timeout: 150_00
     await b.repo.writeNote(kept, 'Garden', 'The roses of Zebediah.'); await indexText(b.repo, kept);
     b.net.up = true; for (let round = 0; round < 2; round++) for (const p of [b, a, c]) await p.sync();
     expect((await b.repo.drafts()).map((d) => [d.id, d.body])).toEqual([[kept, 'The roses of Zebediah.']]);
-    expect(JSON.stringify((await a.hub.sync(0, [])).changes)).not.toMatch(trace);
+    expect(JSON.stringify((await a.hub.sync(0, [], a.repo.mark)).changes)).not.toMatch(trace);
     for (const p of [a, b, c]) { expect((await p.repo.list('item')).map((i) => i.id)).toEqual([fresh]); expect(await search(p.repo, 'Zebediah')).toEqual([]); expect(await p.repo.list('entity')).toEqual([]); }
     const made = (await b.repo.restoreDraft(kept))!; await indexText(b.repo, made); await b.sync(); await a.sync();
     expect((await a.repo.get('item', made))!.body).toBe('The roses of Zebediah.'); expect([await a.repo.get('item', kept), await b.repo.drafts()]).toEqual([null, []]);
     const items = JSON.parse(strFromU8(unzipSync(new Uint8Array(await (await a.hub.request('GET', '/v1/me/export')).arrayBuffer()))['item.json']!)) as { id: string; body: string }[];
     expect(items.map((i) => [i.id, i.body])).toEqual(expect.arrayContaining([[made, 'The roses of Zebediah.']])); expect(items.map((i) => i.id)).not.toContain(kept);
+  });
+
+  it('8. an app from before goes on until a phone is updated, is told to update, and then has the same records under sealed ids', async () => {
+    const email = address(), a = await phone(email, 'register'), b = await phone(email, 'login'), all = new Hub(a.hub.session, (u, i) => fetch(u, i as RequestInit), () => undefined);
+    const before = (p: Phone) => { const h = new Hub(p.hub.session, (u, i) => (/v2|me\/ids/.test(u) ? Promise.resolve(new Response('{}', { status: 404 })) : fetch(u, i as RequestInit)), () => undefined); return new SyncEngine(p.repo, h, p.files); };
+    const [x, y] = [before(a), before(b)], ids = async (p: Phone) => (await Promise.all(KINDS.map(async (k) => (await p.repo.db.all<{ id: string; deleted: number }>(`SELECT id, deleted FROM "${k}"`)).map((r) => `${k} ${r.id} ${r.deleted}`)))).flat().sort();
+    const one = await note(a.repo, 'One', 'I need to call the clinic by 5 January 2027. The total is $40.00.'), two = await note(a.repo, 'Two', 'I need to call the bank by 6 January 2027. The total is $50.00.');
+    await x.run(); // two accounts of a hub cannot have the same name until their ids are sealed, so this one is new
+    await saveDraft(a.repo, (await a.repo.get('item', one))!, { suggestions: [], facts: [], entities: [{ name: `Zebediah ${email}`, type: 'person' }], dropped: 0 }, a.repo.clock.next());
+    await x.run(); await y.run(); await a.repo.remove('item', two); await x.run(); await y.run(); expect(await ids(b)).toEqual(await ids(a)); expect((await ids(a)).filter((i) => i.split(' ')[1]![14] === '8').length).toBeGreaterThan(5);
+    await b.repo.put('item', one, { title: 'Changed while away' }); const waits = await b.repo.pending();
+    await a.sync(); await expect(y.run()).rejects.toMatchObject({ status: 426, code: 'update_app' }); expect(await b.repo.pending()).toBe(waits);
+    await b.sync(); await a.sync();
+    const onHub = (await all.sync(0, [], a.repo.mark)).changes.map((c) => `${c.kind} ${c.id} ${c.deleted ? 1 : 0}`).sort();
+    expect(await ids(a)).toEqual(onHub); expect(await ids(b)).toEqual(onHub); expect(onHub.some((i) => i.split(' ')[1]![14] === '8')).toBe(false);
+    expect([(await a.repo.get('item', one))!.title, await a.repo.get('item', two), a.repo.keys]).toEqual(['Changed while away', null, b.repo.keys]);
   });
 
   it('6. export matches, deletion removes server rows and files, and the account can be erased', async () => {
@@ -191,7 +207,7 @@ describe.runIf(live).concurrent('journeys against a live hub', { timeout: 150_00
     await p.repo.remove('item', id);
     await p.sync();
     await expect(p.hub.download(att!.id)).rejects.toMatchObject({ status: 404 });
-    const left = await p.hub.sync(0, []);
+    const left = await p.hub.sync(0, [], p.repo.mark);
     expect(JSON.stringify(left.changes)).not.toContain('Lease agreement');
     await expect(p.hub.deleteAccount('not my password')).rejects.toMatchObject({ status: 403 });
     await p.hub.deleteAccount(password);
@@ -207,7 +223,7 @@ describe.runIf(live).concurrent('journeys against a live hub', { timeout: 150_00
     await p.repo.put('subscription', null, { name: 'Streamly', amount_minor: 999, currency: 'EUR', period: 'monthly', next_renewal: addDays(today, 3), active: true });
     await p.sync();
     const fresh = await newRepo();
-    await fresh.applyRemote((await p.hub.sync(0, [])).changes); // same answer on a second device
+    await fresh.applyRemote((await p.hub.sync(0, [], p.repo.mark)).changes); // same answer on a second device
     for (const r of [p.repo, fresh]) expect((await briefing(r, new Date())).line).toMatch(/^You have one task due today\. Streamly renews .* for €9\.99\.$/);
   });
 });

@@ -22,7 +22,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.exceptions import HTTPException
 
-from . import __version__, ai, storage, sync
+from . import __version__, ai, ids, storage, sync
 from .config import settings
 from .db import dispose, get_db
 from .filetypes import Unsupported, sniff
@@ -283,8 +283,54 @@ class SyncRequest(BaseModel):
     limit: int = Field(default=300, ge=1, le=500)
 
 
+class KeyedSyncRequest(SyncRequest):
+    ids: str | None = Field(default=None, max_length=64)  # `ids.mark` of the phone's keys
+
+
+class IdKeys(BaseModel):
+    keys: list[Annotated[str, StringConstraints(pattern="^[0-9a-f]{64}$")]] = Field(default_factory=list, max_length=20)
+
+
+@app.post("/v1/me/ids")
+async def id_keys(body: IdKeys, me: Me, db: DB):
+    """Tells a phone the keys of the account, and learns those the phone has. The first phone that asks brings the change about."""
+    limiter.check(f"ids:{me.user_id}", 60, 600)
+    user = await sync.lock_user(db, me.user_id)
+    known = ids.keys_of(user)
+    keys = list(dict.fromkeys([*known, *body.keys])) or [ids.first_key(user)]
+    if len(keys) > 20:
+        raise error(409, "too_many_keys", "Too many different accounts were joined in this one.")
+    if keys != known:
+        if user.id_keys and not known:
+            audit(db, user.id, "id_keys_replaced")  # ORIVYN_SECRET has changed
+        audit(db, user.id, "ids_sealed", changed=await ids.use(db, user, keys), keys=len(keys))
+        await db.commit()
+    return {"keys": keys}
+
+
+def _open_ids(op: sync.Op) -> bool:
+    cited = op.fields.get("citations")
+    return any(ids.is_open(i) for i in (op.id, op.fields.get("entity_id"), op.fields.get("series_id"),
+                                        *(c.get("id") for c in (cited if isinstance(cited, list) else []) if isinstance(c, dict))))
+
+
 @app.post("/v1/sync")
-async def sync_endpoint(body: SyncRequest, me: Me, db: DB) -> dict[str, Any]:
+async def sync_older(body: SyncRequest, me: Me, db: DB) -> dict[str, Any]:
+    """For apps that calculate ids without a key. They would add every such record a second time, so this ends when the ids are sealed."""
+    if (await sync.lock_user(db, me.user_id)).id_keys:
+        raise error(426, "update_app", "Update ORIVYN on this phone to go on syncing. Everything on it is kept, and is sent after the update.")
+    return await _sync(body, me, db)
+
+
+@app.post("/v2/sync")
+async def sync_keyed(body: KeyedSyncRequest, me: Me, db: DB) -> dict[str, Any]:
+    keys = ids.keys_of(await sync.lock_user(db, me.user_id))
+    if not keys or body.ids != ids.mark(keys) or any(_open_ids(op) for op in body.ops):
+        raise error(409, "ids", "This phone and the hub do not have the same keys yet.")
+    return await _sync(body, me, db)
+
+
+async def _sync(body: SyncRequest, me: Principal, db: AsyncSession) -> dict[str, Any]:
     limiter.check(f"sync:{me.user_id}", 600, 60)
     results = []
     if body.ops:
@@ -295,8 +341,8 @@ async def sync_endpoint(body: SyncRequest, me: Me, db: DB) -> dict[str, Any]:
     if device:
         device.last_seen_at = datetime.now(UTC)
     await db.execute(delete(SyncOp).where(SyncOp.user_id == me.user_id, SyncOp.created_at < datetime.now(UTC) - timedelta(days=30)))
+    changes, cursor, more = await sync.pull(db, me.user_id, body.cursor, body.limit)  # before the lock goes: the ids may be sealed right after it
     await sync.commit(db)
-    changes, cursor, more = await sync.pull(db, me.user_id, body.cursor, body.limit)
     return {"results": results, "changes": changes, "cursor": cursor, "more": more, "server_time": sync.now_ms()}
 
 
