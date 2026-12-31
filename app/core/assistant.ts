@@ -386,6 +386,8 @@ async function inSteps(question: string, d: AskDeps, today: string): Promise<Ans
   return { content: v.content + rest, citations: (v.used.length ? v.used : all).map((e) => e.citation), state: v.state, engine: llm.label };
 }
 
+/** Makes sense only together with the question before it. */
+export const followsUp = (question: string): boolean => queryTerms(question).length <= 2 || /^(and|but|what about|how about|when|who|where|why)\b.*\b(it|that|they|them|this|he|she)\b/i.test(question);
 export async function ask(question: string, history: Message[], d: AskDeps): Promise<Answer> {
   const now = d.now ?? new Date(), today = isoDate(now), intent = detectIntent(question, today);
   const said: SuggestionBody[] = intent.type === 'create' ? [{ type: 'task', payload: intent.payload }] : intent.type === 'search' ? detectStatement(question, today, await d.repo.list('expense', "category <> ''", [], 'ORDER BY created_at DESC LIMIT 500')) : [];
@@ -405,7 +407,7 @@ export async function ask(question: string, history: Message[], d: AskDeps): Pro
 
   // A short follow-up ("and when is it due?") only makes sense together with the question before it.
   const previous = history.filter((m) => m.role === 'user').at(-1)?.content;
-  const followUp = previous && (queryTerms(question).length <= 2 || /^(and|but|what about|how about|when|who|where|why)\b.*\b(it|that|they|them|this|he|she)\b/i.test(question));
+  const followUp = previous && followsUp(question);
   if (d.llm && d.llm.place !== 'device' && !followUp && !d.about && SEVERAL.test(question)) { const a = await inSteps(question, d, today); if (a) return a; }
   const query = followUp ? `${previous} ${question}` : question;
   const { evidence, weak } = await gather(d.repo, query, followUp || intent.type !== 'search' ? detectIntentSearch(query, today) : intent, d.embedder, d.llm?.budget ?? 4000, d.about);
@@ -472,4 +474,11 @@ export async function converse(question: string, conversationId: string | null, 
   await d.repo.put('message', null, { conversation_id: conversation, role: 'assistant', content: answer.content, citations: answer.suggestionIds ? answer.suggestionIds.map((id) => ({ n: 0, kind: 'suggestion' as const, id, item_id: null, label: '', page: null, t0: null, quote: '' })) : answer.citations,
     engine: answer.engine, state: answer.state, created_at: Math.max(Date.now(), asked + 1) });
   return { conversation, answer };
+}
+/** For a question that was spoken: cut off before its answer, nothing of it stays, neither the question nor a conversation begun for it. */
+export async function converseAloud(question: string, known: string | null, d: AskDeps): ReturnType<typeof converse> {
+  const id = known ?? await startConversation(d.repo, question), all = () => d.repo.list('message', 'conversation_id = ?', [id]), before = new Set((await all()).map((m) => m.id));
+  try { return await converse(question, id, d); } finally {
+    if (d.signal?.aborted) { if (known) for (const m of await all()) { if (!before.has(m.id)) await d.repo.remove('message', m.id); } else await d.repo.remove('conversation', id); }
+  }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LLMProvider } from '../core/ai';
-import { ask, converse, detectIntent, NOTHING, reattribute, swappedName, UNSURE, verify, type Evidence } from '../core/assistant';
+import { ask, converse, converseAloud, detectIntent, NOTHING, reattribute, swappedName, UNSURE, verify, type Evidence } from '../core/assistant';
 import { isoDate } from '../core/dates';
 import { groupByItem, search } from '../core/search';
 import { newRepo, note } from './helpers';
@@ -89,7 +89,10 @@ describe('answers from saved text', () => {
     await note(repo, 'Internship', 'Internship application at Northwind needs a CV and two references. The deadline is 9 January 2027.');
     let prompt = '';
     const d = { repo, llm: scripted('It is due on 9 January 2027 [1].', (p) => { prompt = p; }), embedder: null, now };
-    const { conversation } = await converse('What does the internship application need?', null, d);
+    const cut = new AbortController(); cut.abort(); const kept = async () => [await d.repo.count('conversation'), await d.repo.count('message')], none = await kept();
+    await converseAloud('What does the internship application need?', null, { ...d, signal: cut.signal }).catch(() => undefined); expect(await kept(), 'a spoken question that is cut off').toEqual(none);
+    const { conversation } = await converseAloud('What does the internship application need?', null, d), one = await kept(); expect(one).not.toEqual(none);
+    await converseAloud('And the fee?', conversation, { ...d, signal: cut.signal }).catch(() => undefined); expect(await kept(), 'only what was cut off goes').toEqual(one);
     const { answer } = await converse('and when is it due?', conversation, d);
     expect(prompt).toContain('9 January 2027');
     expect(answer.state).toBe('grounded');

@@ -1,8 +1,9 @@
 /**
  * What an utterance means as the answer to "Shall I?" or "Which one?". Fixed rules only: no model is ever asked whether somebody agreed.
- * A yes is only a yes when nothing else was said. One word that refuses, in any language and either script, and nothing runs.
+ * A bare yes agrees to nothing. One word that refuses, in any language and either script, and nothing runs.
  */
 import { word, foldIndic } from '../indic';
+import type { ActionName } from './actions';
 
 /** Words that refuse or hold back. Inside an answer, one of them is enough to stop. */
 const EN_NO = "no|nope|nah|not|never|none|neither|nothing|don'?t|dont|do not|won'?t|shouldn'?t|cannot|can'?t|cancel(?:led)?|stop|abort|quit|forget|leave|keep|skip|wrong|undo|wait|hold|later";
@@ -20,12 +21,26 @@ export const refuses = (raw: string): boolean => { const s = tidy(raw); return L
 
 const EN_YES = 'yes|yeah|yep|yup|sure|ok(?:ay)?|right|correct|go ahead|do it|of course|definitely|absolutely|fine|haan?|ji|theek hai|avunu|sare';
 const YES = new RegExp(`(?<![\\p{L}\\p{M}])(?:${EN_YES}|${flat('हाँ|हा|जी|ठीक|ओके|बिल्कुल|ज़रूर|అవును|సరే|ఓకే|తప్పకుండా')})(?![\\p{L}\\p{M}])`, 'u');
+
+const set = (s: string) => new Set(flat(s).split(/\s+/));
+const ADD = 'add create जोड़ जोड़ो जोड़ना ऐड एड చేర్చు చేర్చండి జోడించు జోడించండి యాడ్', REMIND = 'remind याद గుర్తు', CHANGE = 'move shift change बदल बदलो बदलना शिफ्ट మార్చు మార్చండి మార్చెయ్ మార్చెయ్యి', TAKE_OFF = 'remove हटा हटाओ हटाना తీసెయ్ తీసేయ్ తీసెయ్యి తీసేయి తొలగించు', WRITE = 'save note record write लिख लिखो लिखना రాయి రాయండి రాసుకో';
+/** What has to be named, for each change that a voice may agree to. An action that is not here needs a finger (policy.ts). */
+const NAMES: Partial<Record<ActionName, Set<string>>> = {
+  create_task: set(ADD), create_reminder: set(`${ADD} ${REMIND}`), set_reminder: set(REMIND), cancel_reminder: set(TAKE_OFF), renewal_reminder: set(`${CHANGE} ${REMIND} ${TAKE_OFF}`),
+  reschedule_task: set(CHANGE), rename_task: set(`rename ${CHANGE}`), complete_task: set('done finished complete completed पूरा पूरी పూర్తి పూర్తయింది పూర్తయ్యింది అయిపోయింది'), save_note: set(WRITE), record_expense: set(`add ${WRITE}`),
+  set_timer: set('start set शुरू लगा लगाओ మొదలుపెట్టు పెట్టు'),
+};
+const FIRST = set('yes yeah yep yup हाँ అవును అవునండి సరే'), MAY = set(`it it's its that this the a an please me my as is mark up orivy task reminder note expense timer
+ जी इसे इसको यह ये दो दीजिए देना कर करो लो दिलाना दिलाओ दिला हुआ हो गया है को का की मुझे प्लीज रिमाइंडर टास्क काम नोट खर्च टाइमर
+ దాన్ని దీన్ని అది ఇది చెయ్యి చేయి చెయ్యండి చేయండి చెయ్ చేయ్ పని పనిని టాస్క్ రిమైండర్ నోట్ ఖర్చు టైమర్ నాకు దయచేసి అండి`);
 /**
- * Holds a word that agrees. "Do it", "delete it", "करो" and "చెయ్యి" do not count: they are what is left of "don't do it", "मत करो" and
- * "రద్దు చెయ్యి" when the recogniser loses the first word, and it does ("रद्द करो", cancel, came out as "करो" in 4 of 6 recordings).
- * "Okay" does not count either: recognisers write it for short sounds they did not understand, and once wrote it for "wait".
+ * "Yes, add it", and nothing else in it but the name of what it is about. A bare "yes" may be anybody's: 4 of the 6 pieces of background that were
+ * once acted on were one. A verb alone is what is left of "don't add it" when the recogniser loses the first word, and it does.
  */
-export const agrees = (raw: string): boolean => new RegExp(YES.source.replace('ok(?:ay)?|', '').replace('do it|', '').replace(`${flat('ओके')}|`, '').replace(`${flat('ఓకే')}|`, ''), 'u').test(tidy(raw)) || /^(?:please )?confirm(?:ed)?$/.test(tidy(raw));
+export function confirms(raw: string, action: ActionName, about: string): boolean {
+  const names = NAMES[action], said = tidy(raw).split(' '), title = new Set(tidy(about).split(' ')), first = said[0] === flat('जी') ? 1 : 0;
+  return !!names && !refuses(raw) && FIRST.has(said[first] ?? '') && said.some((w) => names.has(w)) && said.every((w) => FIRST.has(w) || names.has(w) || MAY.has(w) || title.has(w));
+}
 /** Neither one nor the other. */
 const DOUBT = new RegExp(`(?<![\\p{L}\\p{M}])(?:maybe|perhaps|possibly|not sure|unsure|dunno|don'?t know|no idea|i guess|i think so|probably|hmm+|umm?|uh+|depends|${flat('शायद|पता नहीं|मालूम नहीं|सोचने दो|ఏమో|తెలియదు|తెలీదు|బహుశా|ఆలోచిస్తాను')})(?![\\p{L}\\p{M}])`, 'u');
 /** A question back. Only when nothing else is said: "What reminders do I have?" is a new request. */
@@ -55,7 +70,5 @@ export function answerTo(raw: string): Answer {
   // "Don't delete the gym task" names what was asked about; "no, make it ten" goes on with something new.
   return !rest.length || /^(?:please )?(?:no )?(?:don'?t|do not|never|stop|cancel|keep|leave)\b/.test(s) || /(?:मत|नहीं|ना)(?: \S+){0,2}$/u.test(s) || TE_NOT_VERB.test(s) || /(?:వద్దు|కాదు|లేదు|ఆపు)$/u.test(s) ? 'no' : null;
 }
-/** "No, make it ten": what comes after the no. */
-export const afterNo = (raw: string): string => raw.replace(/^\s*(?:no|nope|nah|नहीं|नही|ना|వద్దు|కాదు|లేదు)\s*[,.!।]?\s+(?=\S)/iu, '');
-/** "Yes, delete the gym task": what comes after the yes, or null when it does not begin with one. */
-export const afterYes = (raw: string): string | null => /^\s*(?:yes|yeah|yep|हाँ|हां|जी हाँ|అవును)\s*[,.!।]?\s+(?=\S)/iu.test(raw) ? raw.replace(/^\s*(?:yes|yeah|yep|हाँ|हां|जी हाँ|అవును)\s*[,.!।]?\s+/iu, '') : null;
+/** "No, make it ten" is a no. What comes after it has to be said again. */
+export const startsWithNo = (raw: string): boolean => /^\s*(?:no|nope|nah|नहीं|नही|ना|వద్దు|కాదు|లేదు)(?![\p{L}\p{M}'])/iu.test(raw);

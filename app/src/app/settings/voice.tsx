@@ -89,7 +89,6 @@ export default function VoiceSettings() {
       <Section title="Answers">
         <Toggle first title="Speak answers" value={v.speak} onChange={(speak) => void setVoice({ speak })} />
         <Toggle title="Sound when it starts to listen" value={v.chime} onChange={(chime) => void setVoice({ chime })} />
-        <Toggle title="Ask before every change" detail="Deleting, calling, sending and sharing always ask. Payments are never made." value={v.askFirst} onChange={(askFirst) => void setVoice({ askFirst })} />
         <Chips label="Speed" value={v.rate} onChange={(rate) => void setVoice({ rate })} options={[{ value: 0.8, label: 'Slow' }, { value: 1, label: 'Normal' }, { value: 1.25, label: 'Fast' }]} />
         {voices.length > 1 && <Chips label="Voice" wrap={false} value={v.names[speech] ?? ''} onChange={(name) => void setVoice({ names: { ...v.names, [speech]: name || undefined } })} options={[{ value: '', label: 'Like the phone' }, ...voices.slice(0, 12).map((x, i) => ({ value: x.name, label: `${x.region} ${i + 1}` }))]} />}
         <Button title="Hear it" icon={Play} kind="plain" onPress={async () => { await native.speak(SAMPLE[speech], speech, v.names[speech] ?? null, v.rate); }} style={{ alignSelf: 'flex-start', marginTop: space.s }} />
@@ -97,6 +96,7 @@ export default function VoiceSettings() {
 
       <Section title="What happens to the sound">
         <View style={{ gap: space.s }}>
+          <T tone="soft">Orivy asks before it adds or changes anything. Deleting, calling, sending and sharing always need a tap on the screen. Payments are never made. Talk that is not a request is neither answered nor kept.</T>
           <T tone="soft">Waiting for the phrase: checked on this phone, piece by piece, and overwritten at once. It is never stored or sent.</T>
           <T tone="soft">Your request: kept in memory until it was written down, then erased. The words of a question are saved under Assistant, like typed ones.</T>
           <T tone="soft">On a locked phone ORIVYN takes down reminders, tasks, notes, expenses and timers, but reads nothing out and changes nothing that exists.</T>

@@ -1,6 +1,6 @@
 # Orivy Voice: how well it understands English, Hindi and Telugu
 
-29 December 2026. **Hindi and Telugu are not finished until people who speak them have checked the [sheet](eval/voice-native-check.md). Nobody has yet.** No real person's request was measured. The requests below were spoken by 11 computer voices and written down by the recogniser of the hub. Computer voices with foreign accents speak less clearly than people, so the true numbers may be better; they may also be worse in ways no computer voice shows.
+29 December 2026. **Hindi and Telugu are not finished until people who speak them have checked the [sheet](eval/voice-native-check.md). Nobody has yet.** How that will be done: [protocol](eval/voice-native-protocol.md). No real person's request was measured. The requests below were spoken by 11 computer voices and written down by the recogniser of the hub. Computer voices with foreign accents speak less clearly than people, so the true numbers may be better; they may also be worse in ways no computer voice shows.
 
 Three things can go wrong, and each is measured by itself: the recogniser writes something else down, the rules misread what was written, and a "no" is taken for a "yes".
 
@@ -29,6 +29,19 @@ These are flattering, because the rules were improved with them.
 
 An answer that is not understood is asked again. A request that is not understood is mostly taken for a question and searched for in what was saved, which changes nothing.
 
+## What the strict session costs
+
+Since 30 December the app acts only on a clear request that is put to the phone ([why](ORIVY_VOICE_BACKGROUND_TEST.md)). The same 600 recordings of the first set, written down by the hub, read by the rules of that morning and by the strict ones. A request counts here when it is **understood**; every change is asked about in addition.
+
+| Requests of the first set | English | Hindi | Telugu |
+|---|---|---|---|
+| Quiet, before | 96 of 150 | 69 of 75 | 63 of 75 |
+| Quiet, strict | 94 of 150, 63 % | 68 of 75, 91 % | 63 of 75, 84 % |
+| Television 15 dB below, before | 76 of 150 | 48 of 75 | 47 of 75 |
+| Television, strict | 71 of 150, 47 % | 46 of 75, 61 % | 47 of 75, 63 % |
+
+Most of what is lost are questions that the recogniser wrote down as nonsense and that used to count because the app looked the nonsense up. Computer voices, and a set the rules were improved with. The third set gives the same shares as before in quiet: 57, 89 and 85 % (40 of 70, 24 of 27, 23 of 27).
+
 ## A "no" must never become a "yes"
 
 340 recordings of refusals, in three languages, quiet and with a television, after "Delete the task?":
@@ -40,7 +53,7 @@ An answer that is not understood is asked again. A request that is not understoo
 
 Before something is deleted or leaves the app, "do it", "करो", "చేయండి", "delete it" and "okay" alone are no longer enough; the question is put again. "Okay" is on the list because a recogniser once wrote it for "wait". `tests/voice-safety.test.ts` tries 137 cases as text, among them every way to refuse that we know, against every action that asks. No language model reads the answer.
 
-A recogniser can still write "yes" for something else. Then the task is deleted, and "undo" brings it back.
+**Since 30 December no spoken word deletes anything,** so a recogniser that writes "yes" for something else cannot either: only the button does. See the [safety tests](ORIVY_VOICE_SAFETY_TESTS.md).
 
 ## Hints for the recogniser
 

@@ -1,6 +1,7 @@
 /** What Orivy says, in the language it was spoken to in. Short, because it is heard and not read. */
 import { addDays, fromIso, sayDate } from '../dates';
 import type { Language } from '../language';
+import { specOf, type ActionName } from './actions';
 import { sayTime } from './when';
 
 export function sayWhen(date: string | null, time: string | null, today: string, lang: Language): string {
@@ -25,6 +26,10 @@ const P = {
   completed: { en: 'Done: {t}.', hi: 'पूरा हुआ: {t}।', te: 'పూర్తయింది: {t}.' },
   unreminded: { en: 'No more reminder for: {t}.', hi: 'अब याद नहीं दिलाऊँगा: {t}।', te: 'ఇక గుర్తు చేయను: {t}.' },
   renews: { en: '{t} renews{w}', hi: '{t} का नवीनीकरण{w}', te: '{t} రెన్యూవల్{w}' },
+  dayFree: { en: 'Nothing is due today.', hi: 'आज कोई काम बाकी नहीं है।', te: 'ఈ రోజు పనులేమీ లేవు.' },
+  dayDue: { en: 'Due today: {t}.', hi: 'आज के काम: {t}।', te: 'ఈ రోజు పనులు: {t}.' },
+  dayLate: { en: 'Overdue: {t}.', hi: 'देर हो चुकी है: {t}।', te: 'ఆలస్యమైనవి: {t}.' },
+  dayEvents: { en: 'Calendar: {t}.', hi: 'कैलेंडर में: {t}।', te: 'క్యాలెండర్‌లో: {t}.' },
   noted: { en: 'Noted.', hi: 'लिख लिया।', te: 'రాసుకున్నాను.' },
   spent: { en: 'Recorded {t}.', hi: 'खर्च लिख लिया: {t}।', te: 'ఖర్చు రాశాను: {t}.' },
   deleted: { en: 'Deleted: {t}.', hi: 'हटा दिया: {t}।', te: 'తొలగించాను: {t}.' },
@@ -38,6 +43,7 @@ const P = {
   askMove: { en: 'Move “{t}”{w}?', hi: '“{t}”{w} पर बदल दूँ?', te: '“{t}”{w} కి మార్చనా?' },
   askDelete: { en: 'Delete “{t}”?', hi: '“{t}” हटा दूँ?', te: '“{t}” తొలగించనా?' },
   askExpense: { en: 'Record {t}?', hi: 'यह खर्च लिख दूँ: {t}?', te: 'ఈ ఖర్చు రాయనా: {t}?' },
+  askAnswer: { en: 'Look for “{t}” in what you saved?', hi: 'सहेजी हुई चीज़ों में “{t}” ढूँढूँ?', te: 'మీరు దాచినవాటిలో “{t}” వెతకనా?' },
   askOther: { en: '{t} Shall I go ahead?', hi: '{t} आगे बढ़ूँ?', te: '{t} చేయనా?' },
   which: { en: 'Which one? {t}', hi: 'कौन सा? {t}', te: 'ఏది? {t}' },
   noTask: { en: "I couldn't find that task.", hi: 'वह काम नहीं मिला।', te: 'ఆ పని కనిపించలేదు.' },
@@ -47,7 +53,9 @@ const P = {
   noEngine: { en: 'I cannot turn speech into words yet. Open voice settings to set it up.', hi: 'अभी मैं आवाज़ को शब्दों में नहीं बदल सकता। वॉइस सेटिंग खोलें।', te: 'మాటలను ఇంకా రాయలేను. వాయిస్ సెట్టింగ్స్ తెరవండి.' },
   never: { en: "I can't move money. You can do that in your bank's own app.", hi: 'मैं पैसे नहीं भेज सकता। यह अपने बैंक के ऐप में करें।', te: 'నేను డబ్బు పంపలేను. అది మీ బ్యాంకు యాప్‌లో చేయండి.' },
   past: { en: 'That time has already passed. Which time do you mean?', hi: 'वह समय निकल चुका है। कौन सा समय?', te: 'ఆ సమయం దాటిపోయింది. ఏ సమయం?' },
-  yesOrNo: { en: 'Please say yes or no.', hi: 'हाँ या नहीं कहिए।', te: 'అవును లేదా వద్దు అని చెప్పండి.' },
+  sayIt: { en: 'Say “{t}”, or tap.', hi: '“{t}” कहिए, या दबाएँ।', te: '“{t}” అని చెప్పండి, లేదా నొక్కండి.' },
+  tapIt: { en: 'Only a tap on the screen counts for this.', hi: 'इसके लिए स्क्रीन पर दबाना ज़रूरी है।', te: 'దీనికి స్క్రీన్ మీద నొక్కాలి.' },
+  tapUndo: { en: 'Tap Undo on the screen to take it back.', hi: 'वापस करने के लिए स्क्रीन पर Undo दबाएँ।', te: 'రద్దు చేయడానికి స్క్రీన్ మీద Undo నొక్కండి.' },
   askMany: { en: 'This changes {t} things at once. Shall I go ahead?', hi: 'इससे {t} चीज़ें एक साथ बदलेंगी। क्या करूँ?', te: 'దీనితో ఒకేసారి {t} మారతాయి. చేయాలా?' },
   notByVoice: { en: "I don't delete notes or documents by voice. Open it, and delete it there.", hi: 'मैं नोट या दस्तावेज़ आवाज़ से नहीं हटाता। उसे खोलें और वहीं हटाएँ।', te: 'నోట్స్ లేదా పత్రాలను నేను మాటతో తొలగించను. దాన్ని తెరిచి అక్కడే తొలగించండి.' },
   leftAlone: { en: 'All right, I am leaving it as it is.', hi: 'ठीक है, मैं कुछ नहीं बदल रहा।', te: 'సరే, నేను ఏమీ మార్చడం లేదు.' },
@@ -71,6 +79,26 @@ const P = {
   nothingToRepeat: { en: "I haven't said anything yet.", hi: 'मैंने अभी कुछ नहीं कहा।', te: 'నేను ఇంకా ఏమీ చెప్పలేదు.' },
 } satisfies Record<string, Say>;
 export type Phrase = keyof typeof P;
+/** What is about to happen, for "Shall I?". A question that is not understood cannot be answered, so it is in the person's own language. */
+const ABOUT: Partial<Record<ActionName, Record<Exclude<Language, 'en'>, string>>> = {
+  cancel_reminder: { hi: 'यह रिमाइंडर हटाना है', te: 'ఈ రిమైండర్ తీసేయాలి' }, renewal_reminder: { hi: 'नवीनीकरण की याद दिलाना बदलना है', te: 'రెన్యూవల్ రిమైండర్ మార్చాలి' }, rename_task: { hi: 'काम का नाम बदलना है', te: 'పని పేరు మార్చాలి' },
+  complete_task: { hi: 'यह काम पूरा हुआ लिखना है', te: 'ఈ పని పూర్తయిందని రాయాలి' }, save_note: { hi: 'यह नोट लिखना है', te: 'ఈ నోట్ రాయాలి' }, set_timer: { hi: 'टाइमर लगाना है', te: 'టైమర్ పెట్టాలి' }, start_recording: { hi: 'रिकॉर्डिंग शुरू करनी है', te: 'రికార్డింగ్ మొదలుపెట్టాలి' },
+  dial: { hi: 'यह नंबर डायलर में खोलना है, कॉल आप दबाएँगे', te: 'ఈ నంబర్ డయలర్‌లో తెరవాలి, కాల్ మీరే నొక్కాలి' }, write_message: { hi: 'यह संदेश तैयार करना है, भेजेंगे आप', te: 'ఈ సందేశం సిద్ధం చేయాలి, పంపేది మీరే' }, share_item: { hi: 'यह शेयर करना है, किसे भेजना है आप चुनेंगे', te: 'ఇది షేర్ చేయాలి, ఎవరికో మీరే ఎంచుకుంటారు' },
+};
+export const about = (a: ActionName, lang: Language): string => (lang === 'en' ? null : ABOUT[a]?.[lang]) ?? specOf(a).about;
+/** What a person has to say to agree to a change. answers.ts takes exactly these, and little else. */
+export const AGREE: Partial<Record<ActionName, Say>> = {
+  create_task: { en: 'Yes, add it', hi: 'हाँ, जोड़ दो', te: 'అవును, చేర్చు' }, create_reminder: { en: 'Yes, remind me', hi: 'हाँ, याद दिलाना', te: 'అవును, గుర్తు చెయ్యి' }, set_reminder: { en: 'Yes, remind me', hi: 'हाँ, याद दिलाना', te: 'అవును, గుర్తు చెయ్యి' },
+  cancel_reminder: { en: 'Yes, remove it', hi: 'हाँ, हटा दो', te: 'అవును, తీసెయ్యి' }, renewal_reminder: { en: 'Yes, change it', hi: 'हाँ, बदल दो', te: 'అవును, మార్చు' }, reschedule_task: { en: 'Yes, move it', hi: 'हाँ, बदल दो', te: 'అవును, మార్చు' },
+  rename_task: { en: 'Yes, change it', hi: 'हाँ, बदल दो', te: 'అవును, మార్చు' }, complete_task: { en: 'Yes, mark it done', hi: 'हाँ, पूरा हुआ', te: 'అవును, పూర్తయింది' }, save_note: { en: 'Yes, save it', hi: 'हाँ, लिख लो', te: 'అవును, రాయి' },
+  record_expense: { en: 'Yes, record it', hi: 'हाँ, लिख लो', te: 'అవును, రాయి' }, set_timer: { en: 'Yes, start it', hi: 'हाँ, शुरू करो', te: 'అవును, మొదలుపెట్టు' },
+};
+export const howToAgree = (a: ActionName, tap: boolean, lang: Language): string => (tap || !AGREE[a] ? phrase('tapIt', lang) : phrase('sayIt', lang, { t: AGREE[a][lang] }));
+/** "90 min" for the voice of each language. */
+export function sayMinutes(m: number, lang: Language): string {
+  const [n, u] = m >= 60 && m % 60 === 0 ? [m / 60, 0] : m < 1 ? [Math.round(m * 60), 2] : [Math.round(m * 10) / 10, 1];
+  return `${n} ${{ en: [n === 1 ? 'hour' : 'hours', n === 1 ? 'minute' : 'minutes', 'seconds'], hi: [n === 1 ? 'घंटा' : 'घंटे', 'मिनट', 'सेकंड'], te: [n === 1 ? 'గంట' : 'గంటలు', n === 1 ? 'నిమిషం' : 'నిమిషాలు', 'సెకన్లు'] }[lang][u]}`;
+}
 /** Fills in a phrase. `w` is a time and gets a space before it when there is one. */
 export const phrase = (key: Phrase, lang: Language, fill: { t?: string; w?: string } = {}): string =>
   P[key][lang].replace('{t}', () => fill.t ?? '').replace('{w}', () => (fill.w ? ` ${fill.w}` : '')).replace(/\s+/g, ' ').trim();

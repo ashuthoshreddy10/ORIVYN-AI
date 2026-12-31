@@ -83,12 +83,14 @@ def hours(job):
             if len(y)<SR: continue
             p=cascade(*W['m'][m],features(y))[0]; hit+=[len(fires(p,t)) for t in TH]
     return m,'hours',name,'',n/SR/3600,hit.tolist(),0,[],[]
-def work(j): return {'said':said,'other':other,'hours':hours}[j[0]](j[1])
-def main():
-    split,out=sys.argv[1:3]; pairs=list(zip(sys.argv[3::2],sys.argv[4::2])); t0=time.time(); C=files(f'clips/{split}_*.npz'); J=[]
-    H={'English, read aloud':[x for s in pick(files('LibriSpeech/dev-clean/*'),split) for x in files(s+'/*/*.flac')],'Meetings':pick([x for x in files('ami/*.wav') if any(t in x for t in mix.TEST_AMI)],split),
+def talk(split):
+    """Ordinary sound in which nobody says the phrase: 17.4 hours in both halves together."""
+    return {'English, read aloud':[x for s in pick(files('LibriSpeech/dev-clean/*'),split) for x in files(s+'/*/*.flac')],'Meetings':pick([x for x in files('ami/*.wav') if any(t in x for t in mix.TEST_AMI)],split),
        'Indian English':[x for v in({'choose':('aup','gka'),'final':('slp','axb')}[split]) for x in files(f'arctic/{v}/**/*.wav')],
        'Hindi':pick(files('fl_hi_in_test/**/*.wav'),split),'Telugu':pick(files('fl_te_in_test/**/*.wav'),split),'Music':pick(files('musan/music/**/*.wav')[::4],split)[:14],'Television':[f'{split}{i}' for i in range(18)]}
+def work(j): return {'said':said,'other':other,'hours':hours}[j[0]](j[1])
+def main():
+    split,out=sys.argv[1:3]; pairs=list(zip(sys.argv[3::2],sys.argv[4::2])); t0=time.time(); C=files(f'clips/{split}_*.npz'); J=[]; H=talk(split)
     for m in range(len(pairs)):
         J+=[('said',(f,h,m)) for f in C for h in HOW]+[('other',(f,'',m)) for f in C]
         for n,fs in H.items(): k=1 if n in('Meetings',) else 6; J+=[('hours',(n,fs[i::k],m)) for i in range(k) if fs[i::k]]

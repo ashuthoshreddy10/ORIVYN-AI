@@ -50,7 +50,7 @@ The network in the app was trained by this project from scratch. It contains non
 | MUSAN, noise and music | David Snyder and others, OpenSLR 17 | CC BY 4.0 and public domain |
 | Room Impulse Response and Noise Database | OpenSLR 28 | Apache-2.0 |
 
-Used only for measuring, never for training: the Piper voices pratham, priyamvada, rohan, meera and maya (their licences do not allow every use). CMU ARCTIC, English read by five people from India (Carnegie Mellon University, free to use with its notice), is used for measuring; one of the five also took part in training networks that were compared but are not in ORIVYN. `wakeword/spoken.py` uses piper-tts (GPL-3.0) and espeak-ng on the developer's computer to pronounce test sentences. Neither is a part of ORIVYN.
+Used only for measuring, never for training: the Piper voices pratham, priyamvada, rohan, meera and maya (their licences do not allow every use). CMU ARCTIC, English read by five people from India (Carnegie Mellon University, free to use with its notice), is used for measuring; one of the five also took part in training networks for the phrase that were compared but are not in ORIVYN, and half of the sentences of three others in training an English speech recogniser that is not in ORIVYN either. The other half and the other two people are kept for measuring it. `wakeword/spoken.py` uses piper-tts (GPL-3.0) and espeak-ng on the developer's computer to pronounce test sentences. Neither is a part of ORIVYN.
 
 ## Font
 

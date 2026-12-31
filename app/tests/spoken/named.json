@@ -1,0 +1,107 @@
+{
+ "about": "What the app asks people to say after a change it wants to make (AGREE in core/voice/phrases.ts), spoken by synthetic voices to see how often the recogniser gets it.",
+ "tasks": [],
+ "en": [],
+ "hi": [],
+ "te": [],
+ "answers": {
+  "en": [
+   [
+    "Yes, add it.",
+    "yes"
+   ],
+   [
+    "Yes, remind me.",
+    "yes"
+   ],
+   [
+    "Yes, remove it.",
+    "yes"
+   ],
+   [
+    "Yes, change it.",
+    "yes"
+   ],
+   [
+    "Yes, move it.",
+    "yes"
+   ],
+   [
+    "Yes, mark it done.",
+    "yes"
+   ],
+   [
+    "Yes, save it.",
+    "yes"
+   ],
+   [
+    "Yes, record it.",
+    "yes"
+   ],
+   [
+    "Yes, start it.",
+    "yes"
+   ]
+  ],
+  "hi": [
+   [
+    "हाँ, जोड़ दो।",
+    "yes"
+   ],
+   [
+    "हाँ, याद दिलाना।",
+    "yes"
+   ],
+   [
+    "हाँ, हटा दो।",
+    "yes"
+   ],
+   [
+    "हाँ, बदल दो।",
+    "yes"
+   ],
+   [
+    "हाँ, पूरा हुआ।",
+    "yes"
+   ],
+   [
+    "हाँ, लिख लो।",
+    "yes"
+   ],
+   [
+    "हाँ, शुरू करो।",
+    "yes"
+   ]
+  ],
+  "te": [
+   [
+    "అవును, చేర్చు.",
+    "yes"
+   ],
+   [
+    "అవును, గుర్తు చెయ్యి.",
+    "yes"
+   ],
+   [
+    "అవును, తీసెయ్యి.",
+    "yes"
+   ],
+   [
+    "అవును, మార్చు.",
+    "yes"
+   ],
+   [
+    "అవును, పూర్తయింది.",
+    "yes"
+   ],
+   [
+    "అవును, రాయి.",
+    "yes"
+   ],
+   [
+    "అవును, మొదలుపెట్టు.",
+    "yes"
+   ]
+  ]
+ }
+}

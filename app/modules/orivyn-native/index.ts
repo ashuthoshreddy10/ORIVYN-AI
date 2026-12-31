@@ -30,7 +30,8 @@ interface VoiceNative {
   earHold(why: string): void;
   earRelease(why: string): void;
   chime(start: boolean): void;
-  voiceShow(state: string, heard: string, say: string, question: string): void;
+  /** `yes`: the word on the button that agrees. `options`: names to choose from instead. `ask`: the number of the question, which its buttons send back. */
+  voiceShow(state: string, heard: string, say: string, question: string, yes: string, options: string[], ask: number): void;
   dictationLanguages(): Promise<{ installed: string[]; fetchable: string[] }>;
   fetchDictation?(language: string): void;
   openAssistantSettings?(): boolean;
@@ -39,7 +40,7 @@ interface VoiceNative {
   voices(language: string): Promise<{ name: string; region: string }[]>;
 }
 interface Native extends VoiceNative {
-  addListener(name: 'orivy', to: (e: { type: string; score?: number; text?: string; why?: string; level?: number; on?: boolean }) => void): { remove(): void };
+  addListener(name: 'orivy', to: (e: { type: string; id?: number; option?: number; score?: number; text?: string; why?: string; level?: number; on?: boolean }) => void): { remove(): void };
   /** Lines in reading order. */
   recognizeText(uri: string): Promise<OcrLine[]>;
   pdfPageCount(uri: string): Promise<number>;

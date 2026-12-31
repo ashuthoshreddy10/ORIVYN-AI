@@ -38,16 +38,17 @@ def speak(folder):
                     y=y+np.random.default_rng(i).normal(0,3e-4,len(y)); sf.write(f"{folder}/{lang}_{v.replace(':','')}_{'tv' if sound!='quiet' else 'quiet'}_{'a' if a else 's'}{i:02d}.wav",np.clip(y,-1,1),16000,subtype='PCM_16')
             print(lang,v,flush=True)
 def hear(folder,way,out,part='0/1'):
-    import wave
+    sys.path.insert(0,str(HERE)); from compare import sound as sound_of # any format, as a phone records it
     HUB=HERE/'../hub'; sys.path.insert(0,str(HUB)); from orivyn import parse
     M=HERE/'../.local/models'; k,n=(int(x) for x in part.split('/')); cache={}; R=[]
     def load(p):
         from pywhispercpp.model import Model
         return cache.setdefault(str(p),None) or cache.__setitem__(str(p),Model(str(p),n_threads=int(os.environ.get('THREADS','3')),redirect_whispercpp_logs_to=None)) or cache[str(p)]
-    for f in sorted(glob.glob(f'{folder}/*.wav'))[k::n]:
-        lang,voice,sound,id=Path(f).stem.split('_')
+    for f in sorted(x for e in ('wav','m4a','mp3','ogg','flac') for x in glob.glob(f'{folder}/*.{e}'))[k::n]:
+        if len(p:=Path(f).stem.split('_'))!=4: continue # x.wav, notes, and what a person named otherwise
+        lang,voice,sound,id=p
         if lang not in os.environ.get('LANGS','en,hi,te').split(','): continue
-        w=wave.open(f); x=np.frombuffer(w.readframes(w.getnframes()),np.int16).astype(np.float32)/32768
+        x=sound_of(dict(file=f))
         if way.startswith('hub'):
             kw={'hint':True} if way=='hub-hint' else {}
             text=' '.join(s['text'] for s in parse.transcribe(x,str(M/'ggml-base-q5_1.bin'),load,lang,**kw)[0])

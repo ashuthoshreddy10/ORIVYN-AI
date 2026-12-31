@@ -52,7 +52,7 @@ hub.example.com {
 | `ORIVYN_LLM_LANES` | `2` | Items the language model reads at once. Keep it below the number of server slots |
 | `ORIVYN_LLM_URL`, `_MODEL`, `_API_KEY` | bundled server | Any OpenAI-compatible server |
 | `ORIVYN_EMBED_URL`, `ORIVYN_EMBED_MODEL` | bundled server | The same for search by meaning |
-| `ORIVYN_WHISPER_MODEL` | `ggml-base-q5_1.bin` | Path to a whisper.cpp model. `whisper-small-te-q8_0.bin`, `whisper-small-hi-q8_0.bin`, `ocr-te.onnx` and `ocr-devanagari.onnx` in the same folder are used when present |
+| `ORIVYN_WHISPER_MODEL` | `ggml-base-q5_1.bin` | Path to a whisper.cpp model. `whisper-small-te-q8_0.bin`, `whisper-small-hi-q8_0.bin`, `ocr-te.onnx` and `ocr-devanagari.onnx` in the same folder are used when present. Another model for spoken requests, and the way back: [Changing the speech model](ORIVY_MODEL_DEPLOYMENT.md) |
 | `ORIVYN_CHAT_FILE` | `gemma-4-e2b-q4_0.gguf` | Language model file of the bundled server. Set `ORIVYN_LLM_MODEL` to its name, which the app shows |
 | `ORIVYN_LOCAL_AI_HOSTS` | the bundled ones | JSON list of hosts that belong to this installation. All others need consent from each user |
 

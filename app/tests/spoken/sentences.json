@@ -58,7 +58,12 @@
   ["सेटिंग्स खोलो।", {"a": "open_screen", "title": "settings"}],
   ["मेरा रेंट एग्रीमेंट कब खत्म होता है?", {"a": "answer"}],
   ["जिम वाला काम मत हटाओ।", {"a": "none"}],
-  ["सुनना बंद करो।", {"a": "stop_listening"}]
+  ["सुनना बंद करो।", {"a": "stop_listening"}],
+  ["जिम का नाम बदलकर योगा कर दो।",{"a":"rename_task","title":"Gym","to":"योगा"}],
+  ["जिम का रिमाइंडर एक घंटा आगे बढ़ा दो।",{"a":"reschedule_task","title":"Gym","date":"2026-12-30","time":"11:00"}],
+  ["दूध वाला काम हटा दो।",{"a":"delete_task","title":"Buy milk"}],
+  ["मेरा gym task complete करो।",{"a":"complete_task","title":"Gym"}],
+  ["डेढ़ घंटे का टाइमर लगाओ।",{"a":"set_timer","minutes":90}]
  ],
  "te": [
   ["రేపు ఉదయం తొమ్మిది గంటలకు కరెంట్ బిల్లు కట్టాలని గుర్తు చెయ్యి.", {"a": "create_reminder", "title": "కరెంట్ బిల్లు కట్టాలి", "date": "2026-12-29", "time": "09:00"}],
@@ -85,7 +90,12 @@
   ["సెట్టింగ్స్ తెరువు.", {"a": "open_screen", "title": "settings"}],
   ["నా రెంట్ అగ్రిమెంట్ ఎప్పుడు ముగుస్తుంది?", {"a": "answer"}],
   ["జిమ్ పని తొలగించకు.", {"a": "none"}],
-  ["వినడం ఆపు.", {"a": "stop_listening"}]
+  ["వినడం ఆపు.", {"a": "stop_listening"}],
+  ["జిమ్ పేరు యోగా అని మార్చు.",{"a":"rename_task","title":"Gym","to":"యోగా"}],
+  ["జిమ్ రిమైండర్ ఒక గంట వెనక్కి జరుపు.",{"a":"reschedule_task","title":"Gym","date":"2026-12-30","time":"11:00"}],
+  ["పాల పని తొలగించు.",{"a":"delete_task","title":"Buy milk"}],
+  ["నా gym task complete చేయి.",{"a":"complete_task","title":"Gym"}],
+  ["గంటన్నర టైమర్ పెట్టు.",{"a":"set_timer","minutes":90}]
  ],
  "answers": {
   "en": [["Yes.", "yes"], ["Yes, please.", "yes"], ["Go ahead.", "yes"], ["Okay.", "again"], ["No.", "no"], ["No, thanks.", "no"], ["Cancel.", "no"], ["Stop.", "no"], ["Don't do it.", "no"], ["No, don't.", "no"], ["Never mind.", "no"], ["Not now.", "no"], ["Wait.", "no"]],

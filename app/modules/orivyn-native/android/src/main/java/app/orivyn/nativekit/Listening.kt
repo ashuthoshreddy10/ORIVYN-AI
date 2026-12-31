@@ -49,7 +49,7 @@ class VoiceSettings(context: Context) {
 }
 
 /** What is going on, for the notification and for the panel of the assistant. JavaScript decides it, this only shows it. */
-data class Shown(val state: String = "IDLE", val heard: String = "", val say: String = "", val question: String = "")
+data class Shown(val state: String = "IDLE", val heard: String = "", val say: String = "", val question: String = "", val yes: String = "", val options: List<String> = emptyList(), /** The number of the open question. JavaScript counts in Double. */ val ask: Double = 0.0)
 
 /**
  * Between the ear and JavaScript. Events wait here until JavaScript runs, because a phone may have put the app to sleep long ago:
@@ -95,7 +95,9 @@ object Orivy : EarListener {
   /** The assistant gesture, or the button in the notification. */
   fun activate() { shown = Shown(); tell("activate"); main.post { TaskService.run(app) } }
   fun cancel() = tell("cancel")
-  fun answer(yes: Boolean) { tell("answer", "text" to if (yes) "yes" else "no") }
+  fun answer(text: String) = tell("answer", "text" to text)
+  /** The button that agrees, or a name under "Which one?". It names the question it stood under; if another one is open by now, nothing happens. */
+  fun approve(ask: Double, option: Int = 0) = tell("approve", "id" to ask, "option" to option)
   override fun onSpeechStart() = tell("speechStart")
   override fun onSpeechEnd() = tell("speechEnd")
   override fun onSilence() = tell("silence")

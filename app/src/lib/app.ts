@@ -21,10 +21,10 @@ import { clearCache, deviceFiles, loadSession, localFile, openDb, saveSession } 
 /** Orivy Voice. Everything that opens the microphone by itself is off until the person turns it on. */
 export interface VoiceSettings {
   /** Answers to "Hey Orivy". */ on: boolean; /** Android: also while ORIVYN is not on the screen. */ background: boolean; sensitivity: 'calm' | 'normal' | 'keen'; times: 'always' | 'charging' | 'screen'; /** Pauses with the battery saver. */ saver: boolean;
-  /** Seconds it keeps listening after an answer. */ followUp: number; /** Milliseconds of silence that end a request. */ pause: number; askFirst: boolean; speak: boolean; rate: number; names: Partial<Record<'en' | 'hi' | 'te', string>>; chime: boolean;
+  /** Seconds it keeps listening after an answer. */ followUp: number; /** Milliseconds of silence that end a request. */ pause: number; speak: boolean; rate: number; names: Partial<Record<'en' | 'hi' | 'te', string>>; chime: boolean;
   language: 'auto' | 'en' | 'hi' | 'te'; /** Sound of a request may go to the person's own hub. */ viaHub: boolean;
 }
-const VOICE: VoiceSettings = { on: false, background: false, sensitivity: 'normal', times: 'always', saver: true, followUp: 6, pause: 900, askFirst: false, speak: true, rate: 1, names: {}, chime: true, language: 'en', viaHub: false };
+const VOICE: VoiceSettings = { on: false, background: false, sensitivity: 'normal', times: 'always', saver: true, followUp: 6, pause: 900, speak: true, rate: 1, names: {}, chime: true, language: 'en', viaHub: false };
 
 export interface Settings {
   name: string; mode: Mode; theme: 'system' | 'light' | 'dark'; onboarded: boolean; lock: boolean; currency: string; hour: number; morning: boolean; /** Show events of the phone's calendar. */ calendar: boolean; /** Sunday evening, a look back. */ weekly: boolean;

@@ -13,11 +13,11 @@ export type Small = 'thanks' | 'repeat' | 'help' | 'undo' | 'end' | 'no' | 'yes'
 export type Order =
   | { do: 'stop' | 'record' | 'pay' | 'reminders' } | { do: 'timer'; minutes: number } | { do: 'note'; body: string } | { do: 'add'; title: string }
   | { do: 'expense'; amount: number; currency: string | null; on: string | null; merchant: string; /** Said as spending, with its currency. */ sure: boolean }
-  | { do: 'delete' | 'unremind' | 'move'; what: string } | { do: 'complete'; what: string; /** Names a task, and is not just news. */ sure: boolean } | { do: 'deleteExpense' | 'deleteSaved' } | { do: 'screen'; screen: ScreenName } | { do: 'open'; what: string; /** "Show" may also be a question. */ sure: boolean }
+  | { do: 'delete' | 'unremind' | 'move'; what: string } | { do: 'remind'; title: string } | { do: 'rename'; what: string; to: string } | { do: 'shift'; what: string; /** Below nought: earlier. */ minutes: number } | { do: 'complete'; what: string; /** Names a task, and is not just news. */ sure: boolean } | { do: 'deleteExpense' | 'deleteSaved' } | { do: 'screen'; screen: ScreenName } | { do: 'open'; what: string; /** "Show" may also be a question. */ sure: boolean }
   | { do: 'dial'; phone: string };
 
 /** One spelling for comparing: no dot under a letter, one nasal sign, no joiners, 0-9. Never shown and never saved. */
-const fold = (s: string): string => foldIndic(plainDigits(s.normalize('NFC'))).toLowerCase().replace(/[।.!,?]+/g, ' ').replace(/\s+/g, ' ').trim();
+const fold = (s: string): string => foldIndic(plainDigits(s.normalize('NFC'))).toLowerCase().replace(/[।!,?]+|\.(?!\d)/g, ' ').replace(/\s+/g, ' ').trim();
 /** Patterns are written the usual way and folded like the text. */
 const flat = (s: string): string => foldIndic(s.normalize('NFC'));
 const w = (alternatives: string) => word(flat(alternatives));
@@ -59,14 +59,6 @@ export function smallIndic(raw: string): Small | null {
   return SMALL.find(([, r]) => r.test(s) || (bare && r.test(bare)))?.[0] ?? null;
 }
 
-/** "Delete it" after "Delete this?" says yes, but only to that question: after "Shall I add it?" the same words mean the opposite. */
-export function affirms(raw: string, action: string): boolean {
-  if (/^(?:yes,? )?(?:please )?(?:delete|remove) (?:it|that|this)(?:,? please)?$/i.test(raw.replace(/[.!]+$/, '').trim())) return action.startsWith('delete_');
-  const said = fold(raw).replace(new RegExp(w(`${YES}|इसे|उसे|यह|దాన్ని|దీన్ని|అది`).source, 'gu'), ' ').replace(/\s+/g, ' ').trim(), only = (r: RegExp) => new RegExp(`^(?:${r.source})$`, 'u').test(said);
-  if (action.startsWith('delete_')) return only(DELETE);
-  return ['create_task', 'create_reminder', 'record_expense', 'save_note'].includes(action) && (only(ADD) || only(ADD_EN) || only(w('लिखो|लिख दो|लिख लो|రాయి|రాసుకో|రాయండి')));
-}
-
 // --- orders ---------------------------------------------------------------------------------------------------------------
 
 const REMINDER = 'रिमाइंडर|रिमाइन्डर|रिमाइंडर्स|reminders?|రిమైండర్|రిమైండర్లు|రిమైండర్లను|రిమైండర్‌ను|రిమైండర్ను|రిమైండరును';
@@ -77,13 +69,13 @@ const CANCELS = w(`${CANCEL} ${EN_DO}`), DROP = w('बंद करो|बंद
 const DO_NOT_REMIND = w('याद (?:मत|न|ना) (?:दिलाना|दिलाओ|दिलाइए)|(?:मत|न) याद (?:दिलाना|दिलाओ)|గుర్తు ?(?:చేయకు|చెయ్యకు|చేయకండి|చెయ్యకండి|చేయవద్దు|చెయ్యవద్దు|చేయొద్దు|చెయ్యొద్దు)');
 const FINISHED = w(`(?:पूरा|पूरी|खत्म|कम्प्लीट|कंप्लीट|डन|done|complete) (?:हो गया|हो गई|हो चुका|हुआ|कर लिया|कर दिया|किया|मार्क ${HI_DO}|${HI_DO})|हो गया|हो चुका|हो गया है|निपट गया|निपटा दिया|कर लिया|(?:పూర్తి|కంప్లీట్|డన్|done|complete) (?:అయింది|అయ్యింది|అయిపోయింది|చేశాను|చేసాను|చేశా|${TE_DO})|పూర్తయింది|పూర్తయ్యింది|పూర్తైంది|అయిపోయింది|అయ్యింది`);
 const FINISH_VERB = w('पूरा|पूरी|खत्म|कम्प्लीट|कंप्लीट|डन|done|complete|పూర్తి|పూర్తయింది|పూర్తయ్యింది|పూర్తైంది|కంప్లీట్|డన్');
-const MOVE = w(`बदलो|बदल दो|बदल दीजिए|बदलिए|बदलना|खिसकाओ|खिसका दो|टालो|टाल दो|आगे बढ़ाओ|आगे बढ़ा दो|(?:शिफ्ट|शिफ़्ट|मूव|move|shift|చేంజ్|షిఫ్ట్|మూవ్) ${EN_DO}|మార్చు|మార్చండి|మార్చెయ్|మార్చేయ్|మార్చెయ్యి|జరుపు|జరపండి|వాయిదా (?:వెయ్యి|వేయి|వెయ్|వేయ్|వేయండి|వెయ్యండి)`);
+const MOVE = w(`बदलकर|बदल कर|बदल के|आगे ${HI_DO}|पीछे ${HI_DO}|पहले ${HI_DO}|बदलो|बदल दो|बदल दीजिए|बदलिए|बदलना|खिसकाओ|खिसका दो|टालो|टाल दो|आगे बढ़ाओ|आगे बढ़ा दो|(?:शिफ्ट|शिफ़्ट|मूव|move|shift|చేంజ్|షిఫ్ట్|మూవ్) ${EN_DO}|మార్చు|మార్చండి|మార్చెయ్|మార్చేయ్|మార్చెయ్యి|జరుపు|జరపండి|వాయిదా (?:వెయ్యి|వేయి|వెయ్|వేయ్|వేయండి|వెయ్యండి)`);
 const JUST_DO = new RegExp(`(?<!\\p{L}|\\p{M})(?:${flat(EN_DO)})$`, 'u');
 const OPEN = w(`खोलो|खोल दो|खोलिए|खोलना|खोल दीजिए|(?:ओपन|open|ఓపెన్) ${EN_DO}|తెరువు|తెరవు|తెరవండి|తెరుచు|తెరిచి పెట్టు`), SHOW = w('दिखाओ|दिखाइए|दिखा दो|दिखाना|చూపించు|చూపించండి|చూపు|చూపండి');
 const FIND = w('ढूँढो|ढूंढो|ढूँढ दो|खोजो|ढूँढिए|వెతుకు|వెతకండి|వెతికి పెట్టు');
 const ADD = w('जोड़ो|जोड़ दो|जोड़िए|जोड़ दीजिए|डालो|डाल दो|बनाओ|बना दो|బనాఓ|జోడించు|జోడించండి|చేర్చు|చేర్చండి|పెట్టు|పెట్టండి') ;
 const ADD_EN = w(`(?:ऐड|एड|add|యాడ్|క్రియేట్|create|क्रिएट) ${EN_DO}`);
-const ASKS = w('क्या|कब|कहाँ|कौन|कौनसा|किसने|किसको|कितना|कितने|कितनी|क्यों|कैसे|ఏమి|ఏమిటి|ఏం|ఏవి|ఎప్పుడు|ఎక్కడ|ఎవరు|ఎవరి|ఎంత|ఎందుకు|ఎలా|ఏది|ఎన్ని');
+export const ASKS = w('क्या|कब|कहाँ|कौन|कौनसा|किसने|किसको|कितना|कितने|कितनी|क्यों|कैसे|ఏమి|ఏమిటి|ఏం|ఏవి|ఎప్పుడు|ఎక్కడ|ఎవరు|ఎవరి|ఎంత|ఎందుకు|ఎలా|ఏది|ఎన్ని');
 const NOT = w('नहीं|मत|వద్దు');
 const REMIND = /याद (?:दिला|रख)|(?:भूलना मत|मत भूलना|न भूलना)|గుర్తు ?(?:చెయ్|చేయ్|చేయి|చేయం|పెట్టుకో)|(?:మర్చిపో|మరచిపో|మరిచిపో)(?:కు|వద్దు|కూడదు|కండి)/u;
 
@@ -143,6 +135,11 @@ const NOTE = [
 ];
 const ADD_HEAD = spelled('^(?:(?:एक |नया |नई )?(?:टास्क|काम|task)|(?:ఒక |కొత్త )?(?:టాస్క్|పని|task)) (?:जोड़ो|जोड़ दो|बनाओ|बना दो|लिखो|डालो|ऐड करो|add करो|జోడించు|చేర్చు|పెట్టు|యాడ్ చెయ్యి|యాడ్ చేయి|క్రియేట్ చెయ్యి)[:,]?\\s+(.+)$');
 const ADD_TAIL = spelled('^(.+?)\\s+(?:(?:(?:का|को|की|के) )?(?:(?:एक |नया )?(?:टास्क|काम|task)|(?:मेरी )?(?:टास्क |to-?do )?(?:लिस्ट|सूची|list) में)|(?:(?:అని|అనే) )?(?:(?:ఒక |కొత్త )?(?:టాస్క్|పని|పనిని|task)|(?:నా )?(?:టాస్క్ |పనుల )?(?:లిస్ట్\u200C?లో|జాబితాలో)))$');
+const VERB_SET = `(?:सेट |set |సెట్ )?${EN_DO}|लगाओ|लगा दो|लगाना|बनाओ|बना दो|डालो|डाल दो|పెట్టు|పెట్టండి|క్రియేట్ ${TE_DO}`;
+/** "कल बैंक जाने का रिमाइंडर लगाओ". The name stands before "reminder" and the verb right after it, or it changes a reminder that is there. */
+const NEW_REMINDER = spelled(`^(?:(.+?)\\s+)??(?:(का|की|के|के लिए|కోసం)\\s+)?(?:एक |नया |ఒక |కొత్త )?(?:रिमाइंडर|reminder|రిమైండర్) (?:${VERB_SET})$`);
+const RENAME = [spelled(`^(.+?)\\s+(?:का|की|के)\\s+नाम\\s+(?:बदलकर|बदल कर|बदल के)\\s+(.+?)\\s+(?:${HI_DO}|रखो|रख दो)$`), spelled('^(.+?)\\s+పేరు(?:ను|ని)?\\s+(.+?)\\s+(?:అని|గా)\\s+(?:మార్చు|మార్చండి|పెట్టు|పెట్టండి)$')];
+const SPAN = new RegExp(`(\\d+(?:\\.\\d+)?|${flat('एक|आधा|आधे|ఒక|అర')})? ?(${flat('मिनट|मिनटों|घंटे|घंटा|घंटों|दिन|दिनों|हफ्ते|हफ्ता|నిమిషాలు|నిమిషాల|గంట|గంటలు|గంటల|రోజు|రోజులు|రోజుల|వారం|వారాలు')})(?![\\p{L}\\p{M}])`, 'u'), SOONER = w('पहले|जल्दी|ముందు|ముందుకు');
 const ADD_END = new RegExp(`(?:${ADD.source}|${ADD_EN.source})$`, 'u');
 const THINGS = 'नोट|नोट्स|नोट्स|रिकॉर्डिंग|फोटो|फ़ोटो|రికార్డింగ్|ఫోటో|నోట్స్|दस्तावेज|फाइल|पीडीएफ|pdf|note|file|document|నోట్|నోట్‌ను|పత్రం|పత్రాన్ని|ఫైల్|ఫైల్‌ను|డాక్యుమెంట్|డాక్యుమెంట్‌ను|పిడిఎఫ్';
 
@@ -190,6 +187,10 @@ export function orderOf(raw: string, now: Date): Order | null {
     if (w(THINGS).test(s) && !w(TASK).test(s)) return { do: 'deleteSaved' };
     return { do: 'delete', what: named(s, DELETE, CANCELS, TASK) };
   }
+  const renamed = RENAME.map((r) => r.exec(said)).find(Boolean);
+  if (renamed) return { do: 'rename', what: named(fold(renamed[1]!), TASK, REMINDER), to: renamed[2]! };
+  const fresh = NEW_REMINDER.exec(said);
+  if (fresh) return { do: 'remind', title: fresh[2] ? fresh[1]!.replace(/ने$/u, 'ना') : fresh[1] ?? '' };
   if (opens) {
     const target = drop(s, OPEN, SHOW, FIND), bare = drop(target, LINK, 'पेज|स्क्रीन|టాబ్|పేజీ|స్క్రీన్'), screen = FIND.test(s) ? undefined : SCREENS.find(([, r]) => r.test(target) || r.test(bare))?.[0];
     if (screen) return { do: 'screen', screen };
@@ -204,9 +205,15 @@ export function orderOf(raw: string, now: Date): Order | null {
   if (FINISHED.test(s) && (w(TASK).test(s) || FINISH_VERB.test(s))) return { do: 'complete', what: named(s, FINISHED, FINISH_VERB, TASK), sure: w(TASK).test(s) };
   const timed = withoutWhen(said, today) !== plainDigits(said).replace(/\s+/g, ' ').trim();
   if (timed && (MOVE.test(s) || JUST_DO.test(s))) {
-    const what = named(fold(withoutWhen(said, today)), MOVE, EN_DO, TASK, REMINDER, 'टाइम|समय|time|టైమ్|సమయం');
+    const what = named(fold(withoutWhen(said, today)), MOVE, EN_DO, TASK, REMINDER, 'टाइम|समय|time|టైమ్|సమయం|सेट|set|సెట్');
     // "Call the bank tomorrow" ends in "do" as well, but does not move anything.
-    if (MOVE.test(s) || what === 'it' || w(TASK).test(s)) return { do: 'move', what };
+    if (MOVE.test(s) || what === 'it' || reminder || w(TASK).test(s)) return { do: 'move', what };
+  }
+  // "One hour later". No day and no clock time is named, only how far.
+  const span = timed || !MOVE.test(s) ? null : SPAN.exec(s);
+  if (span) {
+    const n = !span[1] ? 1 : /^\d/.test(span[1]) ? Number(span[1]) : NUM[span[1]] ?? 1, unit = /^(?:मि|ని)/u.test(span[2]!) ? 1 : /^(?:घ|గం)/u.test(span[2]!) ? 60 : /^(?:ह|వా)/u.test(span[2]!) ? 10080 : 1440;
+    return { do: 'shift', what: named(s.replace(span[0], ' '), MOVE, SOONER, EN_DO, TASK, REMINDER, 'आगे|पीछे|बाद|देर|टाइम|समय|ఆలస్యంగా|వెనక్కి|తర్వాత|సమయం|టైమ్'), minutes: Math.round(n * unit) * (SOONER.test(s) ? -1 : 1) };
   }
   return null;
 }

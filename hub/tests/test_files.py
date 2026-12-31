@@ -164,6 +164,81 @@ def test_a_hint_does_not_stay_for_the_next_request(tmp_path):
         (tmp_path / "whisper-small-hi-q8_0.bin").touch()  # from here on Hindi has its own model
 
 
+def speech_card(folder, name="en-1", langs=("en",), vocab=51864, **other):
+    """A file that has the head of a model and nothing else, and its card."""
+    import struct
+    raw = struct.pack("<I11i", 0x67676D6C, vocab, 1500, 768, 12, 12, 448, 768, 12, 12, 80, 2007) + name.encode()
+    (folder / f"{name}.bin").write_bytes(raw)
+    return {"id": name, "version": "1.0.0", "file": f"{name}.bin", "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw), "languages": list(langs), "base": "small.en",
+            "trained_on": [], "licence": "MIT", "evaluated": {"verdict": "keep", "report": "x.md"}, "approved": "2026-12-29", **other}
+
+
+def test_a_speech_model_is_only_taken_when_everything_holds(tmp_path):
+    from orivyn.speech_model import LIST, check, use
+    good = speech_card(tmp_path)
+    assert check(tmp_path, good) == []
+    for wrong, why in (({"sha256": "0" * 64}, "checksum"), ({"bytes": 5}, "bytes"), ({"file": "../en-1.bin"}, "plain name"), ({"file": "gone.bin"}, "not in the models"), ({"languages": ["en", "hi"]}, "only English"),
+                       ({"languages": []}, "languages"), ({"version": "new"}, "version"), ({"evaluated": {}}, "not evaluated"), ({"approved": ""}, "approved"), ({"colour": 1}, "unknown"), ({"licence": None}, "licence")):
+        assert why in "; ".join(check(tmp_path, good | wrong)), wrong
+        with pytest.raises(ValueError):
+            use(tmp_path, good | wrong)
+    (tmp_path / "en-1.bin").write_bytes(b"x" * good["bytes"])
+    assert "not a whisper.cpp model" in check(tmp_path, good)[0]
+    assert not (tmp_path / LIST).exists()  # nothing that was refused left a trace
+
+
+def test_the_way_back_from_a_speech_model(tmp_path):
+    from orivyn.speech_model import LIST, for_request, rollback, use
+    base = tmp_path / "ggml-base-q5_1.bin"
+    assert for_request(base, "en") is None
+    one, two = speech_card(tmp_path, "en-1"), speech_card(tmp_path, "en-2")
+    use(tmp_path, one)
+    use(tmp_path, two)
+    use(tmp_path, two)  # once more by mistake: the way back stays
+    assert for_request(base, "en") == (tmp_path / "en-2.bin", False) and for_request(base, "hi") is None
+    assert rollback(tmp_path, "en") == "en-1" and for_request(base, "en")[0].name == "en-1.bin"
+    assert rollback(tmp_path, "en") == "en-2"
+    (tmp_path / "en-1.bin").unlink()
+    with pytest.raises(ValueError):
+        rollback(tmp_path, "en")  # not onto a model that is gone
+    assert for_request(base, "en")[0].name == "en-2.bin"
+    (tmp_path / "en-2.bin").write_bytes(b"half")
+    assert for_request(base, "en") is None  # damaged: the usual model
+    for damaged in ("{", "[]", '{"format": 9, "requests": {}}', '{"format": 1, "requests": {"en": 3}}'):
+        (tmp_path / LIST).write_text(damaged)
+        assert for_request(base, "en") is None
+    (tmp_path / LIST).unlink()
+    use(tmp_path, one := speech_card(tmp_path, "en-1"))
+    assert rollback(tmp_path, "en") == "the usual model" and for_request(base, "en") is None
+
+
+def test_the_chosen_model_writes_down_requests_and_nothing_else(tmp_path):
+    np = pytest.importorskip("numpy")
+    from orivyn.parse import transcribe
+    from orivyn.speech_model import use
+    base, used, broken = tmp_path / "ggml-base-q5_1.bin", [], set()
+
+    class Silent:
+        def transcribe(self, audio, **kw):
+            return []
+
+    def load(path):
+        if Path(path).name in broken:
+            raise RuntimeError("cannot be opened")
+        used.append(Path(path).name)
+        return Silent()
+
+    use(tmp_path, speech_card(tmp_path))
+    for lang, hint, want in (("en", True, "en-1.bin"), ("en", False, base.name), ("hi", True, base.name)):
+        used.clear()
+        transcribe(np.ones(32000, np.float32), base, load, lang, hint)
+        assert used == [want], (lang, hint)
+    broken.add("en-1.bin")
+    used.clear()
+    transcribe(np.ones(32000, np.float32), base, load, "en", True)
+    assert used == [base.name]
+
+
 def test_long_speech_is_cut_where_it_is_quiet():
     np = pytest.importorskip("numpy")
     from orivyn.parse import pieces

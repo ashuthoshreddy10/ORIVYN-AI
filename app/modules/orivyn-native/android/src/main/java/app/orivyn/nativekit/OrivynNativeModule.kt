@@ -227,7 +227,7 @@ class OrivynNativeModule : Module() {
     Function("earRelease") { why: String -> Orivy.ear.release(why); ListenService.weigh(context) }
     Function("chime") { start: Boolean -> Orivy.chime(start) }
 
-    Function("voiceShow") { state: String, heard: String, say: String, question: String -> Orivy.show(Shown(state, heard, say, question)) }
+    Function("voiceShow") { state: String, heard: String, say: String, question: String, yes: String, options: List<String>, ask: Double -> Orivy.show(Shown(state, heard, say, question, yes, options, ask)) }
 
     AsyncFunction("dictationLanguages") { promise: Promise -> Orivy.dictation.languages { a, b -> promise.resolve(mapOf("installed" to a, "fetchable" to b)) } }
     Function("fetchDictation") { language: String -> Orivy.dictation.fetch(language) }

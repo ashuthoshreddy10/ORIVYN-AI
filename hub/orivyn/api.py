@@ -433,7 +433,7 @@ async def ai_chat(body: ChatRequest, me: Me, db: DB):
 _speech = asyncio.Lock()
 
 
-@lru_cache(maxsize=3)
+@lru_cache(maxsize=4)  # the usual one, Hindi, Telugu, and one chosen for requests
 def _whisper(path: str):
     return load_whisper(path)
 

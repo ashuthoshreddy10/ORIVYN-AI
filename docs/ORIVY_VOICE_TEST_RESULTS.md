@@ -1,6 +1,6 @@
 # Orivy Voice: test results
 
-27 to 29 December 2026. **Nothing here was measured on a real phone.** In first use on a Galaxy A13 5G, on 28 December, the owner reports that it heard them at once and wrote the request down. The networks were measured on a computer, the app on Android emulators. Battery use, the range of a real microphone and real people's voices are open.
+27 to 30 December 2026. **Nothing here was measured on a real phone.** In first use on a Galaxy A13 5G, on 28 December, the owner reports that it heard them at once and wrote the request down. The networks were measured on a computer, the app on Android emulators. Battery use, the range of a real microphone and real people's voices are open.
 
 ## The phrase
 
@@ -50,7 +50,7 @@ Per hour of talk, television or music **without a pause**, which is much more th
 
 15 against 21 may be chance. But made strict enough to wake by mistake as rarely as the present ones (13 times), the retrained networks keep only their gain with a television and with people talking, and lose some with noise. More real voices from India are the way on; see `wakeword/README.md`.
 
-Of short phrases made to sound alike ("hey Ivy", "hey already", or the phrase broken off), 7 % wake it, in both versions. A false wake opens the microphone for a few seconds, shows it, and ends by itself when no request follows. Nothing is saved from it.
+Of short phrases made to sound alike ("hey Ivy", "hey already", or the phrase broken off), 7 % wake it, in both versions. A false wake opens the microphone for a few seconds, shows it, and ends by itself when no request follows. **This page said here that nothing is saved from it. That was wrong when people talk or a television runs:** until 30 December the app then answered what it heard and kept it as chats ([measured](ORIVY_VOICE_BACKGROUND_TEST.md)).
 
 ### Rounds of training
 
@@ -73,6 +73,10 @@ On the first half round 4 was better almost everywhere at the same number of fal
 ## Words and meaning
 
 Now in a report of their own: [how well it understands English, Hindi and Telugu](ORIVY_VOICE_LANGUAGE_EVALUATION.md). In short: of requests spoken by computer voices that nobody had tuned the rules for, 54 % in English, 70 % in Hindi and 78 % in Telugu were done entirely right in a quiet room, against 47, 41 and 37 % in the version before. Of 340 recorded refusals none was taken for a yes; before, five were.
+
+## Background sound through the whole pipeline
+
+30 December. 17.4 hours of talk, meetings, music and a made-up television, from the wake phrase to the action, in a sandbox. In the hardest ways the app was woken or opened 1,042 times and only background was heard. The version before gave 2,384 to 2,387 answers there, read about 2,590 texts aloud and saved about 945 conversations. The new version: **0 answers, 0 spoken responses, 0 saved conversations, 0 actions.** Mistaken wakes are not fewer: 11 in 17.4 hours, 9 before. The new rules are in the code and **not yet in a build or on a phone**. Method, all numbers and limits: [background test](ORIVY_VOICE_BACKGROUND_TEST.md).
 
 ## The app on the emulator
 
@@ -114,7 +118,7 @@ The rows above were run again with build 5, and these are new. Everything on the
 | Restart, three times in a row | Says that it is off; opening ORIVYN brings it back |
 | Notification compared with the real microphone, after opening ORIVYN twelve times | The same every time |
 | "Interrupt" while it speaks | Silent within a second |
-| A spoken "yes" after "Delete the task?" | Deleted, four of four |
+| A spoken "yes" after "Delete the task?" | Deleted, four of four. **No longer so since 30 December:** only the button deletes. Not run on an emulator since |
 | As the phone's assistant, without listening in the background: leaving ORIVYN while it waits, and in the middle of a request | The microphone closes, both times |
 | A request to the assistant's panel | Carried out |
 

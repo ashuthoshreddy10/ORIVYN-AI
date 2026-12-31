@@ -1,7 +1,7 @@
 """Orivy Voice on a running app: the wake phrase, a spoken task, a confirmation, and every way the listening has to stop.
 
 Before: as for journeys.py, and a folder with spoken requests, made on Windows by wakeword/spoken.ps1: SPOKEN=<folder>.
-Usage:  python scripts/device/orivy.py [broken prepare app change question document background traffic cost sleep silent call saver doze interrupt killed long assistant restart]
+Usage:  python scripts/device/orivy.py [broken prepare app change question document background traffic cost sleep silent call saver doze interrupt killed long assistant panel restart]
 MINUTES=<n> for "long", 10 otherwise.
 """
 import os
@@ -83,8 +83,11 @@ def open_settings():
 
 
 def reply(seconds=60):
-    """The panel keeps moving while it works, so it is read once it rests."""
-    n = until(lambda: see("#voice-reply"), seconds)
+    """The panel keeps moving while it works, so it is read once it rests. Every change asks first: this agrees with a tap."""
+    n = until(lambda: see("#voice-yes") or see("#voice-reply") or see("#voice-error"), seconds)
+    if n and (yes := see("#voice-yes")):
+        tap(yes)
+        n = until(lambda: see("#voice-reply"), seconds)
     return " ".join(x.text for x in nodes() if x.text) if n else ""
 
 
@@ -158,7 +161,10 @@ def app():
     say("hey_del", "Delete “Call the bank”?")
     until(lambda: see("#voice-question"), 60)
     say("say_yes")
-    check("“yes” deletes it", until(lambda: not see("~^Call the bank"), 20))
+    time.sleep(6)
+    check("a spoken “yes” deletes nothing", see("~^Call the bank") is not None and see("#voice-yes") is not None)
+    tap("#voice-yes")
+    check("the button deletes it", until(lambda: not see("~^Call the bank"), 20))
     close()
     sh("input keyevent 3")
     check("leaving ORIVYN closes the microphone", until(lambda: not recording(), 10))
@@ -244,8 +250,13 @@ def background():
     shot("orivy-home")
     say("hey_expense")
     said = until(lambda: (n := notice()) and "Listening for" not in n and "250" in n and n, 60)
-    check("a request is carried out while ORIVYN is not on the screen", bool(said), said or notice())
-    check("and it goes back to waiting", until(lambda: "Listening for" in notice(), 60))
+    check("a request is asked about while ORIVYN is not on the screen", bool(said), said or notice())
+    check("and without an agreement it goes back to waiting", until(lambda: "Listening for" in notice(), 60))
+    launch_keep()
+    sh(f"am start -a android.intent.action.VIEW -d orivyn://money {APP}")
+    time.sleep(3)
+    check("and has recorded no expense", see("~250") is None)
+    sh("input keyevent 3")
 
 
 def launch_keep():
@@ -321,7 +332,7 @@ def document():
 
 
 def traffic():
-    """Counts every packet of the app in Android's own firewall, from the phrase to the finished task. No hub is connected."""
+    """Counts every packet of the app in Android's own firewall, from the phrase to the end of the question. No hub is connected."""
     adb("root")  # the shell loses this with every restart, and only root can count packets
     time.sleep(3)
     adb("wait-for-device", timeout=60)
@@ -337,7 +348,7 @@ def traffic():
     sent = [int(m[1]) for t in ("iptables", "ip6tables") for m in [re.search(rf"^\s*(\d+)\s+\d+\s.*owner UID match {uid}", sh(f"{t} -nvxL OUTPUT"), re.M)] if m]
     for t in ("iptables", "ip6tables"):
         sh(f"{t} -D {rule}")
-    check("nothing leaves the phone from the phrase to the task", woke and len(sent) == 2 and sum(sent) == 0, f"woke: {bool(woke)}, packets: {sent}")
+    check("nothing leaves the phone from the phrase to the end of the question", woke and len(sent) == 2 and sum(sent) == 0, f"woke: {bool(woke)}, packets: {sent}")
 
 
 def cost():
@@ -501,10 +512,70 @@ def assistant():
     sh(f"cmd role remove-role-holder android.app.role.ASSISTANT {APP}")
 
 
+def panel():
+    """The panel over other apps: "Which one?" offers the names and no Yes, and deleting says what the button does. Taps, so that a misheard answer decides nothing."""
+    prepare()
+    tab("Tasks")
+    for t in ("Call the bank", "Visit the bank"):
+        type_text(t, "#quick-task")
+        tap("Add task")
+        wait(t)
+    turn_on()  # Android asks for the microphone here
+    tap("~^Answer to “Hey Orivy”")  # from here on only the assistant button opens it
+    sh(f"cmd role add-role-holder android.app.role.ASSISTANT {APP}")
+
+    def texts(ns):
+        return [n.text for n in ns if n.text]
+
+    def ask():
+        """The panel as it stands with its question. It waits nine seconds for an answer and one look takes two, so everything is read off one look."""
+        for _ in range(6):
+            sh("input keyevent 3; input keyevent 219")
+            time.sleep(4)
+            hear("say_del")
+            if ns := until(lambda: (ns := nodes()) and see("~^1\\. ", ns) and ns, 25):
+                return ns
+            print(f"note  asked again, the screen said {texts(nodes())[:6]}", flush=True)
+            sh("input keyevent 4")
+            time.sleep(1)
+        raise AssertionError("the panel never asked which one")
+
+    def left():
+        time.sleep(3)
+        sh("input keyevent 4")
+        launch_keep()
+        tab("Tasks")
+        time.sleep(2)
+        ns = nodes()
+        return [t for t in both if see(t, ns)]
+
+    def bank():
+        tap(see("~^[12]\\. Call the bank", ask()))
+        return until(lambda: (ns := nodes()) and see("#orivy_yes", ns) and ns, 15) or []
+
+    both = ["Call the bank", "Visit the bank"]
+    ns = ask()
+    tap(see("None of them", ns))
+    check("“delete the bank task” with two of them asks which one, over the home screen", any("Which one" in t for t in texts(ns)), str(texts(ns)))
+    check("it offers both names and “None of them”, but no Yes and no Delete", all(see(f"~^[12]\\. {t}", ns) for t in both) and see("#orivy_yes", ns) is None)
+    check("“None of them” deletes nothing", left() == both)
+    ns = bank()
+    shot("orivy-panel-delete")
+    if n := see("No", ns):
+        tap(n)
+    check("choosing a name does not delete, it asks", any("Delete" in t and "Call the bank" in t for t in texts(ns)), str(texts(ns)))
+    check("one button says Delete, the other No", bool(ns) and see("#orivy_yes", ns).text == "Delete" and n is not None and see("~^1\\. ", ns) is None)
+    check("No keeps the task", left() == both)
+    ns = bank()
+    tap(see("#orivy_yes", ns))
+    check("Delete deletes the chosen one, and only that", left() == ["Visit the bank"])
+    sh(f"cmd role remove-role-holder android.app.role.ASSISTANT {APP}")
+
+
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     import journeys
-    steps = {f.__name__: f for f in (broken, prepare, app, change, question, document, background, traffic, cost, sleep, silent, call, saver, doze, interrupt, killed, long, assistant, restart)}
+    steps = {f.__name__: f for f in (broken, prepare, app, change, question, document, background, traffic, cost, sleep, silent, call, saver, doze, interrupt, killed, long, assistant, panel, restart)}
     for name in sys.argv[1:] or steps:
         print(f"-- {name}", flush=True)
         try:

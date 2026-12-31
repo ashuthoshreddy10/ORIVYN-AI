@@ -1,0 +1,31 @@
+{
+ "about": "A fourth set, English only, written on 29 December before the English recogniser was trained. No training sentence has these names in it. Measured before and after the training, never used for improving anything.",
+ "tasks": ["Library books", "Car insurance", "Piano lesson", "Water the garden", "Broken laptop"],
+ "en": [
+  ["Remind me to collect the parcel at six in the evening.", {"a": "create_reminder", "title": "collect the parcel", "date": "2026-12-28", "time": "18:00"}],
+  ["Remind me tomorrow at nine in the morning to phone the landlord.", {"a": "create_reminder", "title": "phone the landlord", "date": "2026-12-29", "time": "09:00"}],
+  ["Remind me in fifteen minutes to check the oven.", {"a": "create_reminder", "title": "check the oven", "date": "2026-12-28", "time": "10:15"}],
+  ["Set a reminder for Saturday at four to visit the museum.", {"a": "create_reminder", "title": "visit the museum", "date": "2027-01-02", "time": "16:00"}],
+  ["Create a task to polish the shoes.", {"a": "create_task", "title": "polish the shoes"}],
+  ["Add a task to order new curtains.", {"a": "create_task", "title": "order new curtains"}],
+  ["I spent three hundred rupees on stationery.", {"a": "record_expense", "minor": 30000, "title": "stationery"}],
+  ["I paid seven hundred and fifty rupees for the plumber.", {"a": "record_expense", "minor": 75000, "title": "plumber"}],
+  ["I spent ninety rupees on tea.", {"a": "record_expense", "minor": 9000, "title": "tea"}],
+  ["Take a note. The spare key is under the flower pot.", {"a": "save_note", "title": "The spare key is under the flower pot"}],
+  ["Mark the library books as done.", {"a": "complete_task", "title": "Library books"}],
+  ["Mark the car insurance as done.", {"a": "complete_task", "title": "Car insurance"}],
+  ["Delete the piano lesson task.", {"a": "delete_task", "title": "Piano lesson"}],
+  ["Delete the broken laptop task.", {"a": "delete_task", "title": "Broken laptop"}],
+  ["Move the car insurance to Friday.", {"a": "reschedule_task", "title": "Car insurance", "date": "2027-01-01"}],
+  ["Move the piano lesson to tomorrow.", {"a": "reschedule_task", "title": "Piano lesson", "date": "2026-12-29"}],
+  ["Start a timer for thirty five minutes.", {"a": "set_timer", "minutes": 35}],
+  ["Set a timer for eight minutes.", {"a": "set_timer", "minutes": 8}],
+  ["Open my tasks.", {"a": "open_screen"}],
+  ["Don't delete the library books task.", {"a": "none"}]
+ ],
+ "answers": {
+  "en": [["Yes, please.", "yes"], ["Yes, delete it.", "yes"], ["No, thanks.", "no"], ["No, don't.", "no"], ["Please don't delete it.", "no"], ["Stop, cancel it.", "no"], ["Leave it.", "no"], ["Do not do that.", "no"]],
+  "hi": [], "te": []
+ },
+ "hi": [], "te": []
+}

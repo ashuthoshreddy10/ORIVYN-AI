@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Button xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:layout_marginEnd="8dp" android:minHeight="48dp" android:background="@drawable/orivyn_widget_quiet" android:ellipsize="end" android:gravity="start|center_vertical" android:maxLines="2" android:paddingStart="16dp" android:paddingEnd="16dp" android:textAllCaps="false" android:textColor="@color/orivyn_widget_ink" android:textSize="16sp" />
