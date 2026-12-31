@@ -23,7 +23,7 @@ By hand afterwards, in ORIVYN Test, because a script cannot judge it:
 - [ ] Restart the phone, unlock it, open the app: the notes are there. With the app lock on as well.
 - [x] *Settings, Your data, Back up*, then *Delete everything on this phone*, then restore the file: the notes, the suggestions and the search are as before. *Done: signed in again, the hub has the same 10 records under the same ids. The file that was restored came from a second device of the account, because this phone offers no way to save a backup on the phone itself, only to send it to another app. Making it took 53 s.*
 - [x] Remove a name, then have the note read again, also by another device: it stays away.
-- [ ] Mark a detail as *Wrong*, then edit the note: it stays wrong. ***Fails.** An edit takes back "Wrong" and "Correct". Older than the keyed ids: `saveDraft` does the same in `8a957da`.*
+- [ ] Mark a detail as *Wrong*, then edit the note: it stays wrong. *Failed on 31 December: an edit took back "Wrong" and "Correct", in every version since `8a957da` at least. Corrected since, with a test, but not tried on a phone again.*
 - [ ] Uninstall ORIVYN Test.
 
 **Only after this has passed** should the hub and the app in use be updated, in the order in [Deployment](DEPLOYMENT.md#after-the-update-to-keyed-ids).
