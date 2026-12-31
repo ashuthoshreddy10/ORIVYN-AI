@@ -213,6 +213,18 @@ describe('a note that is edited', () => {
     expect([await repo.count('entity'), await repo.count('mention')]).toEqual([0, 0]);
   });
 
+  it.each(['rejected', 'confirmed'] as const)('keeps a detail %s, also when another phone that has not heard of it edits the note', async (state) => {
+    const hub = newHub(), a = await phone(hub), b = await phone(hub), body = 'The plumber was here. The total is 80.52 dollars.', id = await note(a.repo, 'Plumber', body);
+    await a.sync(); await b.sync();
+    const marks = async (p: typeof a) => (await p.repo.list('fact', 'item_id = ?', [id])).map((f) => [f.norm, f.state]), [fact] = await a.repo.list('fact', 'item_id = ?', [id]);
+    await a.repo.put('fact', fact!.id, { state });
+    for (const more of ['One.', 'One. Two.']) { await edit(a.repo, id, `${body} ${more}`); expect(await marks(a)).toEqual([['8052 USD', state]]); }
+    await edit(b.repo, id, `${body} Three.`); // before it hears of the answer
+    await a.sync(); await b.sync(); await a.sync();
+    for (const p of [a, b]) expect(await marks(p)).toEqual([['8052 USD', state]]);
+    await edit(b.repo, id, 'The total is 90 dollars.'); expect(await marks(b)).toContainEqual(['9000 USD', 'unverified']); // another amount is a new detail
+  });
+
   it('that lost passages before this was repaired gets them back, once', async () => {
     const repo = await newRepo(), id = await note(repo, 'Trees', long), whole1 = await note(repo, 'Whole', long);
     for (const c of await repo.list('chunk', 'item_id = ? AND ord > 0', [id])) await repo.remove('chunk', c.id); // as older versions left it

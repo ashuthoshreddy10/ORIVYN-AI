@@ -253,9 +253,9 @@ export async function saveDraft(repo: Repo, item: Item, draft: Draft, stamp: str
       await t.put('suggestion', id, { item_id: item.id, type: s.type, payload: p, quote: s.quote, confidence: s.confidence, origin: s.origin, state: 'pending', created_at: item.created_at } as never, machine);
     }
     for (const f of draft.facts) {
-      const same = f.norm ?? loose(f.value), id = known.find((k) => (k.norm ?? loose(k.value)) === same)?.id ?? (await t.freshId('fact', item.id, same));
+      const same = f.norm ?? loose(f.value), had = known.find((k) => (k.norm ?? loose(k.value)) === same), id = had?.id ?? (await t.freshId('fact', item.id, same));
       keep.add(id);
-      await t.put('fact', id, { ...f, item_id: item.id, state: 'unverified', created_at: item.created_at }, machine);
+      await t.put('fact', id, { ...f, item_id: item.id, ...(had ? {} : { state: 'unverified' }), created_at: item.created_at }, machine); // the state of a known one is the person's
     }
     for (const e of draft.entities) {
       const name = derivedId('entity', e.type, loose(e.name)), entity = await t.known('entity', name);
