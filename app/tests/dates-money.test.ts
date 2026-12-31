@@ -33,6 +33,14 @@ describe('dates', () => {
 describe('money', () => {
   it.each([['1,234.50', 1234.5], ['1.234,50', 1234.5], ['1 234,50', 1234.5], ['1,23,456.00', 123456], ['1,000', 1000], ['12', 12], ['4.5', 4.5], ['abc', null], ['', null]])('%s', (s, n) => expect(parseAmount(s as string)).toBe(n));
   it('finds amounts with their currency', () => expect(findMoney('Total $701.00, deposit 1200 EUR, £4.50 and Rs. 2,500').map((m) => [m.amount, m.currency])).toEqual([[701, 'USD'], [1200, 'EUR'], [4.5, 'GBP'], [2500, 'INR']]));
+  it.each([
+    ['I paid $5 20 minutes ago', 5], ['Paid €9.99 24 December', 9.99], ['Total $12.50 10:32', 12.5], ['TOTAL ₹250 15/12/2026', 250], ['Total $12.50 24 Dec 2026', 12.5], ['You pay $13.99 12 times a year', 13.99],
+    ['Lunch $5 2000 metres away', 5], ['₹1,250.50 100 g tea', 1250.5], ['15/12/2026 250 rupees', 250], ['2026-12-15 250 rupees', 250], ['at 10:32 250 rupees', 250], ['Rs.500 15.12.2026', 500],
+  ])('takes no part of a date, a time or a count: %s', (s, n) => expect(findMoney(s).map((m) => m.amount)).toEqual([n]));
+  it.each([
+    ['Rs 1,23,456.00', 123456], ['1 234,50 €', 1234.5], ['€1 234,50', 1234.5], ['1\u00a0234\u00a0567,89 EUR', 1234567.89], ['€ 1.234,50', 1234.5], ['$1,234.50', 1234.5], ['CHF 12 500', 12500], ['Rs.2 500', 2500], ['₹99', 99], ['$1234567', 1234567], ['3,5 euros', 3.5],
+  ])('still reads grouped numbers: %s', (s, n) => expect(findMoney(s).map((m) => m.amount)).toEqual([n]));
+  it('does not run two numbers together', () => expect(['9.99 24', '5 20', '12.50 100', '1 23 456', '1 234 567,89', ' 12 '].map(parseAmount)).toEqual([null, null, null, null, 1234567.89, 12]));
   it('never adds different currencies', () => expect(totals([{ amount_minor: 100, currency: 'USD' }, { amount_minor: 50, currency: 'EUR' }, { amount_minor: 1, currency: 'USD' }])).toEqual([['USD', 101], ['EUR', 50]]));
   it('formats currencies without decimals', () => expect(formatMoney(1500, 'JPY', 'en-US')).toBe('¥1,500'));
   it('rolls renewals forward and keeps the billing day', () => {

@@ -1,5 +1,6 @@
 import type { ChatMessage, EmbeddingProvider, LLMProvider } from './ai';
 import type { Change, OutOp } from './repo';
+import { soundly } from './text';
 
 export interface Session { url: string; email: string; access_token: string; refresh_token: string; user_id: string; device_id: string }
 export interface AiStatus {
@@ -62,7 +63,7 @@ export class Hub {
     const token = this.session.access_token, binary = body instanceof Uint8Array;
     try {
       return await send(this.fetcher, this.session.url + path, {
-        method, ...extra, body: body === undefined ? undefined : binary ? body : JSON.stringify(body),
+        method, ...extra, body: body === undefined ? undefined : binary ? body : JSON.stringify(body, soundly),
         headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'Content-Type': binary ? 'application/octet-stream' : 'application/json' }) },
       });
     } catch (e) {

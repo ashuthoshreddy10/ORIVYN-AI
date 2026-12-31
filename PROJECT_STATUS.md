@@ -158,6 +158,7 @@ A hub from before 27 December cannot write down spoken requests. The app then do
 
 ## Known limits
 
+- **Blocks production:** text of a deleted note can stay on the hub, when a phone that did not know of the deletion still sends it. Not fixed yet. [Security](docs/SECURITY.md#open-and-blocking-production).
 - An answer can still be wrong. In the final version none of 92 was wrong and marked as checked, but most of those questions were known during the work, so expect worse with your own material. The price of care: more quoted passages instead of answers, and about 2 s more per question.
 - A planted instruction in a document can still become a *suggestion*. It has no effect unless someone accepts it.
 - On a phone with a 32-bit Android there is no search by meaning and no written answer without a hub. The app says so and shows the matching passages.

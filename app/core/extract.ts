@@ -241,23 +241,25 @@ export async function saveDraft(repo: Repo, item: Item, draft: Draft, stamp: str
   const keep = new Set<string>();
   await repo.tx(async (t) => {
     // The user may answer a suggestion of the quick reading before the thorough one is done. Never ask the same thing twice.
-    const decided = await t.list('suggestion', "item_id = ? AND state <> 'pending'", [item.id]);
+    const asked = await t.list('suggestion', 'item_id = ?', [item.id]), known = await t.list('fact', 'item_id = ?', [item.id]), mentions = await t.list('mention', 'item_id = ?', [item.id]), decided = asked.filter((s) => s.state !== 'pending');
     const spent = draft.suggestions.some((s) => s.type === 'expense'), before = spent ? await t.list('expense', "category <> ''", [], 'ORDER BY created_at DESC LIMIT 500') : [];
     const text = spent ? (await t.list('chunk', 'item_id = ?', [item.id], 'ORDER BY ord')).map((c) => c.text).join('\n') : '';
     for (const s of draft.suggestions) {
       if (decided.some((d) => d.type === s.type && (s.type !== 'task' || sameTask((d.payload as { title: string }).title, s.payload.title)))) continue;
       const p = s.type === 'expense' && !s.payload.category ? { ...s.payload, category: expenseTopic(s.payload.merchant, text, before) } : s.payload, key = s.type === 'task' ? loose(s.payload.title) : s.type;
-      const id = derivedId('suggestion', item.id, s.type, key);
+      const id = asked.find((a) => a.type === s.type && (a.type === 'task' ? loose(a.payload.title) : a.type) === key)?.id ?? (await t.freshId('suggestion', item.id, s.type, key));
       keep.add(id);
       await t.put('suggestion', id, { item_id: item.id, type: s.type, payload: p, quote: s.quote, confidence: s.confidence, origin: s.origin, state: 'pending', created_at: item.created_at } as never, machine);
     }
     for (const f of draft.facts) {
-      const id = derivedId('fact', item.id, f.norm ?? loose(f.value));
+      const same = f.norm ?? loose(f.value), id = known.find((k) => (k.norm ?? loose(k.value)) === same)?.id ?? (await t.freshId('fact', item.id, same));
       keep.add(id);
       await t.put('fact', id, { ...f, item_id: item.id, state: 'unverified', created_at: item.created_at }, machine);
     }
     for (const e of draft.entities) {
-      const entity = derivedId('entity', e.type, loose(e.name)), mention = derivedId('mention', item.id, entity);
+      const entity = derivedId('entity', e.type, loose(e.name));
+      if ((await t.freshId('entity', e.type, loose(e.name))) !== entity) continue; // the person has removed this entry
+      const mention = mentions.find((m) => m.entity_id === entity)?.id ?? (await t.freshId('mention', item.id, entity));
       keep.add(mention);
       if (!(await t.get('entity', entity))) await t.put('entity', entity, { name: e.name, type: e.type, created_at: item.created_at }, machine);
       await t.put('mention', mention, { item_id: item.id, entity_id: entity, origin: 'llm', created_at: item.created_at }, machine);
@@ -265,6 +267,6 @@ export async function saveDraft(repo: Repo, item: Item, draft: Draft, stamp: str
     // Drop untouched leftovers of an earlier reading; keep whatever the user has already decided on.
     for (const s of await t.list('suggestion', "item_id = ? AND state = 'pending'", [item.id])) if (!keep.has(s.id)) await t.remove('suggestion', s.id);
     for (const f of await t.list('fact', "item_id = ? AND state = 'unverified'", [item.id])) if (!keep.has(f.id)) await t.remove('fact', f.id);
-    for (const m of await t.list('mention', 'item_id = ?', [item.id])) if (!keep.has(m.id) && draft.entities.length) await t.remove('mention', m.id);
+    for (const m of mentions) if (!keep.has(m.id) && draft.entities.length) await t.remove('mention', m.id);
   });
 }

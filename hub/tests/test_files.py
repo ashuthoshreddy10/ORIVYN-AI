@@ -276,6 +276,62 @@ async def test_reprocessing_replaces_chunks(ana, no_ai):
         assert await db.get(Item, uuid.UUID(iid)) and await db.get(Chunk, uuid.UUID(live[0]["id"]))
 
 
+async def test_reading_again_with_more_text_reaches_every_phone(ana, no_ai, monkeypatch):
+    """A phone never takes back an id that it has seen deleted, so a passage that returns needs a new one."""
+    def seg(*texts):
+        return lambda *_: {"segments": [dict(text=t * 200, page=i + 1, section=None, source="text", confidence=None, t0=None, t1=None) for i, t in enumerate(texts)], "meta": {}}
+
+    async def read(*texts):
+        monkeypatch.setattr(worker, "run_parser", seg(*texts))
+        assert (await ana.req("POST", f"/v1/items/{item}/process")).status_code == 202
+        assert await worker.run_one()
+        for r in await ana.rows("chunk"):  # what a phone does with it
+            if r["deleted"]:
+                gone.add(r["id"])
+        return [r["fields"]["text"][0] for r in sorted(await ana.rows("chunk"), key=lambda r: r["fields"]["ord"] or 0) if not r["deleted"] and r["id"] not in gone]
+    gone: set[str] = set()
+    item, _, _ = await add_file(ana, b"hello there", "a.txt")
+    assert await read("a ", "b ", "c ") == ["a", "b", "c"]
+    assert await read("d ") == ["d"]
+    assert await read("e ", "f ", "g ") == ["e", "f", "g"]
+    # Passages that a phone made itself are replaced, not doubled.
+    own = str(uuid.uuid4())
+    await ana.sync(ana.op("chunk", own, item_id=item, ord=1, text="phone"))
+    assert await read("h ", "i ") == ["h", "i"]
+    # What an older hub had brought back under a deleted id reaches the phones too, once it is read again.
+    from sqlalchemy import update
+
+    from orivyn.db import session
+    from orivyn.models import Chunk
+    row = next(r for r in await ana.rows("chunk") if not r["deleted"] and r["fields"]["ord"] == 1)
+    gone.add(row["id"])
+    async with session() as db:
+        await db.execute(update(Chunk).where(Chunk.id == uuid.UUID(row["id"])).values(clock={**row["clock"], "deleted": min(row["clock"].values())}))
+        await db.commit()
+    assert await read("j ", "k ") == ["j", "k"]
+
+
+async def test_a_passage_too_long_for_the_model_does_not_stop_the_others(monkeypatch):
+    """Numbers and emoji take a token each. Such a passage is indexed by its beginning, as the phone does it."""
+    import httpx
+
+    from orivyn import ai
+    from orivyn.config import settings
+
+    def model(request):
+        texts = json.loads(request.content)["input"]
+        if any(len(t) > 512 for t in texts):
+            return httpx.Response(400, json={"error": {"type": "exceed_context_size_error"}})
+        return httpx.Response(200, json={"data": [{"index": i, "embedding": [len(t), 1.0]} for i, t in enumerate(texts)]})
+    real = httpx.AsyncClient
+    monkeypatch.setattr(settings(), "embed_url", "http://embed/v1")
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(model), **kw))
+    assert len(await ai.embed(["short"] * 17 + ["7" * 1260])) == 18
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(lambda _: httpx.Response(500)), **kw))
+    with pytest.raises(ai.AIUnavailable):
+        await ai.embed(["short"])
+
+
 async def test_crashed_worker_job_is_picked_up_again(ana, no_ai):
     from datetime import UTC, datetime, timedelta
 

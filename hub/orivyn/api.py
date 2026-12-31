@@ -322,7 +322,7 @@ async def upload(attachment_id: uuid.UUID, request: Request, me: Me, db: DB):
     data = bytes(data)
     digest = hashlib.sha256(data).hexdigest()
     if digest != a.sha256:
-        raise error(409, "checksum_mismatch", "The upload was incomplete. It will be retried.")
+        raise error(409, "checksum_mismatch", "The file did not arrive whole. Try again.")
     try:
         mime, _ = sniff(data, a.name)
     except Unsupported as e:
@@ -342,6 +342,12 @@ async def upload(attachment_id: uuid.UUID, request: Request, me: Me, db: DB):
 async def download(attachment_id: uuid.UUID, me: Me, db: DB):
     a = await _own_attachment(db, me, attachment_id)
     if (data := storage.get(me.user_id, a.id)) is None:
+        if a.uploaded:  # an older hub believed a phone that meant another hub; now the phone that has the file sends it
+            user = await sync.lock_user(db, me.user_id)
+            await db.refresh(a)
+            if storage.get(me.user_id, a.id) is None:  # it may have come in just now
+                sync.write_fields(user, a, {"uploaded": None}, sync.hub_stamp(max(a.clock.values(), default="")))
+            await db.commit()
         raise error(404, "not_uploaded", "That file is not on the hub yet.")
     # Always a download, never rendered: a stored HTML file must not run in the hub's origin.
     return Response(data, media_type="application/octet-stream", headers={"Content-Disposition": "attachment"})

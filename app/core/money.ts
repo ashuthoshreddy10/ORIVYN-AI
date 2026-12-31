@@ -10,8 +10,9 @@ export const decimals = (currency: string): number => (ZERO_DECIMAL.has(currency
 
 /** Handles 1,234.50 / 1.234,50 / 1 234,50 / 1,23,456.00. Returns null rather than guess at a malformed number. */
 export function parseAmount(raw: string): number | null {
-  let s = raw.replace(/[\s\u00a0']/g, '');
-  if (!/^\d[\d.,]*$/.test(s)) return null;
+  let s = raw.trim();
+  if (!/^\d{1,3}(?:[\s\u00a0']\d{3})+(?:[.,]\d{1,2})?$|^\d[\d.,]*$/.test(s)) return null;
+  s = s.replace(/[\s\u00a0']/g, '');
   const last = Math.max(s.lastIndexOf('.'), s.lastIndexOf(','));
   if (last >= 0) {
     const tail = s.length - last - 1, sep = s[last]!, multiple = s.split(sep).length > 2;
@@ -24,7 +25,9 @@ export function parseAmount(raw: string): number | null {
 
 export interface FoundMoney { amount: number; currency: string; text: string; start: number }
 const CODE = CURRENCIES.join('|');
-const NUMBER = '\\d{1,3}(?:[,.\\u00a0 ]\\d{2,3})*(?:[.,]\\d{1,2})?(?!\\d)|\\d+(?:[.,]\\d{1,2})?(?!\\d)';
+// Groups after a space are always three digits, and never follow a date, a time or decimals: "$5 20 minutes ago" is $5.
+// shortcut: "$5 200 metres" still reads as 5200, because "€5 200" is written like that. The person sees the amount before it is saved.
+const NUMBER = '(?<!\\d)(?:(?<!\\d[,/:.-])\\d{1,3}(?:[\\u00a0 ]\\d{3})+(?:[.,]\\d{1,2})?(?!\\d)|\\d{1,3}(?:[,.]\\d{2,3})*(?:[.,]\\d{1,2})?(?!\\d)|\\d+(?:[.,]\\d{1,2})?(?!\\d))';
 const MONEY = new RegExp(`(?:(US\\$|C\\$|A\\$|[$£€₹¥]|Rs\\.?|(?<![\\p{L}\\p{M}])(?:रु|రూ)\\.?|\\b(?:${CODE}))\\s?(${NUMBER}))|(?:(${NUMBER})\\s?(€|£|\\b(?:${CODE})\\b|euros?\\b|dollars?\\b|रुपये|रुपए|रुपया|रुपयों|रूपये|రూపాయలు|రూపాయల|రూపాయలకు|రూ\\.?(?![\\p{L}\\p{M}])|rupees))`, 'gu');
 // Without named groups: Hermes, which runs this on phones, leaves them empty in this pattern.
 export const currencyOf = (w: string | undefined): string | undefined => !w || SYMBOL[w] || CURRENCIES.includes(w) ? undefined : /^euro/.test(w) ? 'EUR' : /^dollar/.test(w) ? 'USD' : 'INR';

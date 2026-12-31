@@ -10,6 +10,7 @@ import { deleteHubAccount, erasePhone, getHub, getRepo, kick, useApp } from '@/l
 import { useQuery } from '@/lib/hooks';
 import { cacheOut, deviceFiles, dropCopy, extensionOf, localFile } from '@/lib/storage';
 import { space } from '@/lib/theme';
+import { stopTalking } from '@/lib/voice';
 import { Button, confirm, Field, Notice, Screen, Section, success, T } from '@/ui/kit';
 
 const many = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
@@ -27,6 +28,7 @@ export default function Data() {
   };
   const erase = async () => {
     if (!(await confirm('Delete everything on this phone?', `${counts?.items ?? 0} items, ${counts?.tasks ?? 0} tasks and all files are removed for good. This cannot be undone.${session ? ' The copy on your hub stays; delete the hub account first if you want that gone too.' : ' There is no other copy unless you made a backup.'}`, 'Delete everything'))) return;
+    stopTalking(); // a conversation that is going on would save itself afterwards
     await erasePhone();
     router.replace('/onboarding');
   };

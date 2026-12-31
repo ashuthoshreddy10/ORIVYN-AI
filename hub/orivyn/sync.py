@@ -4,8 +4,8 @@ Every op carries one hybrid logical clock stamp for the fields it changes. A
 field is replaced only by a higher stamp, so replaying or reordering ops always
 converges to the same row. Two exceptions protect the user:
 
-* Deletion is final. It scrubs the content at once and later edits cannot
-  resurrect half a row.
+* Deletion is final, in whatever order things arrive. It scrubs the content at
+  once and later edits cannot resurrect half a row.
 * When concurrent edits collide on an item's `body` (or edit a deleted item),
   the losing text is kept as a separate "conflicted copy" item.
 """
@@ -17,6 +17,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 from sqlalchemy import BigInteger, Boolean, Float, Integer, String, select
 from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import storage
@@ -56,6 +57,18 @@ def hub_stamp(after: str = "") -> str:
     return f"{ms:013d}-0000-hub"
 
 
+UNSOUND = re.compile("[\ud800-\udfff\x00]")
+
+
+def sound(value: Any) -> Any:
+    """Half an emoji, which phones that cut a text used to send, and NUL cannot be stored. Everything around them is kept."""
+    if isinstance(value, str):
+        return UNSOUND.sub("\ufffd", value)
+    if isinstance(value, list):
+        return [sound(v) for v in value]
+    return {sound(k): sound(v) for k, v in value.items()} if isinstance(value, dict) else value
+
+
 def coerce(kind: str, name: str, value: Any) -> Any:
     col = fields_of(kind).get(name)
     if col is None:
@@ -84,7 +97,7 @@ def coerce(kind: str, name: str, value: Any) -> Any:
         ok = False
     if not ok:
         raise Invalid(f"{name} has an invalid value")
-    return value
+    return sound(value)
 
 
 def _empty(col) -> Any:
@@ -160,10 +173,14 @@ async def _keep_copy(db: AsyncSession, user: User, seed: uuid.UUID, title: str, 
 async def apply(db: AsyncSession, user: User, op: Op) -> dict:
     if (done := await db.get(SyncOp, (user.id, op.op_id))) is not None:
         return done.result
+    files = list(db.info.get("files_to_delete", []))
     try:
-        result = await _apply(db, user, op)
-    except Invalid as e:
-        result = {"status": "rejected", "reason": str(e)}
+        async with db.begin_nested():  # one that cannot be stored is undone alone; the others in the batch stay
+            result = await _apply(db, user, op)
+    except (Invalid, DataError, IntegrityError) as e:  # any other error, such as a lost connection, is not the op's fault: the phone sends it again
+        result = {"status": "rejected", "reason": sound(str(e)) if isinstance(e, Invalid) else "could not be stored"}
+        db.info["files_to_delete"] = files
+        await db.refresh(user)
     result = {"op_id": str(op.op_id), **result}
     db.add(SyncOp(user_id=user.id, op_id=op.op_id, result=result))
     await db.flush()
@@ -180,6 +197,7 @@ async def _apply(db: AsyncSession, user: User, op: Op) -> dict:
     if int(clock[:13]) > now_ms() + MAX_DRIFT_MS:  # a wrong device clock must not win for ever
         clock = f"{now_ms():013d}{clock[13:]}"
     values = {k: coerce(op.kind, k, v) for k, v in op.fields.items()}
+    values.pop("uploaded", None)  # only the upload itself says so: a phone may mean an earlier hub
     for name, parent in PARENTS.items():
         if (pid := values.get(name)) is not None:
             p = await db.get(SYNCED[parent], pid)
@@ -192,6 +210,13 @@ async def _apply(db: AsyncSession, user: User, op: Op) -> dict:
 
     if row is None:
         if op.deleted and not values:
+            # Kept, so that it also holds when a phone that still has the record comes later. What is part of something else goes with that.
+            if all(col.nullable for name, col in fields_of(op.kind).items() if name in PARENTS):
+                seen = {"body": op.base_body} if op.base_body and HLC.match(op.base_body) else {}
+                row = model(id=op.id, user_id=user.id, clock={**seen, "deleted": clock}, seq=0, deleted=True)
+                _touch(user, row)
+                db.add(row)
+                await db.flush()
             return {"status": "applied"}
         for name, col in fields_of(op.kind).items():
             if name not in values and not col.nullable and col.server_default is None:
@@ -205,12 +230,15 @@ async def _apply(db: AsyncSession, user: User, op: Op) -> dict:
         return {"status": "applied"}
 
     if row.deleted:
-        if op.kind == "item" and not op.deleted and values.get("body"):
+        # A phone that connects again sends all it has. The very text that was deleted must not come back; words the hub never saw are kept.
+        if op.kind == "item" and not op.deleted and values.get("body") and (op.base_body is not None or clock > row.clock.get("body", "")):
             await _keep_copy(db, user, op.op_id, values.get("title") or "", values["body"], clock)
             return {"status": "conflict", "reason": "deleted elsewhere; your text was kept as a copy"}
         return {"status": "applied" if op.deleted else "conflict", "reason": "deleted"}
 
     if op.deleted:
+        if op.kind == "item" and (written := row.clock.get("body", "")) > clock:  # on another device, after this deletion was made
+            await _keep_copy(db, user, op.op_id, row.title, row.body, written)
         await tombstone(db, user, op.kind, row, clock)
         return {"status": "applied"}
 

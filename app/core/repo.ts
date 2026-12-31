@@ -1,13 +1,17 @@
 import type { Db, Param } from './db';
 import { foldIndic } from './indic';
 import { Clock } from './hlc';
-import { uuid } from './ids';
+import { derivedId, uuid } from './ids';
 import { CHILDREN, KINDS, SCHEMA, type Kind, type RowOf } from './schema';
+import { sound, soundly } from './text';
 import { decodeVector, type Vector } from './vector';
 
 export type Clocks = Record<string, string>;
 export interface Change { kind: Kind; id: string; deleted: boolean; clock: Clocks; fields: Record<string, unknown>; seq?: number }
 export interface OutOp { n: number; op_id: string; kind: Kind; id: string; clock: string; fields: Record<string, unknown>; deleted: boolean; base_body: string | null }
+export interface Refused { kind: Kind; id: string; reason: string }
+type Raw = Record<string, unknown> & { id: string; clock: string; deleted: number };
+const PARENTS_FIRST: Kind[] = ['item', 'entity', 'conversation', ...KINDS.filter((k) => !['item', 'entity', 'conversation'].includes(k))];
 type Fields<K extends Kind> = Partial<Omit<RowOf[K], 'id'>>;
 
 const toDb = (kind: Kind, field: string, v: unknown): Param => {
@@ -106,6 +110,17 @@ export class Repo {
   }
 
   /**
+   * The id for a row that is derived from others. A deleted id never comes back, on any device, so a row that is derived again after it
+   * was dropped takes the next id in line. Every device counts the same way.
+   */
+  async freshId(kind: Kind, ...parts: (string | number)[]): Promise<string> {
+    for (let n = 0; ; n++) {
+      const id = derivedId(kind, ...parts, ...(n ? [n] : []));
+      if (!(await this.db.all(`SELECT 1 FROM "${kind}" WHERE id = ? AND deleted = 1`, [id])).length) return id;
+    }
+  }
+
+  /**
    * Create or edit a row. Pass `clock` only for rows a machine derives from a source: a stamp tied to that source keeps
    * the derived value from ever overriding something the user did since.
    */
@@ -118,12 +133,14 @@ export class Repo {
       const stamp = clock ?? t.clock.next();
       const values: Record<string, unknown> = { ...fields };
       if (!cur && values.created_at === undefined) values.created_at = Date.now();
+      for (const [f, v] of Object.entries(values)) if (typeof v === 'string') values[f] = sound(v); else if (v && typeof v === 'object') values[f] = JSON.parse(JSON.stringify(v, soundly));
       const names = Object.keys(values).filter((f) => values[f] !== undefined && f in SCHEMA[kind] && stamp > (clocks[f] ?? ''));
       if (!names.length) return;
       const base = kind === 'item' && names.includes('body') ? clocks.body ?? null : null;
       for (const f of names) clocks[f] = stamp;
       await t.write(kind, rowId, Object.fromEntries(names.map((f) => [f, values[f]])), clocks);
-      if (t.s.connected) {
+      if (t.s.connected && (await t.kv(`refused:${kind}:${rowId}`))) await t.sendRefused({ id: rowId, base });
+      else if (t.s.connected) {
         await t.enqueue({ kind, id: rowId, clock: stamp, fields: Object.fromEntries(names.map((f) => [f, values[f] ?? null])), deleted: false, base_body: base });
       }
       await t.setKv('clock', stamp > ((await t.kv('clock')) ?? '') ? stamp : (await t.kv('clock')));
@@ -152,8 +169,11 @@ export class Repo {
     if (kind === 'attachment') await this.db.run('DELETE FROM file WHERE attachment_id = ?', [id]);
     if (kind === 'item') await this.db.run('DELETE FROM opened WHERE item_id = ?', [id]);
     if (kind === 'conversation') await this.setKv(`about:${id}`, null);
+    await this.setKv(`refused:${kind}:${id}`, null);
+    const [cur] = await this.db.all<{ clock: string }>(`SELECT clock FROM "${kind}" WHERE id = ?`, [id]), { body } = JSON.parse(cur!.clock) as Clocks;
+    // Which version of a text was deleted is kept, so that a hub knows that text again when another phone still sends it.
     await this.db.run(`UPDATE "${kind}" SET deleted = 1, clock = ?, ${Object.keys(SCHEMA[kind]).map((f) => `"${f}" = NULL`).join(', ')} WHERE id = ?`,
-      [JSON.stringify({ deleted: stamp }), id]);
+      [JSON.stringify({ body, deleted: stamp }), id]);
     await this.unindex(id);
     this.s.vectors?.delete(id);
     this.s.touched.add(kind);
@@ -230,21 +250,53 @@ export class Repo {
     if (ns.length) await this.db.run(`DELETE FROM outbox WHERE n IN (${ns.map(() => '?').join(',')})`, ns);
   }
 
-  /** Start syncing: queue everything already on this device, keeping each field's original stamp. */
+  /** Start syncing from the beginning: queue everything already on this device, keeping each field's original stamp. The hub may be another one than before. */
   async connect(): Promise<void> {
     await this.tx(async (t) => {
       t.s.connected = true;
       await t.setKv('connected', '1');
-      await t.db.run('DELETE FROM outbox');
-      const order: Kind[] = ['item', 'entity', 'conversation', ...KINDS.filter((k) => !['item', 'entity', 'conversation'].includes(k))];
-      for (const kind of order) {
-        for (const raw of await t.db.all<Record<string, unknown> & { id: string; clock: string }>(`SELECT * FROM "${kind}" WHERE deleted = 0`)) {
+      await t.forgetHub();
+      for (const kind of PARENTS_FIRST) {
+        for (const raw of await t.db.all<Raw>(`SELECT * FROM "${kind}"`)) {
           const clocks = JSON.parse(raw.clock) as Clocks;
-          const row = fromDb(kind, raw) as unknown as Record<string, unknown>;
-          const byStamp = new Map<string, Record<string, unknown>>();
-          for (const [f, c] of Object.entries(clocks)) byStamp.set(c, { ...byStamp.get(c), [f]: row[f] ?? null });
-          for (const [clock, fields] of [...byStamp].sort(([a], [b]) => (a < b ? -1 : 1))) await t.enqueue({ kind, id: raw.id, clock, fields, deleted: false, base_body: null });
+          if (raw.deleted) { // the hub may still have it, and another phone too
+            await t.enqueue({ kind, id: raw.id, clock: clocks.deleted || t.clock.next(), fields: {}, deleted: true, base_body: clocks.body ?? null });
+            continue;
+          }
+          if (clocks.uploaded) { // only a hub can say which files it has
+            delete clocks.uploaded;
+            await t.db.run('UPDATE attachment SET uploaded = NULL, clock = ? WHERE id = ?', [JSON.stringify(clocks), raw.id]);
+          }
+          await t.enqueueRow(kind, { ...raw, clock: JSON.stringify(clocks) });
         }
+      }
+    });
+  }
+  /** A whole record, each field with its own stamp. */
+  private async enqueueRow(kind: Kind, raw: Raw, base: string | null = null): Promise<void> {
+    const row = fromDb(kind, raw) as unknown as Record<string, unknown>, byStamp = new Map<string, Record<string, unknown>>();
+    for (const [f, c] of Object.entries(JSON.parse(raw.clock) as Clocks)) byStamp.set(c, { ...byStamp.get(c), [f]: row[f] ?? null });
+    for (const [clock, fields] of [...byStamp].sort(([a], [b]) => (a < b ? -1 : 1))) await this.enqueue({ kind, id: raw.id, clock, fields, deleted: false, base_body: 'body' in fields ? base : null });
+  }
+
+  /** Records with a change that the hub did not accept, and its reason. They are safe on this phone, and sent again when they are corrected. */
+  async refused(): Promise<Refused[]> {
+    return (await this.db.all<{ key: string; value: string }>("SELECT key, value FROM kv WHERE key LIKE 'refused:%' ORDER BY key")).map(({ key, value }) => { const [, kind, id] = key.split(':'); return { kind: kind as Kind, id: id!, reason: value }; });
+  }
+  async refuse(kind: Kind, id: string, reason: string): Promise<void> {
+    if ((await this.get(kind, id)) && !(await this.kv(`refused:${kind}:${id}`))) await this.setKv(`refused:${kind}:${id}`, reason);
+  }
+  /** Sends all of them once more, each as a whole: the hub may have none of it, and what belongs to a refused record was refused with it. */
+  async sendRefused(edited?: { id: string; base: string | null }): Promise<void> {
+    await this.tx(async (t) => {
+      const all = await t.refused();
+      for (const { kind, id } of all) await t.setKv(`refused:${kind}:${id}`, null);
+      for (const kind of PARENTS_FIRST) for (const { id, reason } of all.filter((r) => r.kind === kind)) {
+        // By hand: what failed for this reason waits for the hub again.
+        const item = edited ? null : kind === 'item' ? await t.get('item', id) : kind === 'attachment' ? await t.get('item', (await t.get('attachment', id))?.item_id ?? '') : null;
+        if (item?.error?.includes(reason)) await t.put('item', item.id, item.status === 'failed' ? { status: 'queued', error: null } : { error: null });
+        const [raw] = await t.db.all<Raw>(`SELECT * FROM "${kind}" WHERE id = ? AND deleted = 0`, [id]);
+        if (raw) await t.enqueueRow(kind, raw, id === edited?.id ? edited.base : null);
       }
     });
   }
@@ -253,9 +305,13 @@ export class Repo {
     await this.tx(async (t) => {
       t.s.connected = false;
       await t.setKv('connected', null);
-      await t.setKv('cursor', null);
-      await t.db.run('DELETE FROM outbox');
+      await t.forgetHub();
     });
+  }
+  private async forgetHub(): Promise<void> {
+    await this.setKv('cursor', null);
+    await this.db.run("DELETE FROM kv WHERE key LIKE 'refused:%'");
+    await this.db.run('DELETE FROM outbox');
   }
 
   /** Merge rows from the hub, field by field, using the same rule the hub uses. */
@@ -267,7 +323,7 @@ export class Repo {
         Object.values(ch.clock).forEach((c) => t.clock.observe(c));
         if (cur?.deleted) continue;
         if (ch.deleted) {
-          if (!cur) await t.db.run(`INSERT INTO "${ch.kind}" (id, deleted, clock) VALUES (?, 1, ?)`, [ch.id, JSON.stringify({ deleted: ch.clock.deleted ?? '' })]);
+          if (!cur) await t.db.run(`INSERT INTO "${ch.kind}" (id, deleted, clock) VALUES (?, 1, ?)`, [ch.id, JSON.stringify({ body: ch.clock.body, deleted: ch.clock.deleted ?? '' })]);
           else await t.scrub(ch.kind, ch.id, ch.clock.deleted ?? t.clock.next());
           continue;
         }

@@ -8,7 +8,7 @@ import { fileType, phoneReads } from '@core/documents';
 import { recordProblem, recordTime } from '@core/diagnostics';
 import { repairCurrencies } from '@core/money';
 import { Hub, HubEmbedder, HubError, HubLLM, type AiStatus, type Session } from '@core/hub';
-import { TO_EMBED, embedPending, enrich, reviewPending, storeParsed } from '@core/pipeline';
+import { TO_EMBED, embedPending, enrich, repairPassages, reviewPending, storeParsed } from '@core/pipeline';
 import { Repo } from '@core/repo';
 import { SyncEngine } from '@core/sync';
 import native from '@native';
@@ -35,9 +35,9 @@ const DEFAULTS: Settings = { name: '', mode: 'auto', theme: 'system', onboarded:
 
 export interface State {
   phase: 'starting' | 'ready' | 'broken'; error: string | null; settings: Settings; session: Pick<Session, 'url' | 'email' | 'device_id'> | null;
-  online: boolean; working: string | null; lastSync: number | null; syncError: string | null; signedOut: boolean; status: AiStatus | null; models: string[]; pending: number;
+  online: boolean; working: string | null; lastSync: number | null; syncError: string | null; signedOut: boolean; status: AiStatus | null; models: string[]; pending: number; /** Records the hub did not accept. */ refused: number;
 }
-let state: State = { phase: 'starting', error: null, settings: DEFAULTS, session: null, online: false, working: null, lastSync: null, syncError: null, signedOut: false, status: null, models: [], pending: 0 };
+let state: State = { phase: 'starting', error: null, settings: DEFAULTS, session: null, online: false, working: null, lastSync: null, syncError: null, signedOut: false, status: null, models: [], pending: 0, refused: 0 };
 const listeners = new Set<() => void>();
 const set = (patch: Partial<State>) => { state = { ...state, ...patch }; listeners.forEach((l) => l()); };
 export const getState = () => state;
@@ -84,7 +84,7 @@ export function start(): Promise<void> {
       if (session && repo.connected) attach(session);
       repo.subscribe(() => kick(900));
       set({ phase: 'ready' });
-      void repairCurrencies(repo).catch((e: unknown) => trouble('repair', e));
+      void repairCurrencies(repo).then(() => repairPassages(repo)).catch((e: unknown) => trouble('repair', e));
       void recordTime(repo, 'Open the database', performance.now() - t0).catch(() => undefined);
     } catch (e) {
       starting = null;
@@ -154,7 +154,7 @@ async function forgetHub(): Promise<void> {
   hub = null; engine = null;
   await saveSession(null);
   await repo.disconnect();
-  set({ session: null, status: null, online: false, signedOut: false, lastSync: null, syncError: null });
+  set({ session: null, status: null, online: false, signedOut: false, lastSync: null, syncError: null, refused: 0 });
 }
 export async function deleteHubAccount(password: string): Promise<void> {
   if (!hub) return;
@@ -211,9 +211,10 @@ async function round(): Promise<void> {
     await readLocally();
     await reviewPending(repo);
     const vectors = embedder();
+    let stuck: unknown = null; // a passage that cannot be indexed must not keep the model from reading the notes
     if (vectors && (await repo.count('chunk', TO_EMBED, [vectors.model]))) {
       set({ working: 'Indexing' });
-      while ((await embedPending(repo, vectors, 32)) === 32);
+      try { while ((await embedPending(repo, vectors, 32)) === 32); } catch (e) { stuck = e; }
     }
     const extract = routeFor('extract');
     if (extract.to !== 'wait' && (extract.to !== 'device' || AppState.currentState === 'active')) {
@@ -222,11 +223,12 @@ async function round(): Promise<void> {
     }
     // The hub is still reading something: look again shortly, but only while someone is watching.
     if (hub && state.online && AppState.currentState === 'active' && (await repo.count('item', "status IN ('queued', 'processing') OR engine = 'pending'"))) next = Math.min(next ?? Infinity, 2500);
+    if (stuck) throw stuck;
   } catch (e) {
     if (!(e instanceof HubError) && !/stopped|interrupted/.test(String(e))) { trouble('background work', e); next = Math.max(next ?? 0, 30_000); }
   } finally {
     await tidy();
-    set({ working: null, pending: await repo.pending() });
+    set({ working: null, pending: await repo.pending(), refused: (await repo.refused()).length });
     if (next !== null) kick(next);
   }
 }
@@ -293,6 +295,11 @@ export async function originalUri(attachmentId: string): Promise<string> {
 
 /** Erase everything on this phone. The hub, if any, is handled separately and explicitly. */
 export async function erasePhone(): Promise<void> {
+  // The microphone first, before anything is waited for: it is off even if something below fails. In this order, or the app would arm it again.
+  const off = saveSettings({ voice: VOICE }).catch((e: unknown) => trouble('erase', e));
+  native.voiceBackground?.(false);
+  native.earDisarm();
+  await off;
   if (timer) { clearTimeout(timer); timer = null; due = Infinity; }
   await running?.catch(() => undefined);
   await hub?.signOut();
@@ -302,7 +309,7 @@ export async function erasePhone(): Promise<void> {
   clearCache();
   await refreshNotifications(repo, DEFAULTS).catch(() => undefined);
   await refreshWidget(repo, DEFAULTS).catch(() => undefined);
-  set({ session: null, status: null, online: false, signedOut: false, settings: DEFAULTS, lastSync: null, syncError: null, pending: 0 });
+  set({ session: null, status: null, online: false, signedOut: false, settings: DEFAULTS, lastSync: null, syncError: null, pending: 0, refused: 0 });
 }
 
 /** Foreground lifecycle. Returns a function that stops listening. */
