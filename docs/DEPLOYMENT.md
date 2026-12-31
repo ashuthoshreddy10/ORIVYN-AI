@@ -129,7 +129,7 @@ There is no way back by starting the older version on the changed database. Its 
 
 ## Android app
 
-`bash scripts/android.sh release` builds an APK for 64-bit ARM phones and x86 emulators. For phones with a 32-bit Android, name that kind too: `bash scripts/android.sh release armeabi-v7a,arm64-v8a`. Without your own key it is signed with Android's public debug key, and then anyone can make a file that installs over your app and reads its data.
+`bash scripts/android.sh release` builds an APK for 64-bit ARM phones and x86 emulators. For phones with a 32-bit Android, name that kind too: `bash scripts/android.sh release armeabi-v7a,arm64-v8a`. Do not name `armeabi-v7a` alone: llama.rn then builds a 32-bit library that nobody has tested. Without your own key it is signed with Android's public debug key, and then anyone can make a file that installs over your app and reads its data.
 
 `bash scripts/signing-key.sh` makes your own key, once, in `~/orivyn-keys`. `scripts/android.sh` then signs every release build with it. **Copy that folder to a safe place that is not public.** Without the key no new version can be installed over the old one, and whoever has it can sign a false one. To use a key from elsewhere, set `ORIVYN_KEYSTORE`, `ORIVYN_KEYSTORE_PASSWORD`, `ORIVYN_KEY_ALIAS` and `ORIVYN_KEY_PASSWORD` before building.
 
