@@ -16,6 +16,8 @@ Nothing here touches the ORIVYN app on the phone or your hub. "ORIVYN Test" is a
 
 It installs the older app, makes an account and notes, one of them without a connection, installs the new app over it, and compares the hub before and after. Every line has to say `pass`. The phone must not be touched meanwhile.
 
+**Done on 31 December 2026 on a Galaxy A13 5G (SM-A136U, Android 13, 32-bit): 10 of 10.** From `8a957da` to `5fe7fd0`. The app that was in use on that phone, `0a49992`, differs from `8a957da` only in how it understands spoken requests, not in storage, sync or keys. It was not touched. The list below is still open.
+
 By hand afterwards, in ORIVYN Test, because a script cannot judge it:
 
 - [ ] Restart the phone, unlock it, open the app: the notes are there. With the app lock on as well.
