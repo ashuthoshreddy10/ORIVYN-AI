@@ -4,9 +4,13 @@ Every op carries one hybrid logical clock stamp for the fields it changes. A
 field is replaced only by a higher stamp, so replaying or reordering ops always
 converges to the same row. Two exceptions protect the user:
 
-* Deletion is final, in whatever order things arrive. It scrubs the content at
-  once and later edits cannot resurrect half a row.
-* When concurrent edits collide on an item's `body` (or edit a deleted item),
+* Deletion is final, in whatever order things arrive and whatever the clocks
+  say. It scrubs the content at once, and nothing that belongs to a deleted row
+  is taken any more. What stays is the id and the time, for as long as the
+  account exists: a phone may have been away for any length of time. A text
+  written after the deletion, by someone who did not know, stays on the phone it
+  was written on (`applyRemote` in app/core/repo.ts).
+* When concurrent edits collide on the `body` of an item that is not deleted,
   the losing text is kept as a separate "conflicted copy" item.
 """
 import re
@@ -15,12 +19,13 @@ import uuid
 from typing import Any
 
 from pydantic import BaseModel, Field
-from sqlalchemy import BigInteger, Boolean, Float, Integer, String, select
+from sqlalchemy import BigInteger, Boolean, Float, Integer, String, func, or_, select, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import storage
+from .db import session
 from .models import CHILDREN, PARENTS, SYNCED, SyncOp, User, fields_of
 
 HLC = re.compile(r"^\d{13}-\d{4}-[0-9a-z]{1,12}$")
@@ -121,6 +126,11 @@ def _touch(user: User, row) -> None:
     row.seq = user.seq
 
 
+def _quotes(item_id: Any):
+    """An answer that was made from this item, and so repeats its words. One that only names an accepted task does not."""
+    return or_(*(SYNCED["message"].citations.contains(func.jsonb_build_array(func.jsonb_build_object("kind", k, "item_id", item_id))) for k in ("item", "chunk")))
+
+
 async def tombstone(db: AsyncSession, user: User, kind: str, row, clock: str) -> None:
     for child in CHILDREN.get(kind, []):
         model = SYNCED[child]
@@ -129,14 +139,87 @@ async def tombstone(db: AsyncSession, user: User, kind: str, row, clock: str) ->
             getattr(model, fk) == row.id, model.user_id == user.id, model.deleted.is_(False)))).scalars().all()
         for r in rows:
             await tombstone(db, user, child, r, clock)
+    if kind == "item":
+        message = SYNCED["message"]
+        for r in (await db.execute(select(message).where(message.user_id == user.id, message.deleted.is_(False), _quotes(str(row.id))))).scalars().all():
+            await tombstone(db, user, "message", r, clock)
     for name, col in fields_of(kind).items():
-        if name not in PARENTS and name != "created_at":
+        if name not in PARENTS:
             setattr(row, name, _empty(col))
     row.deleted = True
-    row.clock = {**row.clock, "deleted": clock}
+    row.clock = {"deleted": clock}
     _touch(user, row)
     if kind == "attachment":
         db.info.setdefault("files_to_delete", []).append((user.id, row.id))
+    if kind == "mention":
+        await _forget_name(db, user, row.entity_id)
+
+
+async def _forget_name(db: AsyncSession, user: User, entity_id: Any) -> None:
+    """Empties a name that no note mentions any more. It is not marked as deleted: a later note may have it again. Without a clock it tells
+    the phones to do the same, unless they have such a note, and the next phone that sends the name fills it. Older apps pass over it."""
+    row, mention = await db.get(SYNCED["entity"], entity_id) if entity_id else None, SYNCED["mention"]
+    if row is None or row.user_id != user.id or row.deleted or not row.clock:
+        return
+    if (await db.execute(select(mention.id).where(mention.user_id == user.id, mention.entity_id == row.id, mention.deleted.is_(False)).limit(1))).first():
+        return
+    for name, col in fields_of("entity").items():
+        setattr(row, name, _empty(col))
+    row.clock = {}
+    _touch(user, row)
+
+
+async def _belongs_to_deleted(db: AsyncSession, user: User, kind: str, values: dict[str, Any]) -> bool:
+    parents = [(parent, values.get(name)) for name, parent in PARENTS.items() if kind in CHILDREN[parent]]
+    if kind == "message":
+        parents += [("item", c.get("item_id")) for c in values.get("citations") or [] if isinstance(c, dict) and c.get("kind") in ("item", "chunk")]
+    for parent, pid in parents:
+        model = SYNCED[parent]
+        try:
+            pid = uuid.UUID(str(pid))
+        except ValueError:
+            continue
+        if (await db.execute(select(model.id).where(model.id == pid, model.user_id == user.id, model.deleted))).first():
+            return True
+    return False
+
+
+async def sweep() -> int:
+    """Until 31 December 2026 the hub took what belonged to a deleted row. That is deleted now, and the phones hear of it."""
+    left: dict[uuid.UUID, list[tuple[str, uuid.UUID]]] = {}
+    async with session() as db:
+        for parent, children in CHILDREN.items():
+            up, fk = SYNCED[parent], next(f for f, p in PARENTS.items() if p == parent)
+            for child in children:
+                model = SYNCED[child]
+                for user_id, row_id in (await db.execute(select(model.user_id, model.id).join(up, up.id == getattr(model, fk)).where(up.deleted, model.deleted.is_(False)))).all():
+                    left.setdefault(user_id, []).append((child, row_id))
+        for user_id, row_id in (await db.execute(text("""
+                select distinct m.user_id, m.id from messages m
+                cross join lateral jsonb_array_elements(case jsonb_typeof(m.citations) when 'array' then m.citations else '[]' end) c
+                join items i on i.user_id = m.user_id and i.id::text = c->>'item_id'
+                where i.deleted and not m.deleted and c->>'kind' in ('item', 'chunk')"""))).all():
+            left.setdefault(user_id, []).append(("message", row_id))
+        # Only a name that was mentioned: a phone that is sending its notes sends the names first.
+        entity, mention = SYNCED["entity"], SYNCED["mention"]
+        of = select(mention.id).where(mention.user_id == entity.user_id, mention.entity_id == entity.id)
+        for user_id, row_id in (await db.execute(select(entity.user_id, entity.id).where(
+                entity.deleted.is_(False), entity.name != "", of.where(mention.deleted).exists(), ~of.where(mention.deleted.is_(False)).exists()))).all():
+            left.setdefault(user_id, []).append(("entity", row_id))
+    n = 0
+    for user_id, rows in left.items():
+        async with session() as db:
+            user = await lock_user(db, user_id)
+            for kind, row_id in rows:
+                row = await db.get(SYNCED[kind], row_id)
+                if kind == "entity":
+                    await _forget_name(db, user, row_id)
+                    n += 1
+                elif row and not row.deleted:
+                    await tombstone(db, user, kind, row, hub_stamp(max(row.clock.values(), default="")))
+                    n += 1
+            await commit(db)
+    return n
 
 
 async def commit(db: AsyncSession) -> None:
@@ -147,7 +230,9 @@ async def commit(db: AsyncSession) -> None:
 
 
 def write_fields(user: User, row, values: dict[str, Any], clock: str) -> list[str]:
-    """Applies the fields whose stamp wins. Returns the names that lost."""
+    """Applies the fields whose stamp wins. Returns the names that lost. A deleted row takes none."""
+    if row.deleted:
+        return list(values)
     lost, clocks = [], dict(row.clock or {})
     for name, value in values.items():
         if clock > clocks.get(name, ""):
@@ -160,8 +245,8 @@ def write_fields(user: User, row, values: dict[str, Any], clock: str) -> list[st
     return lost
 
 
-async def _keep_copy(db: AsyncSession, user: User, seed: uuid.UUID, title: str, body: str, clock: str) -> None:
-    copy_id = uuid.uuid5(seed, "conflict")
+async def _keep_copy(db: AsyncSession, user: User, item_id: uuid.UUID, title: str, body: str, clock: str) -> None:
+    copy_id = uuid.uuid5(item_id, clock)  # one copy for one edit, however often and in whatever order it arrives
     if not body.strip() or await db.get(SYNCED["item"], copy_id):
         return
     values = {"kind": "note", "title": (title[:270] or "Note") + " (conflicted copy)", "body": body, "status": "ready", "created_at": now_ms()}
@@ -203,17 +288,23 @@ async def _apply(db: AsyncSession, user: User, op: Op) -> dict:
             p = await db.get(SYNCED[parent], pid)
             if p is None or p.user_id != user.id:
                 raise Invalid(f"missing {parent}")
+    if not op.deleted and await _belongs_to_deleted(db, user, op.kind, values):
+        if op.kind == "mention":  # the name came just before it
+            await _forget_name(db, user, values.get("entity_id"))
+        return {"status": "conflict", "reason": "deleted"}  # not "rejected": there is nothing for the person to put right
 
     row = await db.get(model, op.id)
     if row is not None and row.user_id != user.id:
         raise Invalid("not found")
+    if op.kind == "entity" and values.get("name") == "":  # a phone has let go of the name
+        await _forget_name(db, user, op.id)
+        return {"status": "applied"}
 
     if row is None:
         if op.deleted and not values:
             # Kept, so that it also holds when a phone that still has the record comes later. What is part of something else goes with that.
             if all(col.nullable for name, col in fields_of(op.kind).items() if name in PARENTS):
-                seen = {"body": op.base_body} if op.base_body and HLC.match(op.base_body) else {}
-                row = model(id=op.id, user_id=user.id, clock={**seen, "deleted": clock}, seq=0, deleted=True)
+                row = model(id=op.id, user_id=user.id, clock={"deleted": clock}, seq=0, deleted=True)
                 _touch(user, row)
                 db.add(row)
                 await db.flush()
@@ -230,15 +321,9 @@ async def _apply(db: AsyncSession, user: User, op: Op) -> dict:
         return {"status": "applied"}
 
     if row.deleted:
-        # A phone that connects again sends all it has. The very text that was deleted must not come back; words the hub never saw are kept.
-        if op.kind == "item" and not op.deleted and values.get("body") and (op.base_body is not None or clock > row.clock.get("body", "")):
-            await _keep_copy(db, user, op.op_id, values.get("title") or "", values["body"], clock)
-            return {"status": "conflict", "reason": "deleted elsewhere; your text was kept as a copy"}
         return {"status": "applied" if op.deleted else "conflict", "reason": "deleted"}
 
     if op.deleted:
-        if op.kind == "item" and (written := row.clock.get("body", "")) > clock:  # on another device, after this deletion was made
-            await _keep_copy(db, user, op.op_id, row.title, row.body, written)
         await tombstone(db, user, op.kind, row, clock)
         return {"status": "applied"}
 
@@ -248,7 +333,7 @@ async def _apply(db: AsyncSession, user: User, op: Op) -> dict:
         if op.base_body is not None and current not in ("", op.base_body, clock) and row.body != values["body"]:
             conflict = True
             loser = row.body if clock > current else values["body"]
-            await _keep_copy(db, user, op.op_id, row.title, loser, clock)
+            await _keep_copy(db, user, op.id, row.title, loser, clock)
     lost = write_fields(user, row, values, clock)
     if conflict:
         return {"status": "conflict", "reason": "edited on two devices; both versions were kept"}

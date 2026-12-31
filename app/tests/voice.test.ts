@@ -283,6 +283,8 @@ describe('doing what was said', () => {
     await note(w.repo, 'Lease', 'The rent is 900 EUR.'); const r = await tell(w, 'What is the rent?');
     expect(w.asked).toEqual(['What is the rent']); expect(r.say).toBe('The rent is 900 EUR.'); expect(r.reply!.show).toContain('[1]');
     expect((await tell(w, 'Repeat that')).say).toBe('The rent is 900 EUR.');
+    const cited = r.reply!.citations![0]!.item_id!; await w.repo.db.run('INSERT INTO item (id) VALUES (?) ON CONFLICT DO NOTHING', [cited]); await w.repo.remove('item', cited);
+    expect((await tell(w, 'Repeat that')).say).not.toContain('900'); // the note is deleted
   });
   it('opens other apps only after a yes, and does not press their buttons', async () => {
     const w = await world();

@@ -86,7 +86,7 @@ function Bubble({ m }: { m: Message }) {
   const speech = useSpeech((e) => problem(e, 'This could not be read aloud'));
   const suggested = (m.citations ?? []).filter((c) => c.kind === 'suggestion');
   if (m.role === 'user') return <Question text={m.content} />;
-  const state = m.state ? STATE[m.state] : undefined, sources = (m.citations ?? []).filter((c) => c.kind !== 'suggestion');
+  const state = m.state ? STATE[m.state] : undefined, sources = (m.citations ?? []).filter((c) => c.n);
   return (
     <View testID="answer" style={{ marginTop: space.l, gap: space.s }}>
       <Rich text={m.content} citations={sources} />

@@ -35,6 +35,10 @@ const MIGRATIONS: string[][] = [V1, [
   'INSERT INTO search2(rowid, title, body) SELECT rowid, title, body FROM search',
   'DROP TABLE search',
   'ALTER TABLE search2 RENAME TO search',
+], [
+  // Without this, the words of a deleted text stay in the index until it is next merged, though no search finds them.
+  "INSERT INTO search(search, rank) VALUES('secure-delete', 1)",
+  "INSERT INTO search(search) VALUES('optimize')",
 ]];
 
 export async function migrate(db: Db): Promise<void> {

@@ -12,7 +12,7 @@ import { forSpeech, isIndic, languageOf, type Language } from '../language';
 import { expenseTopic, formatMoney } from '../money';
 import { indexText } from '../pipeline';
 import type { Repo } from '../repo';
-import type { Task } from '../schema';
+import { quotedItems, type Task } from '../schema';
 import { completeTask, defaultReminder, planReminders, reopenTask } from '../tasks';
 import { checkAction, SCREENS, type VoiceAction } from './actions';
 import { answerTo, confirms, refuses, startsWithNo } from './answers';
@@ -120,6 +120,7 @@ export class Brain {
     }
     if (r.type === 'say') { if (!r.need) return this.over(phrase(r.key, r.lang), r.lang); this.ctx.pending = r.need; return this.reply(touched ? '' : phrase(r.key, r.lang), r.lang, { show: phrase(r.key, r.lang) }); }
     if (r.type === 'thanks') return this.over(phrase('welcome', r.lang), r.lang);
+    if (r.type === 'repeat') for (const id of quotedItems(this.last?.citations)) if ((await this.d.repo.db.all('SELECT 1 FROM item WHERE id = ? AND deleted = 1', [id])).length) this.last = null; // its note was deleted since
     if (r.type === 'repeat') return this.last && !locked ? { type: 'reply', reply: this.last } : this.over(phrase(locked ? 'unlock' : 'nothingToRepeat', r.lang), r.lang);
     if (r.type === 'help') return this.over(phrase('help', r.lang), r.lang);
     if (r.type === 'end') return this.over('', r.lang);
@@ -291,7 +292,7 @@ export class Brain {
         const r = await this.d.ask(a.parameters.question, signal);
         if (signal.aborted) throw new Error('stopped');
         this.ctx.question = a.parameters.question;
-        const task = r.citations.filter((c) => c.kind === 'task'), item = r.citations.find((c) => c.item_id);
+        const task = r.citations.filter((c) => c.kind === 'task'), item = r.citations.find((c) => c.n && c.item_id);
         if (task.length === 1) this.ctx.task = task[0]!.id;
         if (item?.item_id) this.ctx.item = { id: item.item_id, title: item.label };
         return ok(forEar(forSpeech(r.content), languageOf(r.content)), { show: r.content, citations: r.citations, lang: languageOf(r.content) });

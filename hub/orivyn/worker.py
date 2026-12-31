@@ -25,7 +25,7 @@ from .config import settings
 from .db import dispose, session
 from .filetypes import Unsupported, sniff
 from .models import Attachment, Chunk, Item, Job, User
-from .sync import commit, hub_stamp, lock_user, now_ms, tombstone, write_fields
+from .sync import commit, hub_stamp, lock_user, now_ms, sweep, tombstone, write_fields
 
 log = logging.getLogger("orivyn.worker")
 CONTRACT = json.loads((Path(__file__).parent / "contract.json").read_text(encoding="utf-8"))
@@ -295,13 +295,23 @@ async def lane(kind: str) -> None:
             await asyncio.sleep(5)
 
 
+async def clean() -> None:
+    while True:
+        try:
+            log.info("removed %s records of deleted notes", await sweep())
+            return
+        except (OSError, DBAPIError) as e:  # the database may still be starting
+            log.warning("clean-up waits: %s", type(e).__name__)
+            await asyncio.sleep(5)
+
+
 async def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
     log.info("worker started")
     try:
         # Separate lanes, so a slow model never delays the next file from becoming searchable.
-        await asyncio.gather(lane("read"), *(lane("understand") for _ in range(settings().llm_lanes)))
+        await asyncio.gather(clean(), lane("read"), *(lane("understand") for _ in range(settings().llm_lanes)))
     finally:
         await dispose()
 

@@ -12,12 +12,15 @@ import { dropCopy, extensionOf, localFile } from './storage';
 export interface Incoming { uri: string; name: string; mime: string; durationMs?: number }
 export const MAX_FILE = 50 * 1024 * 1024;
 
-export async function saveNote(title: string, body: string, id: string | null = null): Promise<string> {
-  const repo = getRepo(), first = body.trim().split('\n')[0]!.slice(0, 80);
-  const item = await repo.put('item', id, { kind: 'note', title: title.trim() || first, body, status: 'ready', ...(id ? {} : { summary: '', category: '' }) });
-  await indexText(repo, item);
+/** Null: the note was deleted meanwhile, and the text is kept as a draft. */
+export async function saveNote(title: string, body: string, id: string | null = null): Promise<string | null> {
+  return read(await getRepo().writeNote(id, title.trim() || body.trim().split('\n')[0]!.slice(0, 80), body));
+}
+export const restoreDraft = async (id: string): Promise<string | null> => read(await getRepo().restoreDraft(id));
+async function read(note: string | null): Promise<string | null> {
+  if (note) await indexText(getRepo(), note);
   kick(0);
-  return item;
+  return note;
 }
 
 /** One item made of one or more files, for example the pages of a scan. The files are copied before anything else happens. */

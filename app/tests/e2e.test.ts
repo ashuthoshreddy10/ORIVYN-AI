@@ -4,13 +4,15 @@
  */
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
+import { strFromU8, unzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { ask, converse } from '../core/assistant';
 import { addDays, isoDate, fromIso } from '../core/dates';
+import { saveDraft } from '../core/extract';
 import { Hub, HubEmbedder, HubError, HubLLM } from '../core/hub';
 import { embedPending, enrich, indexText, reviewPending } from '../core/pipeline';
 import type { Repo } from '../core/repo';
-import type { ItemKind } from '../core/schema';
+import { KINDS, type ItemKind } from '../core/schema';
 import { groupByItem, search } from '../core/search';
 import { SyncEngine } from '../core/sync';
 import { acceptSuggestion, planReminders } from '../core/tasks';
@@ -130,6 +132,52 @@ describe.runIf(live).concurrent('journeys against a live hub', { timeout: 150_00
     expect((await a.repo.list('chunk', 'item_id = ?', [cap])).map((c) => c.text).join(' ')).toMatch(/CORNER CAFE/);
   });
 
+  it('7. a deleted note stays deleted on three phones and the hub, whatever a phone that was away sends', async () => {
+    const email = address(), a = await phone(email, 'register'), b = await phone(email, 'login'), c = await phone(email, 'login'), trace = /Zebediah|Hideout|(?<![\w-])4711(?![\w-])/;
+    const id = await note(a.repo, 'Hideout', 'I need to call Zebediah by 5 January 2027. The code is 4711.'), kept = await note(a.repo, 'Garden', 'The roses are red.');
+    const people = async (p: { repo: Repo }, item: string, ...list: string[]) => saveDraft(p.repo, (await p.repo.get('item', item))!, { suggestions: [], facts: [], entities: list.map((name) => ({ name, type: 'person' })), dropped: 0 }, p.repo.clock.next());
+    await people(a, id, 'Zebediah', 'Ruth'); await people(a, kept, 'Ruth');
+    await a.sync(); await b.sync(); await c.sync();
+    b.net.up = c.net.up = false;
+    await b.repo.put('item', id, { body: `The code is 4711.\n\n${'Zebediah '.repeat(200)}` }); await indexText(b.repo, id);
+    const data = new TextEncoder().encode('Zebediah 4711'), file = await b.repo.put('attachment', null, { item_id: id, name: 'Hideout.txt', mime: 'text/plain', size: data.length, sha256: createHash('sha256').update(data).digest('hex'), ord: 0 });
+    b.files.data.set(file, data); await b.repo.db.run('INSERT INTO file VALUES (?, ?)', [file, file]);
+    const chat = await b.repo.put('conversation', null, { title: 'Numbers' });
+    await b.repo.put('message', null, { conversation_id: chat, role: 'assistant', content: 'It is 4711 [1]', citations: [{ n: 1, kind: 'chunk', id: 'x', item_id: id, label: 'Hideout', page: null, t0: null, quote: '4711' }] });
+    const fresh = await note(b.repo, 'Trip', 'Written while away.');
+    await a.repo.remove('item', id); await a.sync();
+    b.net.up = c.net.up = true;
+    const stale = await b.repo.outbox(100);
+    expect(JSON.stringify(stale)).toMatch(trace);
+    await b.hub.sync(0, stale); // arrives, but the answer is lost
+    for (let round = 0; round < 2; round++) {
+      for (const p of [b, c, a]) await p.sync();
+      expect(JSON.stringify((await a.hub.sync(0, stale.map((o) => ({ ...o, op_id: crypto.randomUUID() })))).changes)).not.toMatch(trace); // and once more, as from a phone that connects again
+      const zip = Object.entries(unzipSync(new Uint8Array(await (await a.hub.request('GET', '/v1/me/export')).arrayBuffer())));
+      for (const [name, bytes] of zip) { expect(name).not.toMatch(/^files\//); expect(strFromU8(bytes)).not.toMatch(trace); }
+    }
+    await expect(b.hub.upload(file, data)).rejects.toMatchObject({ status: 404 });
+    for (const p of [a, b, c]) {
+      expect((await p.repo.list('item')).map((i) => i.id).sort()).toEqual([kept, fresh].sort());
+      for (const k of [...KINDS, 'outbox', 'search']) expect(JSON.stringify(await p.repo.db.all(`SELECT * FROM "${k}"`))).not.toMatch(trace);
+      expect([await search(p.repo, 'Zebediah'), await p.repo.refused(), await p.repo.pending()]).toEqual([[], [], 0]);
+      expect(await search(p.repo, 'roses')).not.toEqual([]);
+      expect((await p.repo.list('entity')).map((e) => e.name)).toEqual(['Ruth']);
+    }
+    // c deletes a note, and b, who has not heard of it, writes on afterwards. b's clock is an hour fast.
+    b.net.up = false; await c.repo.remove('item', kept); await c.sync(); await a.sync();
+    b.repo.clock.observe(`${Date.now() + 3_600_000}-0000-x`);
+    await b.repo.writeNote(kept, 'Garden', 'The roses of Zebediah.'); await indexText(b.repo, kept);
+    b.net.up = true; for (let round = 0; round < 2; round++) for (const p of [b, a, c]) await p.sync();
+    expect((await b.repo.drafts()).map((d) => [d.id, d.body])).toEqual([[kept, 'The roses of Zebediah.']]);
+    expect(JSON.stringify((await a.hub.sync(0, [])).changes)).not.toMatch(trace);
+    for (const p of [a, b, c]) { expect((await p.repo.list('item')).map((i) => i.id)).toEqual([fresh]); expect(await search(p.repo, 'Zebediah')).toEqual([]); expect(await p.repo.list('entity')).toEqual([]); }
+    const made = (await b.repo.restoreDraft(kept))!; await indexText(b.repo, made); await b.sync(); await a.sync();
+    expect((await a.repo.get('item', made))!.body).toBe('The roses of Zebediah.'); expect([await a.repo.get('item', kept), await b.repo.drafts()]).toEqual([null, []]);
+    const items = JSON.parse(strFromU8(unzipSync(new Uint8Array(await (await a.hub.request('GET', '/v1/me/export')).arrayBuffer()))['item.json']!)) as { id: string; body: string }[];
+    expect(items.map((i) => [i.id, i.body])).toEqual(expect.arrayContaining([[made, 'The roses of Zebediah.']])); expect(items.map((i) => i.id)).not.toContain(kept);
+  });
+
   it('6. export matches, deletion removes server rows and files, and the account can be erased', async () => {
     const p = await phone(address(), 'register'), id = await capture(p, `${SAMPLES}/lease.docx`, 'document');
     const keep = await note(p.repo, 'Keep', 'This stays.');
@@ -137,7 +185,6 @@ describe.runIf(live).concurrent('journeys against a live hub', { timeout: 150_00
     const [att] = await p.repo.list('attachment', 'item_id = ?', [id]);
     const original = new Uint8Array(readFileSync(`${SAMPLES}/lease.docx`));
     expect(await p.hub.download(att!.id)).toEqual(original);
-    const { unzipSync, strFromU8 } = await import('fflate');
     const zip = unzipSync(new Uint8Array(await (await p.hub.request('GET', '/v1/me/export')).arrayBuffer()));
     expect((JSON.parse(strFromU8(zip['item.json']!)) as { id: string }[]).map((x) => x.id).sort()).toEqual([id, keep].sort());
     expect(Object.entries(zip).find(([n]) => n.startsWith(`files/${att!.id}`))![1]).toEqual(original);

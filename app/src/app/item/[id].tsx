@@ -40,7 +40,7 @@ export default function ItemScreen() {
   const today = isoDate(new Date()), status = statusText(item), busy = item.status === 'queued' || item.status === 'processing', thinking = item.engine === 'pending' && item.status === 'ready';
   const remove = async () => {
     setMenu(false);
-    if (!(await confirm('Delete this item?', `The ${KIND[item.kind].name.toLowerCase()}, its files and everything ORIVYN found in it are removed for good${session ? ', here and on your hub' : ''}. Tasks and expenses you accepted stay.`, 'Delete'))) return;
+    if (!(await confirm('Delete this item?', `The ${KIND[item.kind].name.toLowerCase()}, its files, everything ORIVYN found in it and answers made from it are removed for good${session ? ', here, on your hub, and on your other phones when they next connect' : ''}. Tasks and expenses you accepted stay.\n\n${session ? 'Backups of the hub keep a copy for about five weeks. A phone with an older ORIVYN can keep parts of it until it is updated. ' : ''}Backups and exports you saved yourself are not changed.`, 'Delete'))) return;
     router.back();
     await getRepo().remove('item', id);
   };

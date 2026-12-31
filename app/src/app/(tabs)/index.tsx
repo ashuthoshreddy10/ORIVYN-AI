@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { AlertCircle, Bell, CalendarRange, Mic, ScanLine, Search, Settings2, SquarePen, UserRoundX } from 'lucide-react-native';
+import { AlertCircle, Bell, CalendarRange, FileWarning, Mic, ScanLine, Search, Settings2, SquarePen, UserRoundX } from 'lucide-react-native';
 import { Pressable, View } from 'react-native';
 import { briefing } from '@core/briefing';
 import { isoDate, sayDate } from '@core/dates';
@@ -19,6 +19,7 @@ export default function Home() {
   const today = isoDate(now);
   const events = useEvents(today, today, now);
   const b = useQuery((r) => briefing(r, now, name, events), ['item', 'task', 'subscription', 'suggestion'], [today, now.getHours(), now.getMinutes(), name, events]);
+  const drafts = useQuery((r) => r.drafts(), ['item']);
   const fresh = b && !b.recent.length && !b.today.length && !b.overdue.length && !b.upcoming.length;
   return (
     <Screen testID="home" back={false} title={now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })} right={<IconButton icon={Settings2} label="Settings" onPress={() => router.push('/settings')} />}>
@@ -36,6 +37,7 @@ export default function Home() {
           )}
           {voice && <View style={{ marginTop: space.s }}><ListeningLine canStop onPress={() => router.push('/settings/voice')} /></View>}
           <SyncLine />
+          {!!drafts?.length && <Notice tone="due" icon={FileWarning} action="Look at it" onAction={() => router.push('/drafts')}>{`A note you changed was deleted on another device. What you wrote is on this phone only and in no backup, until you restore or discard it.`}</Notice>}
           {signedOut && <Notice tone="due" icon={UserRoundX} action="Sign in again" onAction={() => router.push('/settings/hub')}>Your hub signed this phone out. Your data is still here, but it is not syncing.</Notice>}
           {b.failed.map((i) => <Notice key={i.id} tone="bad" icon={AlertCircle} action="Look at it" onAction={() => router.push(`/item/${i.id}`)}>{`“${i.title || 'Untitled'}” could not be read. ${i.error ?? ''}`}</Notice>)}
           {fresh && (

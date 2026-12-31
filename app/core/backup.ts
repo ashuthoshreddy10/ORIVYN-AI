@@ -60,6 +60,7 @@ export async function restoreBackup(repo: Repo, data: Uint8Array, passphrase: st
     if (await repo.get('attachment', id)) await repo.db.run('INSERT INTO file VALUES (?, ?) ON CONFLICT(attachment_id) DO UPDATE SET uri = excluded.uri', [id, await save(id, name ?? 'file', raw.slice(at + 4, at + 4 + len))]);
     at += 4 + len;
   }
+  await repo.setKv('names', null); await repo.sweep(); // names whose note is not in the backup, or is deleted here
   if (repo.connected) await repo.connect();
   return count;
 }
