@@ -2,7 +2,7 @@
 export class Clock {
   private ms = 0;
   private n = 0;
-  constructor(private readonly node: string, private readonly now: () => number = Date.now) {}
+  constructor(readonly node: string, private readonly now: () => number = Date.now) {}
 
   next(): string {
     const t = this.now();

@@ -31,10 +31,10 @@ class Settings(BaseSettings):
     llm_lanes: int = 2  # items the model reads at once; keep one server slot free for the assistant
 
     llm_url: str | None = "http://127.0.0.1:8091/v1"
-    llm_model: str = "Qwen3.5 2B"
+    llm_model: str = "Gemma 4 E2B"
     llm_api_key: SecretStr | None = None
     embed_url: str | None = "http://127.0.0.1:8092/v1"
-    embed_model: str = "bge-small-en-v1.5"
+    embed_model: str = "embeddinggemma-2"  # must name the model that runs: vectors of two models cannot be compared
     whisper_model: Path | None = Path("../.local/models/ggml-base-q5_1.bin")
     # Hosts treated as part of this installation. Anything else is "external".
     local_ai_hosts: list[str] = Field(default=["127.0.0.1", "localhost", "::1", "llm", "embed", "host.docker.internal"])

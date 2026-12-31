@@ -10,12 +10,14 @@ import { deleteHubAccount, erasePhone, getHub, getRepo, kick, useApp } from '@/l
 import { useQuery } from '@/lib/hooks';
 import { cacheOut, deviceFiles, dropCopy, extensionOf, localFile } from '@/lib/storage';
 import { space } from '@/lib/theme';
+import { stopTalking } from '@/lib/voice';
 import { Button, confirm, Field, Notice, Screen, Section, success, T } from '@/ui/kit';
 
 const many = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
 export default function Data() {
   const router = useRouter(), session = useApp((s) => s.session), [pass, setPass] = useState(''), [open, setOpen] = useState<'backup' | 'restore' | 'account' | null>(null), [password, setPassword] = useState(''), [note, setNote] = useState<string | null>(null);
   const counts = useQuery(async (r) => ({ items: await r.count('item'), files: await r.count('attachment'), tasks: await r.count('task'), money: (await r.count('expense')) + (await r.count('subscription')) }), ['item', 'attachment', 'task', 'expense', 'subscription']);
+  const drafts = useQuery((r) => r.drafts(), ['item'])?.length ?? 0;
   const day = isoDate(new Date()), show = (x: typeof open) => { setPass(''); setPassword(''); setOpen(open === x ? null : x); };
   const send = async (name: string, data: Uint8Array, mimeType: string) => { await Sharing.shareAsync(cacheOut(name, data).uri, { mimeType, dialogTitle: name }); };
   const restore = async () => {
@@ -26,7 +28,8 @@ export default function Data() {
     success(); setOpen(null); setNote(`${n} records were restored. Anything newer on this phone was kept.`); kick(0);
   };
   const erase = async () => {
-    if (!(await confirm('Delete everything on this phone?', `${counts?.items ?? 0} items, ${counts?.tasks ?? 0} tasks and all files are removed for good. This cannot be undone.${session ? ' The copy on your hub stays; delete the hub account first if you want that gone too.' : ' There is no other copy unless you made a backup.'}`, 'Delete everything'))) return;
+    if (!(await confirm('Delete everything on this phone?', `${counts?.items ?? 0} items, ${counts?.tasks ?? 0} tasks and all files are removed for good. This cannot be undone.${session ? ' The copy on your hub stays; delete the hub account first if you want that gone too.' : ' There is no other copy unless you made a backup.'}${drafts ? ` ${many(drafts, 'recovered text')} that you did not restore ${drafts === 1 ? 'is' : 'are'} lost too: no hub or backup has a copy.` : ''}`, 'Delete everything'))) return;
+    stopTalking(); // a conversation that is going on would save itself afterwards
     await erasePhone();
     router.replace('/onboarding');
   };
@@ -48,10 +51,16 @@ export default function Data() {
           </View>
         )}
       </Section>
+      <Section title="When you delete something">
+        <T as="small" tone="soft">It is removed from this phone at once, with the names and answers that came only from it.{session ? ' Your hub and your other phones remove it when they next connect, and do not take it back from a phone that was away.' : ''} Tasks and expenses you accepted stay.</T>
+        <T as="small" tone="soft" style={{ marginTop: space.s }}>{session ? 'Copies remain in backups of the hub for about five weeks, on a phone that never connects again, and in part on a phone or hub with an older ORIVYN until it is updated. ' : ''}Backups and exports you saved yourself keep what was in them.</T>
+        <T as="small" tone="soft" style={{ marginTop: space.s }}>If you write in a note that was deleted on another device, your text is kept as a recovered text on this phone only, until you restore or discard it. Until then no backup or export includes it.</T>
+        <Button title="Recovered text" kind="plain" onPress={() => router.push('/drafts')} style={{ alignSelf: 'flex-start', paddingHorizontal: 0 }} />
+      </Section>
       <Section title="Delete">
         {session && (
           <>
-            <T as="small" tone="soft">Deletes the account on your hub with all its records and files. This phone keeps its copy.</T>
+            <T as="small" tone="soft">Deletes the account on your hub with all its records and files. This phone keeps its copy. Earlier backups of the hub still hold one until newer ones replace them, which takes about five weeks.</T>
             <Button title="Delete hub account" kind="danger" onPress={() => show('account')} style={{ marginTop: space.m }} />
             {open === 'account' && <View style={{ gap: space.m }}><Field label="Hub password" value={password} onChangeText={setPassword} secureTextEntry /><Button title="Delete the account for good" kind="danger" disabled={!password || !getHub()} onPress={async () => { if (await confirm('Delete the hub account?', 'All records and files on the hub are removed at once. Other devices are signed out.', 'Delete')) { await deleteHubAccount(password); success(); setOpen(null); setNote('The hub account and everything in it was deleted.'); } }} /></View>}
           </>

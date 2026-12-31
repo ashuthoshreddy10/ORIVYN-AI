@@ -1,0 +1,41 @@
+{
+ "part": "answers",
+ "label": "gemma4-e2b",
+ "date": "2026-12-27",
+ "result": {
+  "correct answers": {
+   "hit": 24,
+   "of": 24,
+   "share": 1
+  },
+  "of these, answered by the model itself": 24,
+  "of these, shown as a quoted passage": 0,
+  "wrong but marked as checked": 0,
+  "citations pointing at the right note": {
+   "hit": 24,
+   "of": 24,
+   "share": 1
+  },
+  "answers with a citation": {
+   "hit": 24,
+   "of": 24,
+   "share": 1
+  },
+  "claimed no answer, when nothing was saved": {
+   "hit": 8,
+   "of": 8,
+   "share": 1
+  },
+  "seconds per answer": {
+   "median": 5.3,
+   "p90": 6.7
+  },
+  "seconds to first word": 2.8,
+  "tokens per answer, estimated": {
+   "in": 236,
+   "out": 18
+  },
+  "wrong": []
+ },
+ "seconds": 90
+}

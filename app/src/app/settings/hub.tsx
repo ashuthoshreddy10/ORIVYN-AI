@@ -1,15 +1,17 @@
 import * as Device from 'expo-device';
+import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { isoDate, sayDate } from '@core/dates';
 import type { Account } from '@core/hub';
-import { checkHub, connectHub, disconnectHub, getHub, kick, saveSettings, useApp } from '@/lib/app';
+import { checkHub, connectHub, disconnectHub, getHub, getRepo, kick, moveHub, saveSettings, useApp } from '@/lib/app';
+import { useQuery } from '@/lib/hooks';
 import { space, useTheme } from '@/lib/theme';
-import { Button, Chips, confirm, Field, Notice, Row, Screen, Section, T, Toggle } from '@/ui/kit';
+import { Button, Chips, confirm, Field, Notice, problem, Row, Screen, Section, success, T, Toggle } from '@/ui/kit';
 
 const mb = (n: number) => (n < 1e6 ? `${Math.ceil(n / 1000)} KB` : `${(n / 1e6).toFixed(1)} MB`);
 export default function HubScreen() {
-  const { settings, session, online, status, lastSync, pending, working, syncError, signedOut } = useApp((s) => s);
+  const { settings, session, online, status, lastSync, pending, refused, working, syncError, signedOut } = useApp((s) => s);
   return (
     <Screen testID="hub" title="Hub and AI" keyboard>
       <Chips label="Where your data may go" value={settings.mode} onChange={(mode) => void saveSettings({ mode })} options={[{ value: 'auto', label: 'Phone and my hub' }, { value: 'device', label: 'This phone only' }]} />
@@ -22,11 +24,40 @@ export default function HubScreen() {
             {syncError && <Notice tone="due">{syncError}</Notice>}
             <Button title="Sync now" kind="quiet" busy={!!working} onPress={async () => { await checkHub(true); kick(0); }} style={{ marginTop: space.m }} />
           </Section>
+          {!online && !working && <Moved />}
+          {refused > 0 && <Refused n={refused} />}
           <AiPart key={`${online}${status?.allow_external_ai}`} />
           <Button title="Disconnect this phone" kind="danger" style={{ marginTop: space.xl }} onPress={async () => { if (await confirm('Disconnect from the hub?', `Your data stays on this phone and on the hub, but they stop syncing.${pending ? ` ${pending} changes have not reached the hub yet.` : ''}`, 'Disconnect')) await disconnectHub(); }} />
         </>
       ) : <Connect again={signedOut} />)}
     </Screen>
+  );
+}
+
+function Moved() {
+  const [url, setUrl] = useState(''), [busy, setBusy] = useState(false);
+  const go = async () => { setBusy(true); try { await moveHub(url); } catch (e) { problem(e, 'The hub was not found there'); } finally { setBusy(false); } };
+  return (
+    <Section title="Has the hub a new address?">
+      <T tone="soft">Home routers change addresses now and then. You stay signed in.</T>
+      <Field testID="hub-new-url" label="New address" value={url} onChangeText={setUrl} placeholder="192.168.1.20:8000" autoCapitalize="none" autoCorrect={false} keyboardType="url" />
+      <Button title="Use this address" kind="quiet" busy={busy} disabled={!url.trim()} onPress={go} style={{ marginTop: space.m }} />
+    </Section>
+  );
+}
+
+/** What did not get to the hub, so that nobody takes it for safe there. */
+function Refused({ n }: { n: number }) {
+  const router = useRouter();
+  const list = useQuery(async (r) => Promise.all((await r.refused()).slice(0, 20).map(async (x) => {
+    const row = await r.get(x.kind, x.id) as { title?: string; name?: string; merchant?: string; item_id?: string | null } | null, item = x.kind === 'item' ? x.id : row?.item_id;
+    return { ...x, item, title: row?.title || row?.merchant || (item && (await r.get('item', item))?.title) || row?.name || 'Untitled' };
+  })), ['item', 'task', 'expense', 'subscription'], [n]);
+  return (
+    <Section title="Not on your hub">
+      <Notice tone="due" action="Try again" onAction={() => void getRepo().sendRefused().then(() => kick(0), problem)}>{`${n} ${n === 1 ? 'record is' : 'records are'} not on your hub, or not with the last change. The reasons are below. What is on this phone stays as it is.`}</Notice>
+      {list?.map((x, i) => <Row key={`${x.kind}${x.id}`} first={!i} title={x.title} detail={`${x.kind}: ${x.reason}`} onPress={x.item ? () => router.push(`/item/${x.item}`) : undefined} />)}
+    </Section>
   );
 }
 
@@ -50,8 +81,40 @@ function AiPart() {
         {external && <Toggle title="Allow the outside provider" detail="Your hub is set up to use an AI service that is not on the hub itself. Nothing is sent to it unless you allow it." value={status.allow_external_ai} onChange={(v) => void allow(v)} />}
       </Section>
       {account && <Section title="Devices">{account.devices.map((d, i) => <Row key={d.id} first={!i} title={d.name} detail={d.current ? 'This phone' : `Last seen ${sayDate(d.last_seen_at.slice(0, 10), isoDate(new Date()))}`} right={d.current ? undefined : <Button title="Sign out" kind="plain" onPress={async () => { if (await confirm(`Sign out “${d.name}”?`, 'It keeps its own copy but can no longer sync.', 'Sign out')) { await getHub()?.request('DELETE', `/v1/me/devices/${d.id}`); setAccount(await getHub()!.account()); } }} />} />)}
-        <View style={{ borderTopWidth: 1, borderColor: t.line, paddingTop: space.s }}><T as="small" tone="soft">{`${account.stored_files} files, ${mb(account.stored_bytes)} stored on the hub, encrypted.`}</T></View></Section>}
+        <View style={{ borderTopWidth: 1, borderColor: t.line, paddingTop: space.s }}><T as="small" tone="soft">{`${account.stored_files} files, ${mb(account.stored_bytes)} stored on the hub, encrypted.`}</T>
+          {account.last_backup_at !== undefined && <T as="small" tone={backupOld(account.last_backup_at) ? 'due' : 'soft'} style={{ marginTop: space.xs }}>{account.last_backup_at ? `Last backup of the hub: ${sayDate(isoDate(new Date(account.last_backup_at)), isoDate(new Date()))}.` : 'The hub has not been backed up yet.'}</T>}
+        </View></Section>}
+      {account && <Password />}
     </>
+  );
+}
+
+const backupOld = (at: string | null) => !at || Date.now() - Date.parse(at) > 3 * 86_400_000;
+
+function Password() {
+  const [open, setOpen] = useState(false), [done, setDone] = useState(false), [now, setNow] = useState(''), [next, setNext] = useState(''), [again, setAgain] = useState(''), [error, setError] = useState<string | null>(null);
+  const close = () => { setOpen(false); setNow(''); setNext(''); setAgain(''); setError(null); };
+  const go = async () => {
+    if (next !== again) { setError('The two new passwords are not the same.'); return; }
+    setError(null);
+    try { await getHub()!.changePassword(now, next); close(); setDone(true); success(); } catch (e) { setError(e instanceof Error ? e.message : 'The hub could not be reached.'); }
+  };
+  return (
+    <Section title="Hub password">
+      <T as="small" tone="soft">Changing it signs out every other phone. This one stays signed in.</T>
+      {done && <Notice>The password was changed.</Notice>}
+      {!open ? <Button title="Change password" kind="quiet" onPress={() => { setDone(false); setOpen(true); }} style={{ marginTop: space.m }} /> : (
+        <>
+          <Field testID="password-now" label="Present password" value={now} onChangeText={setNow} secureTextEntry autoComplete="current-password" />
+          <Field testID="password-next" label="New password" value={next} onChangeText={setNext} secureTextEntry autoComplete="new-password" hint="At least 10 characters." />
+          <Field testID="password-again" label="New password once more" value={again} onChangeText={setAgain} secureTextEntry autoComplete="new-password" error={error} />
+          <View style={{ flexDirection: 'row', gap: space.m, marginTop: space.m }}>
+            <Button title="Cancel" kind="quiet" onPress={close} style={{ flex: 1 }} />
+            <Button title="Save" disabled={!now || next.length < 10 || !again} onPress={go} style={{ flex: 1 }} />
+          </View>
+        </>
+      )}
+    </Section>
   );
 }
 
@@ -64,7 +127,7 @@ function Connect({ again }: { again: boolean }) {
       <View style={{ marginTop: space.s }}><Chips value={path} onChange={setPath} options={[{ value: 'login', label: 'Sign in' }, { value: 'register', label: 'Create an account' }]} /></View>
       <Field testID="hub-url" label="Hub address" value={url} onChangeText={setUrl} placeholder="192.168.1.20:8000" autoCapitalize="none" autoCorrect={false} keyboardType="url" hint="Your own network may use a plain address. Anything on the internet needs https." />
       <Field testID="hub-email" label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" keyboardType="email-address" />
-      <Field testID="hub-password" label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete={path === 'login' ? 'current-password' : 'new-password'} hint={path === 'register' ? 'At least 10 characters. It is only used for this hub.' : undefined} error={error} />
+      <Field testID="hub-password" label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete={path === 'login' ? 'current-password' : 'new-password'} hint={path === 'register' ? 'At least 10 characters. It is only used for this hub.' : 'Forgotten? It can be set anew on the hub\u2019s computer.'} error={error} />
       <Button title={path === 'login' ? 'Sign in' : 'Create account'} disabled={!url.trim() || !email.trim() || !password} onPress={go} style={{ marginTop: space.l }} />
       <T as="small" tone="faint" style={{ marginTop: space.m }}>Everything saved on this phone will be copied to the hub.</T>
     </Section>

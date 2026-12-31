@@ -30,7 +30,7 @@ export async function completeTask(repo: Repo, id: string, now: Date = new Date(
     const series = t.series_id ?? t.id, first = (await tx.get('task', series))?.due_date ?? t.due_date;
     const due = nextDue(t.due_date, t.recurrence, isoDate(now), Number(first.slice(8)));
     const shift = fromIso(due).getTime() - fromIso(t.due_date).getTime();
-    await tx.put('task', derivedId('task', series, due), {
+    await tx.put('task', await tx.freshId('task', series, due), {
       title: t.title, notes: t.notes, priority: t.priority, category: t.category, item_id: t.item_id, recurrence: t.recurrence,
       due_date: due, due_time: t.due_time, remind_at: t.remind_at ? t.remind_at + shift : null, done_at: null, series_id: series, created_at: now.getTime(),
     });
@@ -49,13 +49,17 @@ export async function reopenTask(repo: Repo, id: string): Promise<void> {
   });
 }
 
-export interface Reminder { key: string; at: number; title: string; body: string; route: string }
+export interface Reminder {
+  key: string; at: number; /** Worded for the moment it arrives. */ title: string; body: string; route: string;
+  /** The same, worded for someone looking ahead at `now`. */ ahead: { title: string; detail: string };
+}
 /** The complete set of notifications that should be scheduled now. The app diffs this against the system's list. */
 export function planReminders(tasks: Task[], subs: Subscription[], now: Date, limit = 60): Reminder[] {
   const today = isoDate(now), out: Reminder[] = [];
   for (const t of tasks) {
     if (t.remind_at && !t.done_at && t.remind_at > now.getTime()) {
-      out.push({ key: `task:${t.id}`, at: t.remind_at, title: t.title, body: t.due_date ? `Due ${sayDate(t.due_date, isoDate(new Date(t.remind_at)))}${t.due_time ? ` at ${t.due_time}` : ''}` : 'Reminder', route: `/task/${t.id}` });
+      out.push({ key: `task:${t.id}`, at: t.remind_at, title: t.title, body: t.due_date ? `Due ${sayDate(t.due_date, isoDate(new Date(t.remind_at)))}${t.due_time ? ` at ${t.due_time}` : ''}` : 'Reminder', route: `/task/${t.id}`,
+        ahead: { title: t.title, detail: t.due_date ? `Due ${sayDate(t.due_date, today)}${t.due_time ? ` at ${t.due_time}` : ''}` : '' } });
     }
   }
   for (const s of subs) {
@@ -64,15 +68,19 @@ export function planReminders(tasks: Task[], subs: Subscription[], now: Date, li
     let at = fromIso(addDays(renews, -s.remind_days!), '09:00').getTime();
     let date = renews;
     if (at <= now.getTime()) { date = nextRenewal({ ...s, next_renewal: s.next_renewal }, addDays(renews, 1))!; at = fromIso(addDays(date, -s.remind_days!), '09:00').getTime(); }
-    if (at > now.getTime()) out.push({ key: `sub:${s.id}:${date}`, at, title: `${s.name} renews ${sayDate(date, isoDate(new Date(at)))}`, body: formatMoney(s.amount_minor, s.currency), route: '/money' });
+    if (at > now.getTime()) out.push({ key: `sub:${s.id}:${date}`, at, title: `${s.name} renews ${sayDate(date, isoDate(new Date(at)))}`, body: formatMoney(s.amount_minor, s.currency), route: '/money',
+      ahead: { title: s.name, detail: `Renews ${sayDate(date, today)}, ${formatMoney(s.amount_minor, s.currency)}` } });
   }
   return out.sort((a, b) => a.at - b.at).slice(0, limit); // iOS keeps at most 64 pending notifications
 }
 
 /** Apply a suggestion the user approved. Nothing the AI finds reaches tasks or money any other way. */
 export async function acceptSuggestion(repo: Repo, s: Suggestion, edits: Record<string, unknown> = {}, remindAt: number | null = null): Promise<string> {
-  const id = derivedId('accepted', s.id);
+  let id = '';
   await repo.tx(async (tx) => {
+    const now = await tx.get('suggestion', s.id);
+    id = tx.idsOf(derivedId('accepted', now?.id ?? s.id))[0]!; // the suggestion may have a sealed id by now
+    if (now?.state === 'accepted') return; // what was made of it before the ids were sealed has another id
     const p = { ...s.payload, ...edits } as never;
     if (s.type === 'task') await tx.put('task', id, { notes: '', priority: 0, category: '', ...(p as object), item_id: s.item_id, remind_at: remindAt });
     else if (s.type === 'expense') {

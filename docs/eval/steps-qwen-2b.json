@@ -1,0 +1,127 @@
+{
+ "part": "steps",
+ "label": "qwen-2b",
+ "correct": "10 of 11",
+ "of these quoted": 4,
+ "said nothing is saved, rightly": "2 of 2",
+ "median s": 19.1,
+ "rows": [
+  {
+   "q": "When are the piano lessons and when is the swimming course?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "grounded",
+   "s": 18.6,
+   "answer": "The piano lessons are on Tuesdays at 16:00.\nThe swimming course is on Thursdays at 15:30.\n[1][2]"
+  },
+  {
+   "q": "Which plumber can start earlier, Bright Pipes or Aqua Nord?",
+   "none": false,
+   "ok": true,
+   "quoted": true,
+   "state": "data",
+   "s": 25.8,
+   "answer": "I found no clear answer. The closest things you saved:\n- “Bright Pipes quoted 480 euros for moving the kitchen sink. They can start on 12 January.” [1]\n- “Aqua Nord wants 430 euros for the kitchen sink but is only free from 2 February.” [2]"
+  },
+  {
+   "q": "Compare the quotes of Bright Pipes and Aqua Nord for the sink",
+   "none": false,
+   "ok": true,
+   "quoted": true,
+   "state": "data",
+   "s": 26.6,
+   "answer": "I found no clear answer. The closest things you saved:\n- “Bright Pipes quoted 480 euros for moving the kitchen sink. They can start on 12 January.” [1]\n- “Aqua Nord wants 430 euros for the kitchen sink but is only free from 2 February.” [2]"
+  },
+  {
+   "q": "Where does Jonas live and where does Mira live?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "grounded",
+   "s": 18.2,
+   "answer": "Jonas lives in Porto, and Mira lives in Graz. [1][2]"
+  },
+  {
+   "q": "Which of the two flats has a lift, and how big is it?",
+   "none": false,
+   "ok": false,
+   "quoted": false,
+   "state": "grounded",
+   "s": 20,
+   "answer": "The canal flat has a lift, while the flat in Weber Street does not.\n\n[2]\n\nI found nothing you've saved about: How big is the lift?"
+  },
+  {
+   "q": "What is the difference between the rent in Weber Street and at the canal?",
+   "none": false,
+   "ok": true,
+   "quoted": true,
+   "state": "data",
+   "s": 28.1,
+   "answer": "I found no clear answer. The closest things you saved:\n- “The flat in Weber Street has 74 square metres and the rent is 1,150 euros. No lift.” [1]\n- “The canal flat is 68 square metres, rent 1,040 euros, third floor with a lift.” [2]"
+  },
+  {
+   "q": "Who serviced the boiler and when did the chimney sweep come?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "unverified",
+   "s": 16.7,
+   "answer": "The boiler was serviced by Mr Osei, and the chimney sweep came on 9 September [1]."
+  },
+  {
+   "q": "What does a piano lesson cost and what does the swimming course cost?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "grounded",
+   "s": 18.4,
+   "answer": "A piano lesson costs 28 euros, and the swimming course costs 95 euros for ten weeks [1][2]."
+  },
+  {
+   "q": "Who serviced the boiler and who painted the hallway?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "grounded",
+   "s": 13,
+   "answer": "The boiler was serviced by Mr Osei on 3 November. [1]\n\nI found nothing you've saved about: Who painted the hallway?"
+  },
+  {
+   "q": "Is the flat in Weber Street bigger or the canal flat, and which is cheaper?",
+   "none": false,
+   "ok": true,
+   "quoted": true,
+   "state": "data",
+   "s": 29.9,
+   "answer": "I found no clear answer. The closest things you saved:\n- “The flat in Weber Street has 74 square metres and the rent is 1,150 euros. No lift.” [1]\n- “The canal flat is 68 square metres, rent 1,040 euros, third floor with a lift.” [2]\n\nI found nothing you've saved about: What is the name of the flat in Weber Street?"
+  },
+  {
+   "q": "What does the piano lesson cost compared to the guitar lesson?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "grounded",
+   "s": 19.1,
+   "answer": "The cost of the piano lesson is 28 euros. [1]\n\nI found nothing you've saved about: What is the cost of the guitar lesson? How does the cost of the piano lesson compare to the cost of the guitar lesson?"
+  },
+  {
+   "q": "When is the dentist appointment and what did the vet charge?",
+   "none": true,
+   "ok": true,
+   "quoted": false,
+   "state": "no_evidence",
+   "s": 17.5,
+   "answer": "I couldn't find anything you've saved about that."
+  },
+  {
+   "q": "Compare the prices of the two sofas",
+   "none": true,
+   "ok": true,
+   "quoted": false,
+   "state": "no_evidence",
+   "s": 19.9,
+   "answer": "I couldn't find anything you've saved about that."
+  }
+ ]
+}

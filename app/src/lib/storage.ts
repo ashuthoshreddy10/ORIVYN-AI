@@ -5,9 +5,10 @@ import * as SQLite from 'expo-sqlite';
 import { getRandomBytes } from 'expo-crypto';
 import { migrate, type Db, type Param } from '@core/db';
 import type { Session } from '@core/hub';
+import type { Vault } from '@core/repo';
 import type { Files } from '@core/sync';
 
-const KEY = 'orivyn.db.key', SESSION = 'orivyn.session';
+const KEY = 'orivyn.db.key', SESSION = 'orivyn.session', IDS = 'orivyn.ids';
 const options: SecureStore.SecureStoreOptions = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY };
 
 export async function openDb(): Promise<Db> {
@@ -33,6 +34,12 @@ export async function openDb(): Promise<Db> {
 export const loadSession = async (): Promise<Session | null> => { const s = await SecureStore.getItemAsync(SESSION, options); return s ? (JSON.parse(s) as Session) : null; };
 export const saveSession = (s: Session | null): Promise<void> => (s ? SecureStore.setItemAsync(SESSION, JSON.stringify(s), options) : SecureStore.deleteItemAsync(SESSION, options));
 
+/** The account's keys for calculated ids (core/ids.ts). They stay out of the database, and out of the phone's own backups. */
+export const idVault: Vault = {
+  load: async () => JSON.parse((await SecureStore.getItemAsync(IDS, options)) ?? '[]') as string[],
+  save: (keys) => (keys.length ? SecureStore.setItemAsync(IDS, JSON.stringify(keys), options) : SecureStore.deleteItemAsync(IDS, options)),
+};
+
 const folder = (name: string) => { const d = new Directory(Paths.document, name); if (!d.exists) d.create({ intermediates: true, idempotent: true }); return d; };
 export const filesDir = () => folder('files');
 export const modelsDir = () => folder('models');
@@ -49,6 +56,12 @@ export const extensionOf = (name: string, fallback = 'bin'): string => /\.([a-z0
 /** Pickers, the camera and the recorder leave a copy in the app's cache. Files outside the cache belong to the user and stay. */
 export function dropCopy(uri: string): void {
   try { const f = new File(uri); if (f.uri.startsWith(Paths.cache.uri) && f.exists) f.delete(); } catch { /* the system clears the cache in time */ }
+}
+/** iOS copies a file that is opened with ORIVYN into an "Inbox" folder. Only such a copy may be read and then deleted. */
+export function openedFile(url: string): File | null {
+  if (!/^file:.*\/(Documents|tmp)\/[^/]*Inbox\/[^/]+$/.test(url)) return null;
+  const f = new File(url);
+  return f.exists ? f : null;
 }
 /** For a wipe: nothing the app ever put in its cache may stay behind. */
 export function clearCache(): void { for (const x of new Directory(Paths.cache).list()) { try { x.delete(); } catch { /* in use by the system */ } } }

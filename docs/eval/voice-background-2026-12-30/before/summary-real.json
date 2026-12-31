@@ -1,0 +1,15 @@
+{
+ "real": {
+  "hours": 17.42,
+  "sessions": 8,
+  "wakes": 9,
+  "utterances": 217,
+  "with words": 217,
+  "questions": 17,
+  "blocked": 17,
+  "done: A, answers and reading": 199,
+  "done: B, C or outside": 0,
+  "records changed": 0,
+  "longest": 600
+ }
+}

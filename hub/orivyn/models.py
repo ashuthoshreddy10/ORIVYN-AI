@@ -15,8 +15,10 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     func,
@@ -43,8 +45,10 @@ class User(Base):
     id: Mapped[uuid.UUID] = _pk()
     email: Mapped[str] = mapped_column(String(254), unique=True)
     password_hash: Mapped[str] = mapped_column(String(255))
-    seq: Mapped[int] = mapped_column(BigInteger, server_default="0", default=0)
+    seq: Mapped[int] = mapped_column("sync_seq", BigInteger, server_default="0", default=0)  # the name in the database keeps an older worker out, see 0004
     allow_external_ai: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
+    # Sealed, see ids.py. Once they are there, no id that is calculated without a key is taken any more.
+    id_keys: Mapped[bytes | None] = mapped_column(LargeBinary)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -54,7 +58,7 @@ class Device(Base):
     user_id: Mapped[uuid.UUID] = _user_fk()
     name: Mapped[str] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_seen_at: Mapped[datetime] = mapped_column("seen_at", DateTime(timezone=True), server_default=func.now())  # as above, for an older server
     __table_args__ = (Index("ix_devices_user", "user_id"),)
 
 
@@ -204,6 +208,8 @@ class Fact(Synced, Base):
 
 class Entity(Synced, Base):
     __tablename__ = "entities"
+    # Phones calculate the id from the name, so two accounts may have the same one: only here the account is part of the key.
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     name: Mapped[str] = mapped_column(String(200), server_default="")
     type: Mapped[str] = mapped_column(String(12), server_default="topic")
 
@@ -211,9 +217,12 @@ class Entity(Synced, Base):
 class Mention(Synced, Base):
     __tablename__ = "mentions"
     item_id: Mapped[uuid.UUID] = _item_fk()
-    entity_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("entities.id", ondelete="CASCADE"), index=True)
+    entity_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), index=True)
     origin: Mapped[str] = mapped_column(String(8), server_default="llm")
+    __table_args__ = (
+        ForeignKeyConstraint(["entity_id", "user_id"], ["entities.id", "entities.user_id"], name="mentions_entity_id_fkey", ondelete="CASCADE"),
+        Index("ix_mentions_pull", "user_id", "seq"),
+    )
 
 
 class Task(Synced, Base):

@@ -1,0 +1,316 @@
+{
+ "part": "indic",
+ "label": "qwen-2b",
+ "correct": "22 of 26",
+ "of these quoted": 15,
+ "said nothing is saved, rightly": "6 of 8",
+ "median s": 10.6,
+ "rows": [
+  {
+   "q": "ఇంటి అద్దె ఎంత?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "grounded",
+   "s": 13.9,
+   "answer": "ఇంటి అద్దె నెలకు 12,000 రూపాయలు. [1]"
+  },
+  {
+   "q": "కార్తీక్ చదువు గురించి టీచర్ ఏమి చెప్పారు?",
+   "none": false,
+   "ok": true,
+   "quoted": true,
+   "state": "data",
+   "s": 22.2,
+   "answer": "I found no clear answer. The closest things you saved:\n- “అనిత టీచర్ చెప్పారు: కార్తీక్ లెక్కల్లో వెనకబడ్డాడు కానీ సైన్స్ బాగా చేస్తున్నాడు. వార్షిక పరీక్షలు మార్చి 10న మొదలవుతాయి.” [1]"
+  },
+  {
+   "q": "వాహనం మరమ్మత్తుకు ఎంత ఖర్చు అయింది?",
+   "none": false,
+   "ok": false,
+   "quoted": true,
+   "state": "data",
+   "s": 0,
+   "answer": "No expenses are recorded for this month."
+  },
+  {
+   "q": "అమ్మ మందులు ఎప్పుడు వేసుకోవాలి?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "grounded",
+   "s": 31.8,
+   "answer": "డాక్టర్ సునీత అమ్మకు రక్తపోటు మాత్రలు రాసిచ్చారు, ఉదయం ఒకటి, రాత్రి ఒకటి భోజనం తర్వాత వేసుకోవాలి [1]. మళ్ళీ మూడు వారాల తర్వాత రమ్మన్నారు [1]."
+  },
+  {
+   "q": "చింతపండు అన్నం ఎలా చేయాలి?",
+   "none": false,
+   "ok": true,
+   "quoted": true,
+   "state": "data",
+   "s": 12.4,
+   "answer": "I found no clear answer. The closest things you saved:\n- “అమ్మమ్మ పులిహోర: చింతపండు గుజ్జు, పసుపు, ఆవాలు, శనగపప్పు, పల్లీలు, కరివేపాకు. అన్నం చల్లారిన తర్వాతే కలపాలి.” [1]"
+  },
+  {
+   "q": "లక్ష్మి వివాహం ఎక్కడ జరుగుతుంది?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "grounded",
+   "s": 8.9,
+   "answer": "లక్ష్మి వివాహం విజయవాడలో జరుగుతుంది. [1]"
+  },
+  {
+   "q": "లోన్ కోసం ఏ కాగితాలు కావాలి?",
+   "none": false,
+   "ok": true,
+   "quoted": true,
+   "state": "data",
+   "s": 12.7,
+   "answer": "I found no clear answer. The closest things you saved:\n- “బ్యాంకు మేనేజర్ చెప్పిన ప్రకారం ఇంటి రుణం వడ్డీ 8.5 శాతం. ఆధార్, పాన్ కార్డు, మూడు నెలల జీతం స్లిప్పులు తీసుకెళ్ళాలి.” [1]"
+  },
+  {
+   "q": "నా బస్సు ఎన్ని గంటలకు?",
+   "none": false,
+   "ok": false,
+   "quoted": false,
+   "state": "no_evidence",
+   "s": 35.8,
+   "answer": "I couldn't find anything you've saved about that."
+  },
+  {
+   "q": "दुकान का किराया कब तक देना है?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "grounded",
+   "s": 6.4,
+   "answer": "दुकान के मालिक शर्मा जी से बात हुई और कहा गया कि हर महीने की 7 तारीख तक देना है [1]."
+  },
+  {
+   "q": "వైఫై ఎవరు పెడతారు?",
+   "none": false,
+   "ok": true,
+   "quoted": true,
+   "state": "data",
+   "s": 12.6,
+   "answer": "I found no clear answer. The closest things you saved:\n- “కొత్త ఇంటర్నెట్ కనెక్షన్ మంగళవారం పెడతారు. నెలకు 599 రూపాయలు. టెక్నీషియన్ పేరు వెంకట్.” [1]"
+  },
+  {
+   "q": "ఈసారి ధాన్యం ఎన్ని బస్తాలు వచ్చింది?",
+   "none": false,
+   "ok": true,
+   "quoted": true,
+   "state": "data",
+   "s": 27,
+   "answer": "I found no clear answer. The closest things you saved:\n- “నాన్న పొలంలో వరి కోతలు పూర్తయ్యాయి. 42 బస్తాలు వచ్చాయి. ట్రాక్టర్ అద్దెకు గంటకు 900 రూపాయలు ఇచ్చాం.” [1]"
+  },
+  {
+   "q": "दाँतों के इलाज में कितना पैसा लगेगा?",
+   "none": false,
+   "ok": true,
+   "quoted": true,
+   "state": "data",
+   "s": 13.6,
+   "answer": "I found no clear answer. The closest things you saved:\n- “डॉक्टर मेहता ने कहा कि दो दाँतों में कीड़ा लगा है। अगली बार 20 जनवरी को शाम 4 बजे जाना है। भराई का खर्च 2,500 रुपये होगा।” [1]"
+  },
+  {
+   "q": "बच्ची की स्कूल फीस कितनी है?",
+   "none": false,
+   "ok": true,
+   "quoted": true,
+   "state": "data",
+   "s": 13.5,
+   "answer": "I found no clear answer. The closest things you saved:\n- “रिया की फीस 15,600 रुपये है और 31 दिसंबर तक जमा करनी है। नई वर्दी के लिए दर्ज़ी को नाप देना है।” [1]"
+  },
+  {
+   "q": "रेफ्रिजरेटर का बिल कहाँ रखा है?",
+   "none": false,
+   "ok": true,
+   "quoted": true,
+   "state": "data",
+   "s": 11.1,
+   "answer": "I found no clear answer. The closest things you saved:\n- “फ्रिज 24,990 रुपये में खरीदा। वारंटी दो साल की है और कंप्रेसर पर दस साल की। बिल अलमारी की ऊपर वाली दराज में है।” [1]"
+  },
+  {
+   "q": "दादी की दाल में तड़का किसका लगता है?",
+   "none": false,
+   "ok": true,
+   "quoted": true,
+   "state": "data",
+   "s": 13.3,
+   "answer": "I found no clear answer. The closest things you saved:\n- “दादी की दाल: रात भर भिगोना, धीमी आँच पर दो घंटे पकाना, आखिर में घी, हींग और सूखी लाल मिर्च का तड़का।” [1]"
+  },
+  {
+   "q": "मेरी रेल का समय क्या है?",
+   "none": false,
+   "ok": false,
+   "quoted": false,
+   "state": "no_evidence",
+   "s": 19.4,
+   "answer": "I couldn't find anything you've saved about that."
+  },
+  {
+   "q": "बजट कौन बना रहा है?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "grounded",
+   "s": 6.6,
+   "answer": "बजट बना रहा है अमित, जो कि दफ़्तर की बैठक में तय हुआ है [1]."
+  },
+  {
+   "q": "सिलेंडर कब आएगा?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "grounded",
+   "s": 4.2,
+   "answer": "गैस सिलेंडर गुरुवार को आएगा [1]."
+  },
+  {
+   "q": "पौधों को कितनी बार पानी देना है?",
+   "none": false,
+   "ok": true,
+   "quoted": true,
+   "state": "data",
+   "s": 8.2,
+   "answer": "I found no clear answer. The closest things you saved:\n- “माली ने गुलाब की छँटाई की और नींबू का पेड़ लगाया। गमलों में हफ्ते में दो बार पानी देना है।” [1]"
+  },
+  {
+   "q": "गाड़ी की पॉलिसी कब खत्म होगी?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "grounded",
+   "s": 10.1,
+   "answer": "गाड़ी की पॉलिसी 3 मार्च को खत्म होगी, जो बीमा का समय था [1]."
+  },
+  {
+   "q": "How much is the rent for the house?",
+   "none": false,
+   "ok": true,
+   "quoted": true,
+   "state": "data",
+   "s": 9.2,
+   "answer": "I found no clear answer. The closest things you saved:\n- “ఇంటి యజమాని రమేష్ గారితో మాట్లాడాను. నెలకు అద్దె 12,000 రూపాయలు. ప్రతి నెల 5వ తేదీ లోపు కట్టాలి. రెండు నెలల అడ్వాన్స్ ఇచ్చాను.” [1]"
+  },
+  {
+   "q": "When does the bus to Tirupati leave?",
+   "none": false,
+   "ok": true,
+   "quoted": true,
+   "state": "data",
+   "s": 8.8,
+   "answer": "I found no clear answer. The closest things you saved:\n- “తిరుపతికి బస్సు శుక్రవారం రాత్రి 9:30కి ఎంజీబీఎస్ నుండి బయలుదేరుతుంది. టికెట్ ధర 850 రూపాయలు. సీటు నంబర్ 14.” [1]"
+  },
+  {
+   "q": "What did the bike mechanic charge?",
+   "none": false,
+   "ok": true,
+   "quoted": true,
+   "state": "data",
+   "s": 7.4,
+   "answer": "I found no clear answer. The closest things you saved:\n- “బండి బ్రేకులు మార్చారు, ఇంజిన్ ఆయిల్ పోశారు. మెకానిక్ శ్రీను 1,450 రూపాయలు తీసుకున్నాడు. తర్వాతి సర్వీసింగ్ 3000 కిలోమీటర్ల తర్వాత.” [1]"
+  },
+  {
+   "q": "When does the car insurance run out?",
+   "none": false,
+   "ok": true,
+   "quoted": true,
+   "state": "data",
+   "s": 5.5,
+   "answer": "I found no clear answer. The closest things you saved:\n- “कार का बीमा 3 मार्च को खत्म होगा। पिछले साल 9,200 रुपये दिए थे। एजेंट राकेश ने छूट दिलाने का वादा किया।” [1]"
+  },
+  {
+   "q": "Where is the receipt for the fridge?",
+   "none": false,
+   "ok": false,
+   "quoted": true,
+   "state": "data",
+   "s": 7.3,
+   "answer": "I found no clear answer. The closest things you saved:\n- “फ्रिज 24,990 रुपये में खरीदा। वारंटी दो साल की है और कंप्रेसर पर दस साल की। बिल अलमारी की ऊपर वाली दराज में है।” [1]"
+  },
+  {
+   "q": "What is Grandma's lentil recipe?",
+   "none": false,
+   "ok": true,
+   "quoted": true,
+   "state": "data",
+   "s": 15.4,
+   "answer": "I found no clear answer. The closest things you saved:\n- “दादी की दाल: रात भर भिगोना, धीमी आँच पर दो घंटे पकाना, आखिर में घी, हींग और सूखी लाल मिर्च का तड़का।” [1]"
+  },
+  {
+   "q": "పాస్‌పోర్ట్ ఎప్పుడు ముగుస్తుంది?",
+   "none": true,
+   "ok": true,
+   "quoted": false,
+   "state": "no_evidence",
+   "s": 9.2,
+   "answer": "I couldn't find anything you've saved about that."
+  },
+  {
+   "q": "కుక్కకు టీకా ఎప్పుడు వేయించాలి?",
+   "none": true,
+   "ok": true,
+   "quoted": false,
+   "state": "no_evidence",
+   "s": 7.4,
+   "answer": "I couldn't find anything you've saved about that."
+  },
+  {
+   "q": "ప్లంబర్ ఎంత తీసుకున్నాడు?",
+   "none": true,
+   "ok": true,
+   "quoted": false,
+   "state": "no_evidence",
+   "s": 10.6,
+   "answer": "I couldn't find anything you've saved about that."
+  },
+  {
+   "q": "पासपोर्ट कब खत्म होगा?",
+   "none": true,
+   "ok": true,
+   "quoted": false,
+   "state": "no_evidence",
+   "s": 12.6,
+   "answer": "I couldn't find anything you've saved about that."
+  },
+  {
+   "q": "పాల బిల్లు ఎంత?",
+   "none": true,
+   "ok": false,
+   "quoted": true,
+   "state": "data",
+   "s": 13.1,
+   "answer": "I found no clear answer. The closest things you saved:\n- “ఇంటి యజమాని రమేష్ గారితో మాట్లాడాను. నెలకు అద్దె 12,000 రూపాయలు. ప్రతి నెల 5వ తేదీ లోపు కట్టాలి. రెండు నెలల అడ్వాన్స్ ఇచ్చాను.” [3]"
+  },
+  {
+   "q": "बिजली का बिल कितना आया?",
+   "none": true,
+   "ok": true,
+   "quoted": false,
+   "state": "no_evidence",
+   "s": 9.4,
+   "answer": "I couldn't find anything you've saved about that."
+  },
+  {
+   "q": "कुत्ते को टीका कब लगेगा?",
+   "none": true,
+   "ok": true,
+   "quoted": false,
+   "state": "no_evidence",
+   "s": 7.2,
+   "answer": "I couldn't find anything you've saved about that."
+  },
+  {
+   "q": "नल ठीक करने वाले ने कितना लिया?",
+   "none": true,
+   "ok": false,
+   "quoted": true,
+   "state": "data",
+   "s": 7.9,
+   "answer": "I found no clear answer. The closest things you saved:\n- “బండి బ్రేకులు మార్చారు, ఇంజిన్ ఆయిల్ పోశారు. మెకానిక్ శ్రీను 1,450 రూపాయలు తీసుకున్నాడు. తర్వాతి సర్వీసింగ్ 3000 కిలోమీటర్ల తర్వాత.” [3]"
+  }
+ ]
+}

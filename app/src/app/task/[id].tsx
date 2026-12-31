@@ -2,16 +2,16 @@ import * as Calendar from 'expo-calendar';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { CalendarPlus, Trash2 } from 'lucide-react-native';
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Linking, Platform, View } from 'react-native';
 import { addDays, fromIso, isoDate } from '@core/dates';
-import type { Recurrence, Task } from '@core/schema';
+import { TASK_TOPICS, type Recurrence, type Task } from '@core/schema';
 import { completeTask, defaultReminder, reopenTask } from '@core/tasks';
 import { getRepo } from '@/lib/app';
 import { useQuery } from '@/lib/hooks';
 import { askForNotifications } from '@/lib/notify';
 import { space } from '@/lib/theme';
 import { Button, Chips, confirm, Field, IconButton, Notice, problem, Screen, Section, success, T } from '@/ui/kit';
-import { DateField, ItemRow, TimeField, when } from '@/ui/parts';
+import { cap, DateField, ItemRow, TimeField, when } from '@/ui/parts';
 import native from '@native';
 
 export default function TaskScreen() {
@@ -37,13 +37,17 @@ function TaskForm({ task }: { task: Task }) {
   const remindAt = at(remind), past = remindAt !== null && remindAt <= now.getTime();
   const save = async () => {
     if (remindAt && !past) await askForNotifications();
-    await getRepo().put('task', task.id, { title: f.title.trim(), notes: f.notes, priority: f.priority, due_date: f.due_date, due_time: f.due_date ? f.due_time : null, recurrence: f.due_date ? f.recurrence : null, remind_at: past ? null : remindAt });
+    await getRepo().put('task', task.id, { title: f.title.trim(), notes: f.notes, priority: f.priority, category: f.category ?? '', due_date: f.due_date, due_time: f.due_date ? f.due_time : null, recurrence: f.due_date ? f.recurrence : null, remind_at: past ? null : remindAt });
     success(); router.back();
   };
   const toCalendar = async () => {
     if (!f.due_date) return;
     const start = fromIso(f.due_date, f.due_time ?? '00:00');
-    try { await Calendar.getDefaultCalendarSync().addEventWithForm({ title: f.title, startDate: start, endDate: f.due_time ? new Date(start.getTime() + 1_800_000) : start, allDay: !f.due_time, notes: f.notes }); } catch (e) { problem(e, 'The calendar app did not open'); }
+    try {
+      // Android opens the calendar app; iOS shows its own form inside this app and asks once, for adding only.
+      if (Platform.OS === 'ios' && !(await Calendar.requestCalendarPermissions(true)).granted) return void Linking.openSettings();
+      await Calendar.getDefaultCalendarSync().addEventWithForm({ title: f.title, startDate: start, endDate: f.due_time ? new Date(start.getTime() + 1_800_000) : start, allDay: !f.due_time, notes: f.notes });
+    } catch (e) { problem(e, 'The calendar did not open'); }
   };
   return (
     <Screen testID="task" title="Task" keyboard right={<>
@@ -63,6 +67,7 @@ function TaskForm({ task }: { task: Task }) {
         </>
       )}
       <Chips label="Priority" value={f.priority} onChange={(priority) => edit({ priority })} options={[{ value: 0, label: 'Normal' }, { value: 1, label: 'Medium' }, { value: 2, label: 'High' }]} />
+      <Chips label="Topic" value={f.category ?? ''} onChange={(category) => edit({ category: category === f.category ? '' : category })} options={TASK_TOPICS.map((c) => ({ value: c, label: cap(c) }))} />
       <Field label="Notes" value={f.notes ?? ''} onChangeText={(notes) => edit({ notes })} multiline />
       {source && <Section title="Comes from"><ItemRow item={source} first /></Section>}
       {!!history?.length && <Section title="History">{history.map((h) => <T key={h.id} as="small" tone="soft" style={{ marginTop: 6 }}>{`Done ${isoDate(new Date(h.done_at!))}${h.due_date ? `, was due ${h.due_date}` : ''}`}</T>)}</Section>}

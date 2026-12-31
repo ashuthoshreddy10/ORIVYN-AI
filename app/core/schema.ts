@@ -82,6 +82,8 @@ export interface Fact extends Row {
 export type EntityType = 'person' | 'org' | 'place' | 'topic';
 export interface Entity extends Row { name: string; type: EntityType }
 export interface Mention extends Row { item_id: string; entity_id: string; origin: Origin }
+/** Topics for tasks. All of them are also topics of saved items, so one filter fits both. */
+export const TASK_TOPICS = ['home', 'work', 'personal', 'health', 'finance', 'education', 'travel'];
 export type Recurrence = 'daily' | 'weekdays' | 'weekly' | 'monthly' | 'yearly';
 export interface Task extends Row {
   item_id: string | null; title: string; notes: string; priority: number; category: string; due_date: string | null; due_time: string | null;
@@ -97,6 +99,8 @@ export interface Subscription extends Row {
 }
 export interface Conversation extends Row { title: string; updated_at: number | null }
 export interface Citation { n: number; kind: Kind; id: string; item_id: string | null; label: string; page: number | null; t0: number | null; quote: string }
+/** The notes whose words an answer repeats. One that only names an accepted task, which outlives its note, does not count. */
+export const quotedItems = (citations: unknown): string[] => (Array.isArray(citations) ? (citations as Citation[]) : []).filter((c) => c.item_id && (c.kind === 'item' || c.kind === 'chunk')).map((c) => c.item_id!);
 export type AnswerState = 'grounded' | 'unverified' | 'no_evidence' | 'data' | 'action' | 'error';
 export interface Message extends Row {
   conversation_id: string; role: 'user' | 'assistant'; content: string; citations: Citation[] | null; engine: string | null; state: AnswerState | null;

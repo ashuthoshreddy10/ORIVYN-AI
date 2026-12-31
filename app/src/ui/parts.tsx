@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { addDays, addMonths, findTime, fromIso, isoDate, sayDate } from '@core/dates';
 import { formatMoney } from '@core/money';
-import type { Item, ItemKind, Suggestion, Task } from '@core/schema';
+import type { EntityType, Item, ItemKind, Suggestion, Task } from '@core/schema';
 import { acceptSuggestion, completeTask, defaultReminder, dismissSuggestion, isOverdue, reopenTask } from '@core/tasks';
 import { getRepo, useApp } from '@/lib/app';
 import { askForNotifications } from '@/lib/notify';
@@ -14,9 +14,12 @@ import { Button, Chips, Field, IconButton, Mark, Row, success, T, tap } from './
 export const KIND: Record<ItemKind, { icon: LucideIcon; name: string }> = {
   note: { icon: StickyNote, name: 'Note' }, voice: { icon: AudioLines, name: 'Recording' }, photo: { icon: ImageIcon, name: 'Photo' }, document: { icon: FileText, name: 'Document' }, link: { icon: Link2, name: 'Link' },
 };
+export const ENTITY: Record<EntityType, string> = { person: 'Person', org: 'Organisation', place: 'Place', topic: 'Topic' };
 export const CATEGORY = ['invoice', 'receipt', 'contract', 'meeting', 'travel', 'health', 'education', 'work', 'finance', 'home', 'personal', 'reference', 'other'];
 export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export const when = (ms: number) => sayDate(isoDate(new Date(ms)), isoDate(new Date()));
+/** The time of day, written like the due times of tasks. */
+export const hhmm = (ms: number) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 export const clock = (ms: number) => { const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(s % 60).padStart(2, '0')}`; };
 
 export function KindIcon({ kind }: { kind: ItemKind }) {
@@ -42,9 +45,9 @@ export function TaskRow({ task, first, now = new Date() }: { task: Task; first?:
   const toggle = async () => { if (done) { tap(); await reopenTask(getRepo(), task.id); } else { success(); await completeTask(getRepo(), task.id); } };
   return (
     <Row first={first} title={task.title} lines={2} tone={done ? 'faint' : 'ink'} onPress={() => router.push(`/task/${task.id}`)} label={`Task: ${task.title}${due ? `, due ${due}` : ''}${done ? ', done' : ''}`}
-      detail={due || task.recurrence ? <T as="small" tone={late ? 'due' : 'soft'}>{[due && (late ? `Was due ${due}` : cap(due)), task.recurrence && `repeats ${task.recurrence === 'weekdays' ? 'on weekdays' : task.recurrence}`].filter(Boolean).join(', ')}</T> : undefined}
-      left={<Pressable accessibilityRole="checkbox" accessibilityState={{ checked: done }} accessibilityLabel={done ? `Reopen ${task.title}` : `Mark ${task.title} as done`} onPress={() => void toggle()} hitSlop={14}
-        style={{ width: 26, height: 26, borderRadius: 13, borderWidth: 1.8, borderColor: done ? t.accent : late ? t.due : t.faint, backgroundColor: done ? t.accent : 'transparent', alignItems: 'center', justifyContent: 'center' }}>{done && <Check size={16} color={t.onAccent} strokeWidth={3} />}</Pressable>}
+      detail={due || task.recurrence || task.category ? <T as="small" tone={late ? 'due' : 'soft'}>{[due && (late ? `Was due ${due}` : cap(due)), task.recurrence && `repeats ${task.recurrence === 'weekdays' ? 'on weekdays' : task.recurrence}`, task.category && (due || task.recurrence ? task.category : cap(task.category))].filter(Boolean).join(', ')}</T> : undefined}
+      left={<Pressable accessibilityRole="checkbox" accessibilityState={{ checked: done }} accessibilityLabel={done ? `Reopen ${task.title}` : `Mark ${task.title} as done`} onPress={() => void toggle()} style={{ width: 44, height: 44, marginVertical: -9, marginRight: -space.m, justifyContent: 'center' }}>
+        <View style={{ width: 26, height: 26, borderRadius: 13, borderWidth: 1.8, borderColor: done ? t.accent : late ? t.due : t.faint, backgroundColor: done ? t.accent : 'transparent', alignItems: 'center', justifyContent: 'center' }}>{done && <Check size={16} color={t.onAccent} strokeWidth={3} />}</View></Pressable>}
       right={task.priority > 0 && !done ? <T as="label" tone="due">{task.priority > 1 ? 'High' : 'Medium'}</T> : undefined} />
   );
 }
@@ -56,7 +59,7 @@ export function SuggestionCard({ s, showSource = true }: { s: Suggestion; showSo
   const needsCurrency = s.type !== 'task' && !s.payload.currency;
   const main = s.type === 'task' ? s.payload.title : s.type === 'expense' ? s.payload.merchant : s.payload.name;
   const detail = s.type === 'task' ? (s.payload.due_date ? `Due ${sayDate(s.payload.due_date, today)}${s.payload.due_time ? ` at ${s.payload.due_time}` : ''}` : 'No date found')
-    : `${needsCurrency ? (s.payload.amount_minor / 100).toFixed(2) : formatMoney(s.payload.amount_minor, s.payload.currency!)}${s.type === 'subscription' ? ` ${s.payload.period}` : s.payload.spent_on ? ` on ${sayDate(s.payload.spent_on, today)}` : ''}`;
+    : `${needsCurrency ? (s.payload.amount_minor / 100).toFixed(2) : formatMoney(s.payload.amount_minor, s.payload.currency!)}${s.type === 'subscription' ? ` ${s.payload.period}` : s.payload.spent_on ? `, ${sayDate(s.payload.spent_on, today)}` : ''}`;
   const accept = async () => {
     const repo = getRepo();
     if (s.type === 'task') {
@@ -71,7 +74,7 @@ export function SuggestionCard({ s, showSource = true }: { s: Suggestion; showSo
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Mark origin={s.origin === 'user' ? 'saved' : 'inferred'} /><T as="label" tone="soft">{TITLE[s.type]}</T></View>
       <T as="head">{main || 'Untitled'}</T>
       <T as="small" tone="soft">{detail}{needsCurrency ? `. The currency is not in the text; ${fallback} will be used.` : ''}</T>
-      {showSource && !!s.quote && s.origin !== 'user' && <Pressable disabled={!s.item_id} accessibilityRole="link" onPress={() => router.push(`/item/${s.item_id}`)}><T as="small" tone="faint" numberOfLines={3} style={{ borderLeftWidth: 2, borderColor: t.line, paddingLeft: 10, marginTop: 4 }}>{s.quote}</T></Pressable>}
+      {showSource && !!s.quote && s.origin !== 'user' && <Pressable disabled={!s.item_id} accessibilityRole="link" onPress={() => router.push(`/item/${s.item_id}`)} style={{ paddingVertical: 10, marginVertical: -10 }}><T as="small" tone="faint" numberOfLines={3} style={{ borderLeftWidth: 2, borderColor: t.line, paddingLeft: 10, marginTop: 4 }}>{s.quote}</T></Pressable>}
       <View style={{ flexDirection: 'row', gap: space.s, marginTop: space.s }}>
         <Button title="Add" onPress={accept} style={{ flex: 1, minHeight: 44 }} />
         <Button title="Edit" kind="quiet" onPress={() => router.push(`/review/${s.id}`)} style={{ flex: 1, minHeight: 44 }} />

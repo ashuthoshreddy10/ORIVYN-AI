@@ -7,8 +7,10 @@ import { KINDS, type Kind } from './schema';
 import type { Files } from './sync';
 
 const MAGIC = utf8ToBytes('ORIVYN1\n');
+/** With the account's keys for calculated ids inside. Older apps do not open it: they would add such records a second time. */
+const KEYED = utf8ToBytes('ORIVYN2\n');
 const KDF = { N: 2 ** 15, r: 8, p: 1, dkLen: 32 };
-type Dump = { version: 1; rows: Record<string, Record<string, unknown>[]>; files: string[] };
+type Dump = { version: 1; rows: Record<string, Record<string, unknown>[]>; files: string[]; keys?: string[] };
 
 async function dump(repo: Repo, files: Files): Promise<{ head: Dump; blobs: [string, string, Uint8Array][] }> {
   const rows: Dump['rows'] = {}, blobs: [string, string, Uint8Array][] = [];
@@ -32,18 +34,19 @@ export async function exportZip(repo: Repo, files: Files): Promise<Uint8Array> {
 /** Everything needed to rebuild this device, sealed with a passphrase only the user knows. */
 export async function createBackup(repo: Repo, files: Files, passphrase: string): Promise<Uint8Array> {
   if (passphrase.length < 10) throw new Error('Use a passphrase of at least 10 characters.');
-  const { head, blobs } = await dump(repo, files), json = strToU8(JSON.stringify(head));
+  const { head, blobs } = await dump(repo, files), magic = repo.keys.length ? KEYED : MAGIC, json = strToU8(JSON.stringify({ ...head, keys: repo.keys }));
   const parts: Uint8Array[] = [u32(json.length), json];
   for (const b of blobs) parts.push(u32(b[2].length), b[2]);
   const salt = randomBytes(16), nonce = randomBytes(24), key = await scryptAsync(utf8ToBytes(passphrase.normalize('NFKC')), salt, KDF);
-  return concat([MAGIC, salt, nonce, xchacha20poly1305(key, nonce, MAGIC).encrypt(gzipSync(concat(parts), { level: 6 }))]);
+  return concat([magic, salt, nonce, xchacha20poly1305(key, nonce, magic).encrypt(gzipSync(concat(parts), { level: 6 }))]);
 }
 
 export async function restoreBackup(repo: Repo, data: Uint8Array, passphrase: string, save: (attachmentId: string, name: string, data: Uint8Array) => Promise<string>): Promise<number> {
-  if (data.length < 64 || MAGIC.some((b, i) => data[i] !== b)) throw new Error('This is not an ORIVYN backup.');
+  const magic = [MAGIC, KEYED].find((m) => m.every((b, i) => data[i] === b));
+  if (data.length < 64 || !magic) throw new Error('This is not an ORIVYN backup.');
   const key = await scryptAsync(utf8ToBytes(passphrase.normalize('NFKC')), data.slice(8, 24), KDF);
   let raw: Uint8Array;
-  try { raw = gunzipSync(xchacha20poly1305(key, data.slice(24, 48), MAGIC).decrypt(data.slice(48))); } catch { throw new Error('The passphrase is wrong, or the file is damaged.'); }
+  try { raw = gunzipSync(xchacha20poly1305(key, data.slice(24, 48), magic).decrypt(data.slice(48))); } catch { throw new Error('The passphrase is wrong, or the file is damaged.'); }
   const view = new DataView(raw.buffer, raw.byteOffset), headLen = view.getUint32(0), head = JSON.parse(strFromU8(raw.subarray(4, 4 + headLen))) as Dump;
   let at = 4 + headLen, count = 0;
   const changes = KINDS.flatMap((kind: Kind) => (head.rows[kind] ?? []).map((r) => {
@@ -52,14 +55,20 @@ export async function restoreBackup(repo: Repo, data: Uint8Array, passphrase: st
     for (const [f, v] of Object.entries(r)) fields[f] = json.has(f) && typeof v === 'string' ? JSON.parse(v) : v;
     return { kind, id: r.id as string, deleted: false, clock: JSON.parse(r.clock as string) as Record<string, string>, fields };
   }));
+  const keys = [...new Set([...repo.keys, ...(head.keys ?? [])])];
+  // Before the first sync with this hub the phone does not know the account's own key yet, and would seal its ids with the wrong one.
+  if (repo.connected && !repo.keys.length && keys.length) throw new Error('Sync with your hub once, then restore this backup.');
+  if (keys.length !== repo.keys.length) await repo.useKeys(keys);
   // Merging by clock means restoring onto a phone that already has newer edits does not roll them back.
   await repo.applyRemote(changes);
+  if (keys.length > 1) await repo.useKeys(keys, true); // the names that just came
   for (const id of head.files) {
     const len = view.getUint32(at);
     const name = (head.rows.attachment ?? []).find((a) => a.id === id)?.name as string | undefined;
     if (await repo.get('attachment', id)) await repo.db.run('INSERT INTO file VALUES (?, ?) ON CONFLICT(attachment_id) DO UPDATE SET uri = excluded.uri', [id, await save(id, name ?? 'file', raw.slice(at + 4, at + 4 + len))]);
     at += 4 + len;
   }
+  await repo.setKv('names', null); await repo.sweep(); // names whose note is not in the backup, or is deleted here
   if (repo.connected) await repo.connect();
   return count;
 }

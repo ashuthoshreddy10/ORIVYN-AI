@@ -1,0 +1,52 @@
+{
+ "part": "last-answers",
+ "label": "gemma4-e2b",
+ "date": "2026-12-27",
+ "result": {
+  "correct answers": {
+   "hit": 16,
+   "of": 16,
+   "share": 1
+  },
+  "of these, answered by the model itself": 16,
+  "of these, shown as a quoted passage": 0,
+  "wrong but marked as checked": 0,
+  "citations pointing at the right note": {
+   "hit": 16,
+   "of": 16,
+   "share": 1
+  },
+  "answers with a citation": {
+   "hit": 16,
+   "of": 16,
+   "share": 1
+  },
+  "claimed no answer, when nothing was saved": {
+   "hit": 10,
+   "of": 12,
+   "share": 0.833
+  },
+  "seconds per answer": {
+   "median": 7.2,
+   "p90": 9.5
+  },
+  "seconds to first word": 3.8,
+  "tokens per answer, estimated": {
+   "in": 274,
+   "out": 23
+  },
+  "wrong": [
+   {
+    "q": "When is Birgit moving?",
+    "said": "Birgit is moving to a smaller flat in Harwick in March [3].",
+    "state": "grounded"
+   },
+   {
+    "q": "What is the dose of the malaria tablets?",
+    "said": "Dr. Lomax prescribed malaria tablets to be started one day before departure [1].",
+    "state": "grounded"
+   }
+  ]
+ },
+ "seconds": 97
+}

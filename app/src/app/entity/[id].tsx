@@ -3,9 +3,8 @@ import { Trash2 } from 'lucide-react-native';
 import { useQuery } from '@/lib/hooks';
 import { getRepo } from '@/lib/app';
 import { confirm, IconButton, Mark, Row, Screen, Section, T } from '@/ui/kit';
-import { ItemRow } from '@/ui/parts';
+import { ENTITY, ItemRow } from '@/ui/parts';
 
-const TYPE = { person: 'Person', org: 'Organisation', place: 'Place', topic: 'Topic' };
 export default function Entity() {
   const { id } = useLocalSearchParams<{ id: string }>(), router = useRouter();
   const d = useQuery(async (r) => ({
@@ -14,7 +13,7 @@ export default function Entity() {
   }), ['entity', 'mention', 'item'], [id]);
   if (d && !d.e) return <Screen title="Not here any more"><T tone="soft">This entry was removed.</T></Screen>;
   return (
-    <Screen title={d?.e ? TYPE[d.e.type] : ''} right={<IconButton icon={Trash2} label="Remove this entry" onPress={() => void confirm(`Remove “${d?.e?.name}”?`, 'Use this when ORIVYN got it wrong. Your saved items are not changed.', 'Remove').then(async (y) => { if (y) { router.back(); await getRepo().remove('entity', id); } })} />}>
+    <Screen title={d?.e ? ENTITY[d.e.type] : ''} right={<IconButton icon={Trash2} label="Remove this entry" onPress={() => void confirm(`Remove “${d?.e?.name}”?`, 'Use this when ORIVYN got it wrong. Your saved items are not changed.', 'Remove').then(async (y) => { if (y) { router.back(); await getRepo().remove('entity', id); } })} />}>
       {d?.e && (
         <>
           <T as="display">{d.e.name}</T>

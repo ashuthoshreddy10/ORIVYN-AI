@@ -5,27 +5,39 @@ import { AppState } from 'react-native';
 import { useSyncExternalStore } from 'react';
 import { route, type Capabilities, type EmbeddingProvider, type LLMProvider, type Mode, type Route, type Work } from '@core/ai';
 import { fileType, phoneReads } from '@core/documents';
+import { recordProblem, recordTime } from '@core/diagnostics';
+import { repairCurrencies } from '@core/money';
 import { Hub, HubEmbedder, HubError, HubLLM, type AiStatus, type Session } from '@core/hub';
-import { embedPending, enrich, reviewPending, storeParsed } from '@core/pipeline';
+import { TO_EMBED, embedPending, enrich, repairPassages, reviewPending, storeParsed } from '@core/pipeline';
 import { Repo } from '@core/repo';
 import { SyncEngine } from '@core/sync';
 import native from '@native';
 import { deviceEmbedder, deviceLLM, deviceParser, deviceSpeech, releaseModels } from './device-ai';
-import { installedModels } from './models';
+import { installedModels, runsLlama } from './models';
 import { refreshNotifications } from './notify';
-import { clearCache, deviceFiles, loadSession, localFile, openDb, saveSession } from './storage';
+import { refreshWidget } from './quick';
+import { clearCache, deviceFiles, idVault, loadSession, localFile, openDb, saveSession } from './storage';
+
+/** Orivy Voice. Everything that opens the microphone by itself is off until the person turns it on. */
+export interface VoiceSettings {
+  /** Answers to "Hey Orivy". */ on: boolean; /** Android: also while ORIVYN is not on the screen. */ background: boolean; sensitivity: 'calm' | 'normal' | 'keen'; times: 'always' | 'charging' | 'screen'; /** Pauses with the battery saver. */ saver: boolean;
+  /** Seconds it keeps listening after an answer. */ followUp: number; /** Milliseconds of silence that end a request. */ pause: number; speak: boolean; rate: number; names: Partial<Record<'en' | 'hi' | 'te', string>>; chime: boolean;
+  language: 'auto' | 'en' | 'hi' | 'te'; /** Sound of a request may go to the person's own hub. */ viaHub: boolean;
+}
+const VOICE: VoiceSettings = { on: false, background: false, sensitivity: 'normal', times: 'always', saver: true, followUp: 6, pause: 900, speak: true, rate: 1, names: {}, chime: true, language: 'en', viaHub: false };
 
 export interface Settings {
-  name: string; mode: Mode; theme: 'system' | 'light' | 'dark'; onboarded: boolean; lock: boolean; currency: string; hour: number; morning: boolean;
-  sections: Record<'review' | 'today' | 'upcoming' | 'renewals' | 'recent', boolean>;
+  name: string; mode: Mode; theme: 'system' | 'light' | 'dark'; onboarded: boolean; lock: boolean; currency: string; hour: number; morning: boolean; /** Show events of the phone's calendar. */ calendar: boolean; /** Sunday evening, a look back. */ weekly: boolean;
+  voice: VoiceSettings;
+  sections: Record<'capture' | 'review' | 'today' | 'helpful' | 'waiting' | 'upcoming' | 'renewals' | 'recent', boolean>;
 }
-const DEFAULTS: Settings = { name: '', mode: 'auto', theme: 'system', onboarded: false, lock: false, currency: 'USD', hour: 8, morning: false, sections: { review: true, today: true, upcoming: true, renewals: true, recent: true } };
+const DEFAULTS: Settings = { name: '', mode: 'auto', theme: 'system', onboarded: false, lock: false, currency: 'USD', hour: 8, morning: false, calendar: false, weekly: false, voice: VOICE, sections: { capture: true, helpful: true, waiting: true, review: true, today: true, upcoming: true, renewals: true, recent: true } };
 
 export interface State {
   phase: 'starting' | 'ready' | 'broken'; error: string | null; settings: Settings; session: Pick<Session, 'url' | 'email' | 'device_id'> | null;
-  online: boolean; working: string | null; lastSync: number | null; syncError: string | null; signedOut: boolean; status: AiStatus | null; models: string[]; pending: number;
+  online: boolean; working: string | null; lastSync: number | null; syncError: string | null; signedOut: boolean; status: AiStatus | null; models: string[]; pending: number; /** Records the hub did not accept. */ refused: number;
 }
-let state: State = { phase: 'starting', error: null, settings: DEFAULTS, session: null, online: false, working: null, lastSync: null, syncError: null, signedOut: false, status: null, models: [], pending: 0 };
+let state: State = { phase: 'starting', error: null, settings: DEFAULTS, session: null, online: false, working: null, lastSync: null, syncError: null, signedOut: false, status: null, models: [], pending: 0, refused: 0 };
 const listeners = new Set<() => void>();
 const set = (patch: Partial<State>) => { state = { ...state, ...patch }; listeners.forEach((l) => l()); };
 export const getState = () => state;
@@ -35,9 +47,19 @@ export function useApp<T>(pick: (s: State) => T): T { return useSyncExternalStor
 let repo: Repo;
 let hub: Hub | null = null;
 let engine: SyncEngine | null = null;
+/** The hub's search model, also remembered for when the hub is out of reach. */
+let hubEmbed: string | null = null;
 let starting: Promise<void> | null = null;
 export const getRepo = (): Repo => repo;
 export const getHub = (): Hub | null => hub;
+/** Notes a failure in the list under Settings, How it is running. Stays on this phone and holds no content (core/diagnostics.ts). */
+export function trouble(where: string, e: unknown): void { if (state.phase === 'ready') void recordProblem(repo, where, e).catch(() => undefined); }
+/** Runs something and remembers how long it took, if it worked. */
+export async function timed<T>(what: string, fn: () => Promise<T>): Promise<T> {
+  const t0 = performance.now(), r = await fn();
+  void recordTime(repo, what, performance.now() - t0).catch(() => undefined);
+  return r;
+}
 
 const fetcher = streamingFetch as unknown as ConstructorParameters<typeof Hub>[1];
 const attach = (s: Session) => {
@@ -52,14 +74,18 @@ const attach = (s: Session) => {
 /** Safe to call from the UI and from a background task; the work happens once. */
 export function start(): Promise<void> {
   starting ??= (async () => {
+    const t0 = performance.now();
     try {
-      repo = await Repo.open(await openDb());
+      repo = await Repo.open(await openDb(), Date.now, idVault);
       const saved = JSON.parse((await repo.kv('settings')) ?? '{}') as Partial<Settings>;
-      set({ settings: { ...DEFAULTS, ...saved, sections: { ...DEFAULTS.sections, ...saved.sections } }, lastSync: Number(await repo.kv('last_sync')) || null, models: installedModels() });
+      set({ settings: { ...DEFAULTS, ...saved, voice: { ...VOICE, ...saved.voice }, sections: { ...DEFAULTS.sections, ...saved.sections } }, lastSync: Number(await repo.kv('last_sync')) || null, models: installedModels() });
+      hubEmbed = await repo.kv('hub_embed') ?? null;
       const session = await loadSession();
       if (session && repo.connected) attach(session);
       repo.subscribe(() => kick(900));
       set({ phase: 'ready' });
+      void repo.sweep().then(() => repairCurrencies(repo)).then(() => repairPassages(repo)).catch((e: unknown) => trouble('repair', e));
+      void recordTime(repo, 'Open the database', performance.now() - t0).catch(() => undefined);
     } catch (e) {
       starting = null;
       set({ phase: 'broken', error: e instanceof Error ? e.message : 'The database could not be opened.' });
@@ -80,7 +106,7 @@ export const refreshModels = () => { set({ models: installedModels() }); kick(0)
 export const capabilities = (): Capabilities => ({
   mode: state.settings.mode,
   hub: { connected: !!hub, online: state.online, llm: !!state.status?.llm.available, llmPlace: state.status?.llm.location ?? 'hub', allowExternal: !!state.status?.allow_external_ai },
-  device: { llm: state.models.includes('chat') && enoughMemory(1000), speech: state.models.some((m) => m.startsWith('speech')), ocr: true, tight: state.models.includes('chat') && !enoughMemory(1000) },
+  device: { llm: state.models.includes('chat') && enoughMemory(1000), speech: state.models.some((m) => m.startsWith('speech')), ocr: true, tight: state.models.includes('chat') && !enoughMemory(1000), noLlm: !runsLlama },
   freeMemoryMb: native.memory().availableMb,
 });
 const enoughMemory = (mb: number) => native.memory().availableMb >= mb;
@@ -95,6 +121,8 @@ export function chatModel(): LLMProvider | null {
 export function embedder(): EmbeddingProvider | null {
   const s = state.status;
   if (state.settings.mode === 'auto' && hub && state.online && s?.embed.available && (s.embed.location === 'hub' || s.allow_external_ai)) return new HubEmbedder(hub, s.embed.location, s.embed.model);
+  // The hub's model may be another one. Taking turns would mean computing everything again each time, so away from the hub search goes by words.
+  if (hub && state.settings.mode === 'auto' && hubEmbed !== deviceEmbedder.model) return null;
   return state.models.includes('embed') ? deviceEmbedder : null;
 }
 
@@ -109,6 +137,15 @@ export async function connectHub(url: string, path: 'login' | 'register', email:
   await checkHub(true);
   kick(0);
 }
+/** The hub got another address, as home routers do now and then. */
+export async function moveHub(url: string): Promise<void> {
+  if (!hub) return;
+  const session = await hub.moved(url);
+  await saveSession(session);
+  attach(session);
+  await checkHub(true);
+  kick(0);
+}
 export async function disconnectHub(): Promise<void> {
   await hub?.signOut();
   await forgetHub();
@@ -117,7 +154,7 @@ async function forgetHub(): Promise<void> {
   hub = null; engine = null;
   await saveSession(null);
   await repo.disconnect();
-  set({ session: null, status: null, online: false, signedOut: false, lastSync: null, syncError: null });
+  set({ session: null, status: null, online: false, signedOut: false, lastSync: null, syncError: null, refused: 0 });
 }
 export async function deleteHubAccount(password: string): Promise<void> {
   if (!hub) return;
@@ -127,7 +164,11 @@ export async function deleteHubAccount(password: string): Promise<void> {
 let checked = 0;
 export async function checkHub(force = false): Promise<void> {
   if (!hub || state.settings.mode !== 'auto' || (!force && Date.now() - checked < 60_000)) return;
-  try { set({ status: await hub.status(), online: true }); checked = Date.now(); } catch (e) { if (e instanceof HubError && e.transient) set({ online: false }); else throw e; }
+  try {
+    const status = await hub.status();
+    set({ status, online: true }); checked = Date.now();
+    if (status.embed.model !== hubEmbed) { hubEmbed = status.embed.model; await repo.setKv('hub_embed', hubEmbed); }
+  } catch (e) { if (e instanceof HubError && e.transient) set({ online: false }); else throw e; }
 }
 
 // --- work ---------------------------------------------------------------------------------------------------------------
@@ -156,7 +197,7 @@ async function round(): Promise<void> {
         if (!state.online) checked = 0;
         const before = await repo.pending();
         if (before) set({ working: 'Syncing' });
-        await engine.run();
+        if (before) await timed('Sync', () => engine!.run()); else await engine.run();
         const now = Date.now();
         await repo.setKv('last_sync', String(now));
         set({ online: true, lastSync: now, syncError: null });
@@ -170,9 +211,10 @@ async function round(): Promise<void> {
     await readLocally();
     await reviewPending(repo);
     const vectors = embedder();
-    if (vectors && (await repo.count('chunk', 'embedding IS NULL'))) {
+    let stuck: unknown = null; // a passage that cannot be indexed must not keep the model from reading the notes
+    if (vectors && (await repo.count('chunk', TO_EMBED, [vectors.model]))) {
       set({ working: 'Indexing' });
-      while ((await embedPending(repo, vectors, 32)) === 32);
+      try { while ((await embedPending(repo, vectors, 32)) === 32); } catch (e) { stuck = e; }
     }
     const extract = routeFor('extract');
     if (extract.to !== 'wait' && (extract.to !== 'device' || AppState.currentState === 'active')) {
@@ -181,11 +223,12 @@ async function round(): Promise<void> {
     }
     // The hub is still reading something: look again shortly, but only while someone is watching.
     if (hub && state.online && AppState.currentState === 'active' && (await repo.count('item', "status IN ('queued', 'processing') OR engine = 'pending'"))) next = Math.min(next ?? Infinity, 2500);
+    if (stuck) throw stuck;
   } catch (e) {
-    if (!(e instanceof HubError) && !/stopped|interrupted/.test(String(e))) next = Math.max(next ?? 0, 30_000);
+    if (!(e instanceof HubError) && !/stopped|interrupted/.test(String(e))) { trouble('background work', e); next = Math.max(next ?? 0, 30_000); }
   } finally {
     await tidy();
-    set({ working: null, pending: await repo.pending() });
+    set({ working: null, pending: await repo.pending(), refused: (await repo.refused()).length });
     if (next !== null) kick(next);
   }
 }
@@ -200,6 +243,7 @@ async function readLocally(): Promise<void> {
     const type = fileType(att.name, att.mime), r = routeFor(type === 'audio' ? 'speech' : type === 'image' ? 'image' : 'document', phoneReads(type));
     if (r.to !== 'device') continue;
     set({ working: type === 'audio' ? 'Transcribing' : 'Reading' });
+    const t0 = performance.now();
     try {
       const files = await repo.list('attachment', 'item_id = ?', [item.id], 'ORDER BY ord'), all = [];
       for (const [i, a] of files.entries()) {
@@ -212,7 +256,9 @@ async function readLocally(): Promise<void> {
         all.push(p);
       }
       await storeParsed(repo, item, { segments: all.flatMap((p) => p.segments), pages: null, lang: all[0]?.lang ?? null }, null);
+      void recordTime(repo, type === 'audio' ? 'Transcribe on this phone' : 'Read a file on this phone', performance.now() - t0).catch(() => undefined);
     } catch (e) {
+      trouble(`reading ${type}`, e);
       await repo.put('item', item.id, { status: 'failed', error: e instanceof Error && e.message.length < 160 ? e.message : 'This file could not be read on the phone.' });
     }
   }
@@ -224,6 +270,7 @@ async function tidy(): Promise<void> {
     await repo.setKv(key, null);
   }
   await refreshNotifications(repo, state.settings).catch(() => undefined);
+  await refreshWidget(repo, state.settings).catch(() => undefined);
 }
 
 /** Read an item again, for example after installing a model or connecting a hub. */
@@ -242,12 +289,18 @@ export async function originalUri(attachmentId: string): Promise<string> {
   const name = `${attachmentId}.${extensionOf(att.name)}`, file = localFile(name);
   if (!file.exists) file.create();
   await file.write(await hub.download(attachmentId));
+  if (!(await repo.get('attachment', attachmentId))) { file.delete(); throw new Error('This item was deleted.'); } // while it was on its way
   await repo.db.run('INSERT INTO file VALUES (?, ?) ON CONFLICT(attachment_id) DO UPDATE SET uri = excluded.uri', [attachmentId, name]);
   return file.uri;
 }
 
 /** Erase everything on this phone. The hub, if any, is handled separately and explicitly. */
 export async function erasePhone(): Promise<void> {
+  // The microphone first, before anything is waited for: it is off even if something below fails. In this order, or the app would arm it again.
+  const off = saveSettings({ voice: VOICE }).catch((e: unknown) => trouble('erase', e));
+  native.voiceBackground?.(false);
+  native.earDisarm();
+  await off;
   if (timer) { clearTimeout(timer); timer = null; due = Infinity; }
   await running?.catch(() => undefined);
   await hub?.signOut();
@@ -256,7 +309,8 @@ export async function erasePhone(): Promise<void> {
   for (const uri of await repo.wipe()) await deviceFiles.remove(uri).catch(() => undefined);
   clearCache();
   await refreshNotifications(repo, DEFAULTS).catch(() => undefined);
-  set({ session: null, status: null, online: false, signedOut: false, settings: DEFAULTS, lastSync: null, syncError: null, pending: 0 });
+  await refreshWidget(repo, DEFAULTS).catch(() => undefined);
+  set({ session: null, status: null, online: false, signedOut: false, settings: DEFAULTS, lastSync: null, syncError: null, pending: 0, refused: 0 });
 }
 
 /** Foreground lifecycle. Returns a function that stops listening. */

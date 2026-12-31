@@ -1,0 +1,41 @@
+{
+ "part": "answers",
+ "label": "hub-2b-recheck",
+ "date": "2026-12-24",
+ "result": {
+  "correct answers": {
+   "hit": 24,
+   "of": 24,
+   "share": 1
+  },
+  "of these, answered by the model itself": 22,
+  "of these, shown as a quoted passage": 2,
+  "wrong but marked as checked": 0,
+  "citations pointing at the right note": {
+   "hit": 24,
+   "of": 24,
+   "share": 1
+  },
+  "answers with a citation": {
+   "hit": 24,
+   "of": 24,
+   "share": 1
+  },
+  "claimed no answer, when nothing was saved": {
+   "hit": 8,
+   "of": 8,
+   "share": 1
+  },
+  "seconds per answer": {
+   "median": 2.7,
+   "p90": 3.5
+  },
+  "seconds to first word": 1,
+  "tokens per answer, estimated": {
+   "in": 185,
+   "out": 20
+  },
+  "wrong": []
+ },
+ "seconds": 42
+}

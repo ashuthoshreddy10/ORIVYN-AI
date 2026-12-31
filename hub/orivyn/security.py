@@ -20,6 +20,7 @@ from .config import settings
 from .db import get_db
 from .models import AuditEvent, Device, RefreshToken, User
 
+MIN_PASSWORD = 10
 _ph = PasswordHasher()
 _DUMMY_HASH = _ph.hash(secrets.token_hex(16))
 _bearer = HTTPBearer(auto_error=False)

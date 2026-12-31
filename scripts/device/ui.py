@@ -9,7 +9,7 @@ from pathlib import Path
 SDK = Path(os.environ.get("ANDROID_HOME", Path.home() / "AppData/Local/Android/Sdk"))
 ADB = str(SDK / "platform-tools" / ("adb.exe" if os.name == "nt" else "adb"))
 SERIAL = os.environ.get("ANDROID_SERIAL", "emulator-5580")
-APP = "app.orivyn"
+APP = os.environ.get("APP", "app.orivyn")  # app.orivyn.test is the test app of scripts/device/keyed_ids.py
 SHOTS = Path(os.environ.get("SHOTS", "shots"))
 
 
@@ -46,6 +46,30 @@ def nodes():
             return [n for n in map(Node, ET.fromstring(m[0]).iter("node")) if n.box[2] > n.box[0] and n.box[3] > n.box[1]]
         time.sleep(0.5)
     return []
+
+
+def pressable():
+    """Each clickable or focusable control of the app, with the name a screen reader would say. `whole`: not cut off by an edge or a list."""
+    m = re.search(r"<\?xml.*</hierarchy>", adb("exec-out", "uiautomator dump /dev/tty", timeout=30), re.S)
+    out = []
+
+    def said(e):
+        a = e.attrib
+        return " ".join(filter(None, [a.get("content-desc") or a.get("text") or a.get("hint", ""), *map(said, e)])) if not a.get("content-desc") else a["content-desc"]
+
+    def visit(e, scroll):
+        a, box = e.attrib, [int(x) for x in re.findall(r"-?\d+", e.attrib.get("bounds", "[0,0][0,0]"))]
+        if a.get("scrollable") == "true":
+            scroll = box
+        if a.get("package") == APP and (a.get("clickable") == "true" or a.get("checkable") == "true") and box[2] > box[0] and box[3] > box[1]:
+            whole = not scroll or (box[1] > scroll[1] and box[3] < scroll[3] and box[0] > scroll[0] and box[2] < scroll[2])
+            out.append({"name": said(e).strip(), "box": box, "whole": whole})
+        for c in e:
+            visit(c, scroll)
+
+    if m:
+        visit(ET.fromstring(m[0]), None)
+    return out
 
 
 def match(n, want):
@@ -121,7 +145,7 @@ def launch(clear=False):
     if clear:
         sh(f"pm clear {APP}")
     adb("logcat", "-c")
-    sh(f"am start -n {APP}/.MainActivity")
+    sh(f"am start -n {APP}/app.orivyn.MainActivity")
 
 
 def errors():

@@ -1,3 +1,6 @@
+import { indicTime, looksBack, MONTH, monthNumber, NUMBER, numberOf, plainDigits, WEEKDAY, weekday } from './indic';
+import { isIndic } from './language';
+
 /** Calendar dates are local 'YYYY-MM-DD' strings throughout. */
 const pad = (n: number) => String(n).padStart(2, '0');
 export const isoDate = (d: Date): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -27,13 +30,14 @@ const monthOf = (s: string) => MONTHS.findIndex((m) => m.startsWith(s.toLowerCas
 export interface FoundDate { date: string; time: string | null; start: number; end: number; text: string }
 export interface DateOptions { dayFirst?: boolean }
 
-/** Finds English and numeric dates. `today` anchors relative wording; a missing year resolves to the nearest sensible one. */
-export function findDates(text: string, today: string, { dayFirst = true }: DateOptions = {}): FoundDate[] {
+/** Finds dates in English, Hindi, Telugu and numbers. `today` anchors relative wording; a missing year resolves to the nearest sensible one. */
+export function findDates(raw: string, today: string, { dayFirst = true }: DateOptions = {}): FoundDate[] {
+  const text = plainDigits(raw);
   const out: FoundDate[] = [];
   const ty = Number(today.slice(0, 4));
   const add = (m: RegExpMatchArray, date: string | null) => {
     const start = m.index!, end = start + m[0].length;
-    if (date && !out.some((o) => start < o.end && end > o.start)) out.push({ date, time: null, start, end, text: m[0] });
+    if (date && !out.some((o) => start < o.end && end > o.start)) out.push({ date, time: null, start, end, text: raw.slice(start, end) });
   };
   const each = (re: string, fn: (m: RegExpMatchArray) => string | null) => { for (const m of text.matchAll(new RegExp(re, 'gi'))) add(m, fn(m)); };
   const year = (s: string | undefined, m: number, d: number) => {
@@ -77,8 +81,43 @@ export function findDates(text: string, today: string, { dayFirst = true }: Date
     const ahead = ((dow - now + 7) % 7) || 7;
     return addDays(today, lead === 'next' && ahead < 7 && dow > now && now !== 0 ? ahead + 7 : ahead);
   });
-  for (const f of out) f.time = findTime(text.slice(f.end, f.end + 24)) ?? findTime(text.slice(Math.max(0, f.start - 16), f.start));
+  if (isIndic(text)) indicDates(text, today, add, year);
+  // The Hindi and Telugu reading first: it knows that "रात 10:30 बजे" is in the evening.
+  if (isIndic(text)) for (const f of out) f.time = indicTime(text.slice(f.end, f.end + 40)) ?? indicTime(text.slice(Math.max(0, f.start - 28), f.start));
+  for (const f of out) f.time ??= findTime(text.slice(f.end, f.end + 24)) ?? findTime(text.slice(Math.max(0, f.start - 16), f.start));
   return out.sort((a, b) => a.start - b.start);
+}
+
+const EDGE = '(?<![\\p{L}\\p{M}])', END = '(?![\\p{L}\\p{M}])';
+function indicDates(text: string, today: string, add: (m: RegExpMatchArray, date: string | null) => void, year: (s: string | undefined, m: number, d: number) => number): void {
+  const each = (re: string, fn: (m: RegExpMatchArray) => string | null, end = END) => { for (const m of text.matchAll(new RegExp(`${EDGE}${re}${end}`, 'gu'))) add(m, fn(m)); };
+  /** The sentence around a match, to tell whether it looks back. */
+  const past = (m: RegExpMatchArray) => { const from = Math.max(text.lastIndexOf('।', m.index), text.lastIndexOf('\n', m.index), text.lastIndexOf('. ', m.index)) + 1, to = text.slice(m.index).search(/[।\n.?!]/); return looksBack(text.slice(from, to < 0 ? undefined : m.index! + to)); };
+  each(`(\\d{1,2})(?:వ)?(?: तारीख| తేదీ)? ?(${MONTH})(?:లో)?(?:,? (\\d{4}))?`, (m) => { const mo = monthNumber(m[2]!), d = +m[1]!; return validDate(year(m[3], mo, d), mo, d); });
+  each(`(${MONTH})(?: की)? (\\d{1,2})(?!\\d|:)(?:,? (\\d{4}))?`, (m) => { const mo = monthNumber(m[1]!), d = +m[2]!; return validDate(year(m[3], mo, d), mo, d); }, '');
+  // "15 तारीख को", "వచ్చే నెల 1 తేదీన": the next day with that number, or the last one in a sentence that looks back.
+  each('(?:(अगले महीने|వచ్చే నెల|इस महीने|ఈ నెల)(?: की)? )?(\\d{1,2}) ?(?:तारीख|తేదీ|తారీఖు)(?:న|కి)?', (m) => {
+    const first = `${today.slice(0, 8)}01`, d = +m[2]!, at = (n: number) => { const s = addMonths(first, n); return validDate(+s.slice(0, 4), +s.slice(5, 7), d); }, here = at(0);
+    if (m[1]) return at(/^(?:अगले|వచ్చే)/u.test(m[1]) ? 1 : 0);
+    return past(m) ? (here && here <= today ? here : at(-1)) : here && here >= today ? here : at(1);
+  });
+  each('(?:आज|ఈ ?రోజు|ఈరోజే|నేడు|ఇవాళ|ఇవ్వాళ)', () => today);
+  each('(?:రేపు|రేపటికి|రేపటిలోగా)', () => addDays(today, 1));
+  each('(?:ఎల్లుండి(?:కి|లోగా)?)', () => addDays(today, 2));
+  each('(?:నిన్న)', () => addDays(today, -1));
+  each('(?:మొన్న)', () => addDays(today, -2));
+  each('कल', (m) => addDays(today, past(m) ? -1 : 1));
+  each('परसों', (m) => addDays(today, past(m) ? -2 : 2));
+  each(`${NUMBER} (दिन|दिनों|हफ़्ते|हफ्ते|हफ़्तों|हफ्तों|सप्ताह|महीने|महीनों) (?:में|बाद|के बाद|के अंदर)`, (m) => { const n = numberOf(m[1]!); return /^मह/.test(m[2]!) ? addMonths(today, n) : addDays(today, n * (/^दिन/.test(m[2]!) ? 1 : 7)); });
+  each(`${NUMBER} (రోజు|వారా|నెల)(?:ల్లో|ల్లోగా|లలో|లో|లోగా|ల తర్వాత|ల తరువాత| తర్వాత)`, (m) => { const n = numberOf(m[1]!); return m[2] === 'నెల' ? addMonths(today, n) : addDays(today, n * (m[2] === 'రోజు' ? 1 : 7)); });
+  each('(?:अगले (?:हफ़्ते|हफ्ते|सप्ताह)|వచ్చే వారం)', () => addDays(today, ((8 - fromIso(today).getDay()) % 7) || 7));
+  each('(?:अगले महीने|వచ్చే నెల)', () => addMonths(today, 1));
+  each(`(?:(अगले|इस|पिछले|వచ్చే|ఈ|గత|పోయిన) )?${WEEKDAY}`, (m) => {
+    const dow = weekday(m[2]!), now = fromIso(today).getDay();
+    if (/^(?:पिछले|గత|పోయిన)$/.test(m[1] ?? '') || (!m[1] && past(m))) return addDays(today, -(((now - dow + 7) % 7) || 7));
+    const ahead = ((dow - now + 7) % 7) || 7;
+    return addDays(today, /^(?:अगले)$/.test(m[1] ?? '') && dow > now && now !== 0 ? ahead + 7 : ahead);
+  });
 }
 
 export function findTime(s: string): string | null {
@@ -94,6 +133,22 @@ export interface Range { from: string; to: string; label: string }
 export function findRange(q: string, today: string): Range | null {
   const s = q.toLowerCase(), first = `${today.slice(0, 8)}01`, dow = (fromIso(today).getDay() + 6) % 7;
   const month = (start: string, label: string): Range => ({ from: start, to: addDays(addMonths(start, 1), -1), label });
+  if (isIndic(s)) {
+    const has = (alternatives: string) => new RegExp(`${EDGE}(?:${alternatives})${END}`, 'u').test(s);
+    const day = (n: number, label: string): Range => ({ from: addDays(today, n), to: addDays(today, n), label });
+    if (has('आज|ఈ ?రోజు|ఇవాళ|నేడు')) return day(0, 'today');
+    if (has('రేపు')) return day(1, 'tomorrow');
+    if (has('నిన్న')) return day(-1, 'yesterday');
+    if (has('कल')) return looksBack(s) ? day(-1, 'yesterday') : day(1, 'tomorrow');
+    const week = (n: number, label: string): Range => ({ from: addDays(today, 7 * n - dow), to: addDays(today, 7 * n + 6 - dow), label });
+    if (has('इस (?:हफ़्ते|हफ्ते|सप्ताह)|ఈ వారం')) return week(0, 'this week');
+    if (has('पिछले (?:हफ़्ते|हफ्ते|सप्ताह)|గత వారం|పోయిన వారం|కిందటి వారం')) return week(-1, 'last week');
+    if (has('अगले (?:हफ़्ते|हफ्ते|सप्ताह)|వచ్చే వారం')) return week(1, 'next week');
+    if (has('इस (?:महीने|माह)|ఈ నెల(?:లో)?')) return month(first, 'this month');
+    if (has('पिछले (?:महीने|माह)|గత నెల(?:లో)?|పోయిన నెల(?:లో)?|కిందటి నెల(?:లో)?')) return month(addMonths(first, -1), 'last month');
+    if (has('अगले (?:महीने|माह)|వచ్చే నెల(?:లో)?')) return month(addMonths(first, 1), 'next month');
+    if (has('इस साल|ఈ సంవత్సరం|ఈ ఏడాది')) return { from: `${today.slice(0, 4)}-01-01`, to: `${today.slice(0, 4)}-12-31`, label: 'this year' };
+  }
   if (/\btoday\b/.test(s)) return { from: today, to: today, label: 'today' };
   if (/\byesterday\b/.test(s)) return { from: addDays(today, -1), to: addDays(today, -1), label: 'yesterday' };
   if (/\btomorrow\b/.test(s)) return { from: addDays(today, 1), to: addDays(today, 1), label: 'tomorrow' };

@@ -45,3 +45,11 @@ export function cosine(a: Vector, b: Vector): number {
   for (let i = 0; i < a.v.length; i++) dot += a.v[i]! * b.v[i]!;
   return dot / (a.norm * b.norm);
 }
+
+/**
+ * Models spread their similarities differently: with one, unrelated texts score 0.58, with another 0.70. The limits in search.ts were found
+ * with bge-small. Other models are brought to its scale by two points: the median for the right note and for questions nothing answers
+ * (docs/AI_EVALUATION.md, tests/eval/embedders.mts).
+ */
+const SCALE: Record<string, (x: number) => number> = { 'embeddinggemma-2': (x) => 0.58 + 1.5 * (x - 0.7) };
+export const calibrated = (model: string, similarity: number): number => SCALE[model]?.(similarity) ?? similarity;

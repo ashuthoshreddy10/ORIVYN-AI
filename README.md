@@ -2,11 +2,12 @@
 
 **Your life. Intelligently connected.**
 
-ORIVYN keeps the notes, papers, recordings and links you save, finds the dates and promises inside them, and brings them back in time. It runs on your Android phone. A small server of your own, the *hub*, is optional.
+ORIVYN keeps the notes, papers, recordings and links you save, finds the dates and promises inside them, and brings them back in time. It runs on your Android phone. An iPhone version builds but has not been tried on a real iPhone. A small server of your own, the *hub*, is optional.
 
 - **Works alone.** Saving, reading printed text, searching, tasks, reminders and money tracking need no server and no account.
 - **Shows its sources.** Every answer links to the passage it came from. If you saved nothing about a question, it says so.
 - **Asks first.** Tasks and expenses found by ORIVYN are suggestions until you add them.
+- **Listens when you want it to.** Turn on *Orivy Voice* and say "Hey Orivy, remind me to call the bank tomorrow at 9". The phone itself waits for the phrase; that sound is never stored or sent. Off until you turn it on.
 - **Stays yours.** Encrypted on the phone, no telemetry, full export, real deletion.
 
 ![Six screens: a read invoice, an answer with its source, recording, a transcript with suggested tasks, tasks, and data settings](docs/screenshots/overview.png)
@@ -14,6 +15,8 @@ ORIVYN keeps the notes, papers, recordings and links you save, finds the dates a
 `PROJECT_STATUS.md` says exactly what has been tested and what has not.
 
 ## Install the app
+
+For an iPhone, see [Deployment](docs/DEPLOYMENT.md#iphone-app). For Android:
 
 You need [Node 22](https://nodejs.org), Android Studio (for the SDK and Java) and, on Windows, Git Bash and [uv](https://docs.astral.sh/uv/).
 
@@ -28,6 +31,18 @@ adb install -r path/to/app-release.apk
 ```
 
 Windows limits path lengths, so the script builds in a short mirror folder, `~/orivyn-build`.
+
+## Talk to it
+
+*Settings, Orivy Voice* turns it on, explains what the microphone is used for, and turns it off again. There are three ways to begin, from the least to the most listening:
+
+- the microphone button in the app, or ORIVYN as the phone's assistant (hold the home or power button; you choose this in Android's own settings);
+- "Hey Orivy" while ORIVYN is on the screen;
+- "Hey Orivy" at any time, also with the screen off. Android shows a notification and its microphone sign for as long as this is on.
+
+It can add, move, finish and delete tasks and reminders, record expenses, take notes, find and open what you saved, and answer from it. It asks before it deletes anything, and it never pays. [What it can't do, and why](docs/ORIVY_VOICE_PLATFORM_LIMITATIONS.md); [what was measured](docs/ORIVY_VOICE_TEST_RESULTS.md); [privacy](docs/ORIVY_VOICE_PRIVACY.md).
+
+On an iPhone, Apple does not allow another app to wait for a phrase in the background. There it is "Hey Orivy" with ORIVYN open, or Siri, the Action button and Shortcuts.
 
 ## Run a hub
 
@@ -64,6 +79,8 @@ Then open *Settings, Hub and AI* in the app and enter the address. `docs/DEPLOYM
 | Hub | `bash scripts/test-hub.sh` | database, Whisper model |
 | Journeys, core and hub together | `cd app && npm run test:e2e` | a running hub |
 | The app in an emulator | `python scripts/device/journeys.py` | emulator, a running hub |
+| Orivy Voice in an emulator | `python scripts/device/orivy.py` | the same, and spoken requests |
+| The network for the phrase | `gradlew :orivyn-native:testDebugUnitTest` in `app/android`, after a build | Java |
 | Quality of AI | `cd app && npm run eval -- answers` and `cd hub && python tests/evaluate.py ocr` | a running hub |
 
 The journeys and `test:e2e` read invented documents and a computer voice. Create them once with `python hub/tests/samples.py .local/samples`.
@@ -85,6 +102,7 @@ The device script also needs, on Windows, Linux or macOS:
 [Plan](docs/IMPLEMENTATION_PLAN.md) ·
 [Repository audit](docs/REPOSITORY_AUDIT.md) ·
 [API description](docs/openapi.json) ·
+Orivy Voice: [research](docs/ORIVY_VOICE_RESEARCH.md), [architecture](docs/ORIVY_VOICE_ARCHITECTURE.md), [plan](docs/ORIVY_VOICE_IMPLEMENTATION_PLAN.md), [privacy](docs/ORIVY_VOICE_PRIVACY.md), [results](docs/ORIVY_VOICE_TEST_RESULTS.md), [reliability and phone test plan](docs/ORIVY_VOICE_RELIABILITY.md), [languages](docs/ORIVY_VOICE_LANGUAGE_EVALUATION.md), [speed](docs/ORIVY_VOICE_PERFORMANCE.md), [limits](docs/ORIVY_VOICE_PLATFORM_LIMITATIONS.md), [the network](wakeword/README.md) ·
 [Third-party notices](THIRD_PARTY_NOTICES.md) ·
 [Status](PROJECT_STATUS.md)
 

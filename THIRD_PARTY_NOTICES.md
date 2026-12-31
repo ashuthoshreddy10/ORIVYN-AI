@@ -1,6 +1,6 @@
 # Third-party notices
 
-ORIVYN's own code is licensed under Apache-2.0. It uses the work below, unmodified, under the licences named. The full texts ship inside each package.
+ORIVYN's own code is licensed under Apache-2.0. It uses the work below under the licences named, unmodified except for small corrections to expo-audio and llama.rn (both MIT) in `app/patches/apply.mjs`. The full texts ship inside each package.
 
 ## Main components
 
@@ -28,10 +28,29 @@ They are downloaded separately and are not part of this repository.
 
 | Model | Source | Licence |
 |---|---|---|
-| Qwen3.5 0.8B and 2B, GGUF | Alibaba Cloud; conversions by ggml-org and Unsloth | Apache-2.0 |
+| Qwen3.5 0.8B (2B until December 2026), GGUF | Alibaba Cloud; conversions by ggml-org and Unsloth | Apache-2.0 |
+| Gemma 4 E2B and EmbeddingGemma 2, GGUF | Google DeepMind; conversions by ggml-org | Apache-2.0 |
+| Whisper small for Telugu and for Hindi | OpenAI, trained further by vasista22 (IIT Madras); converted by `scripts/convert_speech.py` | Apache-2.0 |
 | bge-small-en-v1.5, GGUF | BAAI; conversion by ggml-org | MIT |
 | Whisper tiny and base | OpenAI; conversion by ggerganov | MIT |
-| PP-OCRv6 | PaddlePaddle; conversion by RapidAI | Apache-2.0 |
+| PP-OCRv6, PP-OCRv5 for Telugu and Devanagari | PaddlePaddle; conversion by RapidAI | Apache-2.0 |
+
+## Training data of the "Hey Orivy" network
+
+The network in the app was trained by this project from scratch. It contains none of the sound below, which is not part of this repository.
+
+| Data | Source | Licence |
+|---|---|---|
+| Synthetic voices LibriTTS-R and VCTK for Piper | rhasspy; LibriTTS-R by Google, VCTK by the University of Edinburgh | CC BY 4.0 |
+| Synthetic voices of Kokoro 82M | hexgrad; conversion by sherpa-onnx | Apache-2.0 |
+| Synthetic Telugu voices venkatesh and padmavathi for Piper (venkatesh in the training, padmavathi in tests only) | rhasspy; IndicVoices-R by AI4Bharat | CC BY 4.0 |
+| LibriSpeech | Vassil Panayotov and others, OpenSLR 12 | CC BY 4.0 |
+| FLEURS, Hindi and Telugu | Google | CC BY 4.0 |
+| AMI Meeting Corpus | University of Edinburgh and others | CC BY 4.0 |
+| MUSAN, noise and music | David Snyder and others, OpenSLR 17 | CC BY 4.0 and public domain |
+| Room Impulse Response and Noise Database | OpenSLR 28 | Apache-2.0 |
+
+Used only for measuring, never for training: the Piper voices pratham, priyamvada, rohan, meera and maya (their licences do not allow every use). CMU ARCTIC, English read by five people from India (Carnegie Mellon University, free to use with its notice), is used for measuring; one of the five also took part in training networks for the phrase that were compared but are not in ORIVYN, and half of the sentences of three others in training an English speech recogniser that is not in ORIVYN either. The other half and the other two people are kept for measuring it. `wakeword/spoken.py` uses piper-tts (GPL-3.0) and espeak-ng on the developer's computer to pronounce test sentences. Neither is a part of ORIVYN.
 
 ## Font
 
@@ -39,7 +58,7 @@ Hanken Grotesk, © The Hanken Grotesk Project Authors, SIL Open Font License 1.1
 
 ## Test material
 
-`hub/tests/fixtures/jfk.wav` is an excerpt from John F. Kennedy's 1961 inaugural address, in the public domain, taken from the whisper.cpp samples. All other sample documents are invented.
+`hub/tests/fixtures/jfk.wav` is an excerpt from John F. Kennedy's 1961 inaugural address, in the public domain, taken from the whisper.cpp samples. `hub/tests/fixtures/hindi.wav` is a sentence from [FLEURS](https://huggingface.co/datasets/google/fleurs) by Google, CC BY 4.0, unchanged apart from the file format. All other sample documents are invented.
 
 The lists below are produced by `scripts/notices.py`.
 

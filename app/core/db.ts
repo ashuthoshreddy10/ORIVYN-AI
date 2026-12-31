@@ -28,7 +28,18 @@ const V1 = [
 ];
 
 /** Append-only. Each entry runs once, inside a transaction. */
-const MIGRATIONS: string[][] = [V1];
+const MIGRATIONS: string[][] = [V1, [
+  // Vowel signs of Indian scripts belong to their word. The first index split words at them.
+  `CREATE VIRTUAL TABLE search2 USING fts5(title, body, tokenize="porter unicode61 remove_diacritics 2 categories 'L* M* N* Co'")`,
+  ...['title', 'body'].map((c) => `UPDATE search SET ${c} = replace(replace(${c}, char(2364), ''), char(2305), char(2306)) WHERE instr(${c}, char(2364)) OR instr(${c}, char(2305))`),
+  'INSERT INTO search2(rowid, title, body) SELECT rowid, title, body FROM search',
+  'DROP TABLE search',
+  'ALTER TABLE search2 RENAME TO search',
+], [
+  // Without this, the words of a deleted text stay in the index until it is next merged, though no search finds them.
+  "INSERT INTO search(search, rank) VALUES('secure-delete', 1)",
+  "INSERT INTO search(search) VALUES('optimize')",
+]];
 
 export async function migrate(db: Db): Promise<void> {
   const [row] = await db.all<{ user_version: number }>('PRAGMA user_version');

@@ -1,1 +1,1 @@
-{ "platforms": ["android"], "android": { "modules": ["app.orivyn.nativekit.OrivynNativeModule"] } }
+{ "platforms": ["android", "apple"], "android": { "modules": ["app.orivyn.nativekit.OrivynNativeModule"] }, "apple": { "modules": ["OrivynNativeModule"] } }

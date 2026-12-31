@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="orivyn_widget">Today</string>
+  <string name="orivyn_widget_about">Today\'s tasks, and one tap to record or write.</string>
+  <string name="orivyn_widget_empty">Open ORIVYN once to fill this.</string>
+  <string name="orivyn_widget_none">Nothing is due today.</string>
+  <string name="orivyn_widget_late">%1$d overdue</string>
+  <plurals name="orivyn_widget_due"><item quantity="one">%1$d task to do</item><item quantity="other">%1$d tasks to do</item></plurals>
+  <string name="orivyn_widget_record">Record</string>
+  <string name="orivyn_widget_record_say">Record a voice note</string>
+  <string name="orivyn_widget_write">Write</string>
+  <string name="orivyn_widget_write_say">Write a note</string>
+  <string name="orivyn_tile">Record</string>
+  <string name="orivy_channel">Hey Orivy</string>
+  <string name="orivy_on">Listening for “Hey Orivy”</string>
+  <string name="orivy_on_text">The microphone is on. Sound is checked on this phone and forgotten at once.</string>
+  <string name="orivy_listening">I am listening</string>
+  <string name="orivy_working">One moment</string>
+  <string name="orivy_answering">Answering</string>
+  <string name="orivy_confirm">Please confirm</string>
+  <string name="orivy_error">That did not work</string>
+  <string name="orivy_done">Done</string>
+  <string name="orivy_starting">Starting</string>
+  <string name="orivy_paused">Not listening</string>
+  <string name="orivy_paused_charging">Starts again while the phone is charging.</string>
+  <string name="orivy_paused_screen">Starts again when the screen is on.</string>
+  <string name="orivy_paused_saver">Paused by the battery saver.</string>
+  <string name="orivy_paused_call">Paused during the call.</string>
+  <string name="orivy_paused_recording">Paused while ORIVYN records.</string>
+  <string name="orivy_paused_taken">Another app has the microphone, or it is switched off in quick settings.</string>
+  <string name="orivy_deaf">The microphone gives no sound. It may be switched off in quick settings.</string>
+  <string name="orivy_paused_failed">The microphone is not available.</string>
+  <string name="orivy_off">“Hey Orivy” is off</string>
+  <string name="orivy_off_text">Android stopped it. Tap to turn it on again.</string>
+  <string name="orivy_talk">Talk</string>
+  <string name="orivy_stop">Stop listening</string>
+  <string name="orivy_cancel">Cancel</string>
+  <string name="orivy_yes">Yes</string>
+  <string name="orivy_no">No</string>
+  <string name="orivy_none">None of them</string>
+  <string name="orivy_open">Open ORIVYN</string>
+  <string name="orivy_assistant">ORIVYN</string>
+  <style name="OrivyPanel" parent="android:Theme.DeviceDefault.NoActionBar"><item name="android:windowBackground">@android:color/transparent</item></style>
+  <color name="orivyn_widget_paper">#FFFFFF</color>
+  <color name="orivyn_widget_sunk">#ECEEEA</color>
+  <color name="orivyn_widget_ink">#14181A</color>
+  <color name="orivyn_widget_soft">#535C5E</color>
+  <color name="orivyn_widget_late">#96530A</color>
+  <color name="orivyn_widget_accent">#0F6B5C</color>
+  <color name="orivyn_widget_on_accent">#FFFFFF</color>
+</resources>

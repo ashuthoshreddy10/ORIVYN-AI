@@ -1,0 +1,316 @@
+{
+ "part": "indic",
+ "label": "gemma4-e2b",
+ "correct": "26 of 26",
+ "of these quoted": 0,
+ "said nothing is saved, rightly": "7 of 8",
+ "median s": 6.1,
+ "rows": [
+  {
+   "q": "ఇంటి అద్దె ఎంత?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "grounded",
+   "s": 3.5,
+   "answer": "నెలకు అద్దె 12,000 రూపాయలు. ప్రతి నెల 5వ తేదీ లోపు కట్టాలి [1]."
+  },
+  {
+   "q": "అమ్మ మందులు ఎప్పుడు వేసుకోవాలి?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "grounded",
+   "s": 7.9,
+   "answer": "డాక్టర్ సునీత అమ్మకు రక్తపోటు మాత్రలు ఉదయం ఒకటి మరియు రాత్రి ఒకటి భోజనం తర్వాత వేసుకోవాలని సూచించారు. మళ్ళీ మూడు వారాల తర్వాత మళ్ళీ రమ్మన్నారు [1]."
+  },
+  {
+   "q": "కార్తీక్ చదువు గురించి టీచర్ ఏమి చెప్పారు?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "grounded",
+   "s": 6.3,
+   "answer": "అనిత టీచర్ కార్తీక్ లెక్కల్లో వెనకబడ్డాడు కానీ సైన్స్ బాగా చేస్తున్నాడు అని చెప్పారు [1]."
+  },
+  {
+   "q": "వాహనం మరమ్మత్తుకు ఎంత ఖర్చు అయింది?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "grounded",
+   "s": 4.9,
+   "answer": "మెకానిక్ శ్రీను 1,450 రూపాయలు తీసుకున్నాడు [1]."
+  },
+  {
+   "q": "నా బస్సు ఎన్ని గంటలకు?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "grounded",
+   "s": 7.2,
+   "answer": "తిరుపతికి బస్సు శుక్రవారం రాత్రి 9:30కి ఎంజీబీఎస్ నుండి బయలుదేరుతుంది [1]."
+  },
+  {
+   "q": "లక్ష్మి వివాహం ఎక్కడ జరుగుతుంది?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "grounded",
+   "s": 5.4,
+   "answer": "లక్ష్మి పెళ్ళి ఫిబ్రవరి 14న విజయవాడలో జరుగుతుంది [1]."
+  },
+  {
+   "q": "చింతపండు అన్నం ఎలా చేయాలి?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "grounded",
+   "s": 10.1,
+   "answer": "అమ్మమ్మ పులిహోరలో చింతపండు గుజ్జు, పసుపు, ఆవాలు, శనగపప్పు, పల్లీలు, కరివేపాకు వంటి పదార్థాలు ఉంటాయి [1]. అన్నం చల్లారిన తర్వాతే కలపాలి [1]."
+  },
+  {
+   "q": "లోన్ కోసం ఏ కాగితాలు కావాలి?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "grounded",
+   "s": 6.2,
+   "answer": "లోన్ కోసం ఆధార్, పాన్ కార్డు, మరియు మూడు నెలల జీతం స్లిప్పులు తీసుకెళ్లాలి [1]."
+  },
+  {
+   "q": "ఈసారి ధాన్యం ఎన్ని బస్తాలు వచ్చింది?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "grounded",
+   "s": 6,
+   "answer": "నాన్న పొలంలో వరి కోతల్లో 42 బస్తాలు వచ్చాయి [1]."
+  },
+  {
+   "q": "दुकान का किराया कब तक देना है?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "grounded",
+   "s": 2.7,
+   "answer": "दुकान का किराया हर महीने की 7 तारीख तक देना है [1]."
+  },
+  {
+   "q": "వైఫై ఎవరు పెడతారు?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "grounded",
+   "s": 7.2,
+   "answer": "కొత్త ఇంటర్నెట్ కనెక్షన్ మంగళవారం పెడతారు మరియు టెక్నీషియన్ పేరు వెంకట్ [1]."
+  },
+  {
+   "q": "दाँतों के इलाज में कितना पैसा लगेगा?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "grounded",
+   "s": 5.7,
+   "answer": "भराई का खर्च 2,500 रुपये होगा [1]."
+  },
+  {
+   "q": "बच्ची की स्कूल फीस कितनी है?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "grounded",
+   "s": 5.8,
+   "answer": "रिया की स्कूल फीस 15,600 रुपये है [1]."
+  },
+  {
+   "q": "रेफ्रिजरेटर का बिल कहाँ रखा है?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "grounded",
+   "s": 7.2,
+   "answer": "फ्रिज का बिल अलमारी की ऊपर वाली दराज में है [1]."
+  },
+  {
+   "q": "मेरी रेल का समय क्या है?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "grounded",
+   "s": 10.1,
+   "answer": "दिल्ली से लखनऊ की गाड़ी सुबह 6:10 पर नई दिल्ली स्टेशन से चलती है, और डिब्बा B2, सीट 33 है। [1]"
+  },
+  {
+   "q": "बजट कौन बना रहा है?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "grounded",
+   "s": 1.9,
+   "answer": "अमित बजट बनाएगा [1]."
+  },
+  {
+   "q": "सिलेंडर कब आएगा?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "grounded",
+   "s": 2.2,
+   "answer": "गैस सिलेंडर गुरुवार को आएगा [1]."
+  },
+  {
+   "q": "दादी की दाल में तड़का किसका लगता है?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "grounded",
+   "s": 7.7,
+   "answer": "दादी की दाल में तड़के में घी, हींग और सूखी लाल मिर्च का उपयोग होता है [1]."
+  },
+  {
+   "q": "गाड़ी की पॉलिसी कब खत्म होगी?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "grounded",
+   "s": 5.6,
+   "answer": "कार का बीमा 3 मार्च को खत्म होगा [1]."
+  },
+  {
+   "q": "पौधों को कितनी बार पानी देना है?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "grounded",
+   "s": 6,
+   "answer": "गमलों में हफ्ते में दो बार पानी देना है [1]."
+  },
+  {
+   "q": "How much is the rent for the house?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "unverified",
+   "s": 6.3,
+   "answer": "The rent for the house is 12,000 rupees per month [1]."
+  },
+  {
+   "q": "When does the bus to Tirupati leave?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "unverified",
+   "s": 6.7,
+   "answer": "The bus to Tirupati leaves from MGBs on Friday night at 9:30 [1]."
+  },
+  {
+   "q": "What did the bike mechanic charge?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "unverified",
+   "s": 6.1,
+   "answer": "The mechanic, Sri Nenu, charged 1,450 rupees for the bike servicing [1]."
+  },
+  {
+   "q": "What is Grandma's lentil recipe?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "unverified",
+   "s": 9,
+   "answer": "Grandma's lentil recipe involves soaking the lentils overnight, cooking them on low heat for two hours, and finishing with a tempering of ghee, asafoetida, and dry red chilies [1]."
+  },
+  {
+   "q": "When does the car insurance run out?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "grounded",
+   "s": 5.4,
+   "answer": "कार का बीमा 3 मार्च को खत्म होगा [1]."
+  },
+  {
+   "q": "Where is the receipt for the fridge?",
+   "none": false,
+   "ok": true,
+   "quoted": false,
+   "state": "unverified",
+   "s": 6,
+   "answer": "The bill for the fridge is in the top drawer of the cupboard [1]."
+  },
+  {
+   "q": "పాస్‌పోర్ట్ ఎప్పుడు ముగుస్తుంది?",
+   "none": true,
+   "ok": true,
+   "quoted": false,
+   "state": "no_evidence",
+   "s": 5.4,
+   "answer": "I couldn't find anything you've saved about that."
+  },
+  {
+   "q": "కుక్కకు టీకా ఎప్పుడు వేయించాలి?",
+   "none": true,
+   "ok": true,
+   "quoted": false,
+   "state": "no_evidence",
+   "s": 5.8,
+   "answer": "I couldn't find anything you've saved about that."
+  },
+  {
+   "q": "ప్లంబర్ ఎంత తీసుకున్నాడు?",
+   "none": true,
+   "ok": true,
+   "quoted": false,
+   "state": "no_evidence",
+   "s": 6.1,
+   "answer": "I couldn't find anything you've saved about that."
+  },
+  {
+   "q": "పాల బిల్లు ఎంత?",
+   "none": true,
+   "ok": true,
+   "quoted": false,
+   "state": "no_evidence",
+   "s": 6.1,
+   "answer": "I couldn't find anything you've saved about that."
+  },
+  {
+   "q": "पासपोर्ट कब खत्म होगा?",
+   "none": true,
+   "ok": true,
+   "quoted": false,
+   "state": "no_evidence",
+   "s": 5.9,
+   "answer": "I couldn't find anything you've saved about that."
+  },
+  {
+   "q": "बिजली का बिल कितना आया?",
+   "none": true,
+   "ok": true,
+   "quoted": false,
+   "state": "no_evidence",
+   "s": 6.4,
+   "answer": "I couldn't find anything you've saved about that."
+  },
+  {
+   "q": "कुत्ते को टीका कब लगेगा?",
+   "none": true,
+   "ok": true,
+   "quoted": false,
+   "state": "no_evidence",
+   "s": 6.6,
+   "answer": "I couldn't find anything you've saved about that."
+  },
+  {
+   "q": "नल ठीक करने वाले ने कितना लिया?",
+   "none": true,
+   "ok": false,
+   "quoted": true,
+   "state": "data",
+   "s": 5.7,
+   "answer": "I found no clear answer. The closest things you saved:\n- “डॉक्टर मेहता ने कहा कि दो दाँतों में कीड़ा लगा है। अगली बार 20 जनवरी को शाम 4 बजे जाना है। भराई का खर्च 2,500 रुपये होगा।” [1]\n- “నాన్న పొలంలో వరి కోతలు పూర్తయ్యాయి. 42 బస్తాలు వచ్చాయి. ట్రాక్టర్ అద్దెకు గంటకు 900 రూపాయలు ఇచ్చాం.” [2]\n- “బండి బ్రేకులు మార్చారు, ఇంజిన్ ఆయిల్ పోశారు. మెకానిక్ శ్రీను 1,450 రూపాయలు తీసుకున్నాడు. తర్వాతి సర్వీసింగ్ 3000 కిలోమీటర్ల తర్వాత.” [3]"
+  }
+ ]
+}

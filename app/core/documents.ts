@@ -55,6 +55,8 @@ export function parsePptx(data: Uint8Array): Parsed {
 }
 
 export type FileType = 'pdf' | 'image' | 'audio' | 'text' | 'html' | 'docx' | 'pptx' | 'xlsx' | 'other';
+/** iPhone photos. The hub and many computers cannot read them. */
+export const isHeic = (name: string, mime: string): boolean => /\.(heic|heif)$/i.test(name) || /^image\/hei[cf]/i.test(mime);
 export function fileType(name: string, mime = ''): FileType {
   const ext = /\.(\w{1,5})$/.exec(name.toLowerCase())?.[1] ?? '';
   if (ext === 'pdf' || mime === 'application/pdf') return 'pdf';

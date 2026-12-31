@@ -13,6 +13,8 @@ from orivyn.filetypes import Unsupported, sniff
 
 from . import samples
 
+MODELS = Path(__file__).resolve().parents[2] / ".local/models"
+
 
 async def add_file(acc, data: bytes, name: str, kind="document"):
     item, att = str(uuid.uuid4()), str(uuid.uuid4())
@@ -128,15 +130,135 @@ async def test_speech_is_transcribed(ana, no_ai):
 
 
 @pytest.mark.models
+@pytest.mark.skipif(not (MODELS / "whisper-small-hi-q8_0.bin").exists(), reason="Hindi speech model not installed")
+async def test_hindi_speech_uses_its_own_model(ana, no_ai):
+    # From FLEURS (Google, CC BY 4.0): "The Internet combines elements of both mass and interpersonal communication."
+    item, chunks = await run(ana, (Path(__file__).parent / "fixtures/hindi.wav").read_bytes(), "hindi.wav", "voice")
+    assert item["lang"] == "hi"
+    assert "इंटरनेट" in chunks[0]["text"] and "संचार" in chunks[0]["text"]
+
+
+@pytest.mark.skipif(not (MODELS / "ocr-te.onnx").exists(), reason="Telugu text reader not installed")
+async def test_telugu_photo(ana, no_ai):
+    _, chunks = await run(ana, (Path(__file__).parent / "fixtures/telugu.png").read_bytes(), "bill.png")
+    text = " ".join(c["text"] for c in chunks)
+    assert "మొత్తం" in text and "1,314.00" in text
+
+
+def test_a_hint_does_not_stay_for_the_next_request(tmp_path):
+    # The library keeps every setting for later calls. So each call has to say it, also "no hint".
+    np = pytest.importorskip("numpy")
+    from orivyn.parse import HINT, transcribe
+
+    class Keeps:
+        given = {}
+
+        def transcribe(self, audio, **kw):
+            self.given = {**self.given, **kw}
+            return []
+
+    model, sound = Keeps(), np.ones(32000, np.float32)
+    for lang, hint, want in (("hi", True, HINT["hi"]), ("en", True, ""), ("hi", True, HINT["hi"]), ("hi", False, "")):
+        transcribe(sound, tmp_path / "base.bin", lambda _: model, lang, hint)
+        assert model.given["initial_prompt"] == want
+        (tmp_path / "whisper-small-hi-q8_0.bin").touch()  # from here on Hindi has its own model
+
+
+def speech_card(folder, name="en-1", langs=("en",), vocab=51864, **other):
+    """A file that has the head of a model and nothing else, and its card."""
+    import struct
+    raw = struct.pack("<I11i", 0x67676D6C, vocab, 1500, 768, 12, 12, 448, 768, 12, 12, 80, 2007) + name.encode()
+    (folder / f"{name}.bin").write_bytes(raw)
+    return {"id": name, "version": "1.0.0", "file": f"{name}.bin", "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw), "languages": list(langs), "base": "small.en",
+            "trained_on": [], "licence": "MIT", "evaluated": {"verdict": "keep", "report": "x.md"}, "approved": "2026-12-29", **other}
+
+
+def test_a_speech_model_is_only_taken_when_everything_holds(tmp_path):
+    from orivyn.speech_model import LIST, check, use
+    good = speech_card(tmp_path)
+    assert check(tmp_path, good) == []
+    for wrong, why in (({"sha256": "0" * 64}, "checksum"), ({"bytes": 5}, "bytes"), ({"file": "../en-1.bin"}, "plain name"), ({"file": "gone.bin"}, "not in the models"), ({"languages": ["en", "hi"]}, "only English"),
+                       ({"languages": []}, "languages"), ({"version": "new"}, "version"), ({"evaluated": {}}, "not evaluated"), ({"approved": ""}, "approved"), ({"colour": 1}, "unknown"), ({"licence": None}, "licence")):
+        assert why in "; ".join(check(tmp_path, good | wrong)), wrong
+        with pytest.raises(ValueError):
+            use(tmp_path, good | wrong)
+    (tmp_path / "en-1.bin").write_bytes(b"x" * good["bytes"])
+    assert "not a whisper.cpp model" in check(tmp_path, good)[0]
+    assert not (tmp_path / LIST).exists()  # nothing that was refused left a trace
+
+
+def test_the_way_back_from_a_speech_model(tmp_path):
+    from orivyn.speech_model import LIST, for_request, rollback, use
+    base = tmp_path / "ggml-base-q5_1.bin"
+    assert for_request(base, "en") is None
+    one, two = speech_card(tmp_path, "en-1"), speech_card(tmp_path, "en-2")
+    use(tmp_path, one)
+    use(tmp_path, two)
+    use(tmp_path, two)  # once more by mistake: the way back stays
+    assert for_request(base, "en") == (tmp_path / "en-2.bin", False) and for_request(base, "hi") is None
+    assert rollback(tmp_path, "en") == "en-1" and for_request(base, "en")[0].name == "en-1.bin"
+    assert rollback(tmp_path, "en") == "en-2"
+    (tmp_path / "en-1.bin").unlink()
+    with pytest.raises(ValueError):
+        rollback(tmp_path, "en")  # not onto a model that is gone
+    assert for_request(base, "en")[0].name == "en-2.bin"
+    (tmp_path / "en-2.bin").write_bytes(b"half")
+    assert for_request(base, "en") is None  # damaged: the usual model
+    for damaged in ("{", "[]", '{"format": 9, "requests": {}}', '{"format": 1, "requests": {"en": 3}}'):
+        (tmp_path / LIST).write_text(damaged)
+        assert for_request(base, "en") is None
+    (tmp_path / LIST).unlink()
+    use(tmp_path, one := speech_card(tmp_path, "en-1"))
+    assert rollback(tmp_path, "en") == "the usual model" and for_request(base, "en") is None
+
+
+def test_the_chosen_model_writes_down_requests_and_nothing_else(tmp_path):
+    np = pytest.importorskip("numpy")
+    from orivyn.parse import transcribe
+    from orivyn.speech_model import use
+    base, used, broken = tmp_path / "ggml-base-q5_1.bin", [], set()
+
+    class Silent:
+        def transcribe(self, audio, **kw):
+            return []
+
+    def load(path):
+        if Path(path).name in broken:
+            raise RuntimeError("cannot be opened")
+        used.append(Path(path).name)
+        return Silent()
+
+    use(tmp_path, speech_card(tmp_path))
+    for lang, hint, want in (("en", True, "en-1.bin"), ("en", False, base.name), ("hi", True, base.name)):
+        used.clear()
+        transcribe(np.ones(32000, np.float32), base, load, lang, hint)
+        assert used == [want], (lang, hint)
+    broken.add("en-1.bin")
+    used.clear()
+    transcribe(np.ones(32000, np.float32), base, load, "en", True)
+    assert used == [base.name]
+
+
+def test_long_speech_is_cut_where_it_is_quiet():
+    np = pytest.importorskip("numpy")
+    from orivyn.parse import pieces
+    a = np.ones(40 * 16000, np.float32)
+    a[10 * 16000:10 * 16000 + 1600] = 0
+    cuts = pieces(a)
+    assert cuts[0] == (0, 10 * 16000 + 800) and cuts[-1][1] == len(a)
+    assert all(b == c for (_, b), (c, _) in zip(cuts, cuts[1:])) and all(b - a <= 14 * 16000 for a, b in cuts)
+
+
+@pytest.mark.models
 async def test_silence_is_not_turned_into_words(ana, no_ai):
     item, chunks = await run(ana, samples.silent_wav(), "silence.wav", "voice")
-    assert chunks == [] and item["status"] == "ready" and "No readable text" in item["error"]
+    assert chunks == [] and item["status"] == "ready" and "No speech was heard" in item["error"]
 
 
 @pytest.mark.models
 async def test_real_extraction_and_embeddings(ana):
     item, chunks = await run(ana, samples.invoice_pdf(), "invoice.pdf")
-    assert all(c["embedding"] and c["embed_model"] == "bge-small-en-v1.5" for c in chunks)
+    assert all(c["embedding"] and c["embed_model"] == "embeddinggemma-2" for c in chunks)
     assert item["engine"] == "hub" and item["extraction"]["category"] == "invoice", item["extraction"]
 
 
@@ -152,6 +274,62 @@ async def test_reprocessing_replaces_chunks(ana, no_ai):
     assert len(live) == len(chunks)
     async with session() as db:
         assert await db.get(Item, uuid.UUID(iid)) and await db.get(Chunk, uuid.UUID(live[0]["id"]))
+
+
+async def test_reading_again_with_more_text_reaches_every_phone(ana, no_ai, monkeypatch):
+    """A phone never takes back an id that it has seen deleted, so a passage that returns needs a new one."""
+    def seg(*texts):
+        return lambda *_: {"segments": [dict(text=t * 200, page=i + 1, section=None, source="text", confidence=None, t0=None, t1=None) for i, t in enumerate(texts)], "meta": {}}
+
+    async def read(*texts):
+        monkeypatch.setattr(worker, "run_parser", seg(*texts))
+        assert (await ana.req("POST", f"/v1/items/{item}/process")).status_code == 202
+        assert await worker.run_one()
+        for r in await ana.rows("chunk"):  # what a phone does with it
+            if r["deleted"]:
+                gone.add(r["id"])
+        return [r["fields"]["text"][0] for r in sorted(await ana.rows("chunk"), key=lambda r: r["fields"]["ord"] or 0) if not r["deleted"] and r["id"] not in gone]
+    gone: set[str] = set()
+    item, _, _ = await add_file(ana, b"hello there", "a.txt")
+    assert await read("a ", "b ", "c ") == ["a", "b", "c"]
+    assert await read("d ") == ["d"]
+    assert await read("e ", "f ", "g ") == ["e", "f", "g"]
+    # Passages that a phone made itself are replaced, not doubled.
+    own = str(uuid.uuid4())
+    await ana.sync(ana.op("chunk", own, item_id=item, ord=1, text="phone"))
+    assert await read("h ", "i ") == ["h", "i"]
+    # What an older hub had brought back under a deleted id reaches the phones too, once it is read again.
+    from sqlalchemy import update
+
+    from orivyn.db import session
+    from orivyn.models import Chunk
+    row = next(r for r in await ana.rows("chunk") if not r["deleted"] and r["fields"]["ord"] == 1)
+    gone.add(row["id"])
+    async with session() as db:
+        await db.execute(update(Chunk).where(Chunk.id == uuid.UUID(row["id"])).values(clock={**row["clock"], "deleted": min(row["clock"].values())}))
+        await db.commit()
+    assert await read("j ", "k ") == ["j", "k"]
+
+
+async def test_a_passage_too_long_for_the_model_does_not_stop_the_others(monkeypatch):
+    """Numbers and emoji take a token each. Such a passage is indexed by its beginning, as the phone does it."""
+    import httpx
+
+    from orivyn import ai
+    from orivyn.config import settings
+
+    def model(request):
+        texts = json.loads(request.content)["input"]
+        if any(len(t) > 512 for t in texts):
+            return httpx.Response(400, json={"error": {"type": "exceed_context_size_error"}})
+        return httpx.Response(200, json={"data": [{"index": i, "embedding": [len(t), 1.0]} for i, t in enumerate(texts)]})
+    real = httpx.AsyncClient
+    monkeypatch.setattr(settings(), "embed_url", "http://embed/v1")
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(model), **kw))
+    assert len(await ai.embed(["short"] * 17 + ["7" * 1260])) == 18
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(lambda _: httpx.Response(500)), **kw))
+    with pytest.raises(ai.AIUnavailable):
+        await ai.embed(["short"])
 
 
 async def test_crashed_worker_job_is_picked_up_again(ana, no_ai):
@@ -275,3 +453,30 @@ async def test_item_survives_a_failing_model(ana, monkeypatch):
     monkeypatch.setattr(worker.ai, "chat", down)
     item, chunks = await run(ana, b"Bins go out on Tuesday.", "a.txt")
     assert item["status"] == "ready" and item["engine"] is None and len(chunks) == 1
+
+
+async def test_spoken_request_is_refused_without_sign_in_too_long_or_broken(ana, client, monkeypatch):
+    import orivyn.api as api
+    assert (await client.post("/v1/ai/speech", content=b"\0\0")).status_code == 401
+    monkeypatch.setattr(api, "_words", lambda raw, lang: {"text": f"{len(raw)}", "lang": lang})
+    monkeypatch.setattr(api.settings(), "whisper_model", Path(__file__))
+    assert (await ana.req("POST", "/v1/ai/speech?lang=te", content=b"\0\0" * 100)).json() == {"text": "200", "lang": "te"}
+    assert (await ana.req("POST", "/v1/ai/speech", content=b"\0" * 3)).status_code == 422
+    assert (await ana.req("POST", "/v1/ai/speech?lang=xx", content=b"\0\0")).status_code == 422
+    assert (await ana.req("POST", "/v1/ai/speech", content=b"\0" * (api.MAX_SPEECH + 2))).status_code == 413
+    monkeypatch.setattr(api.settings(), "whisper_model", None)
+    assert (await ana.req("POST", "/v1/ai/speech", content=b"\0\0")).status_code == 503
+
+
+@pytest.mark.models
+async def test_spoken_request_becomes_words_and_is_not_kept(ana, caplog):
+    import wave
+
+    from orivyn.config import settings
+    with wave.open(str(Path(__file__).parent / "fixtures/jfk.wav")) as w:
+        sound = w.readframes(w.getnframes())
+    before = {p for p in settings().data_dir.rglob("*")}
+    r = (await ana.req("POST", "/v1/ai/speech", content=sound)).json()
+    assert "ask not what your country can do for you" in r["text"].lower() and r["lang"] == "en"
+    assert (await ana.req("POST", "/v1/ai/speech", content=b"\0\0" * 32000)).json()["text"] == ""  # silence
+    assert {p for p in settings().data_dir.rglob("*")} == before and "country" not in caplog.text

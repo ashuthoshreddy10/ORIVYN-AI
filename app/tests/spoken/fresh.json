@@ -1,0 +1,53 @@
+{
+ "about": "Other wordings, written after the rules were finished and never used to improve them. Same form as sentences.json.",
+ "tasks": ["Water the plants", "Car service", "School fees", "Tailor", "Book the train"],
+ "en": [
+  ["Remind me to lock the back door at ten tonight.", {"a": "create_reminder", "title": "lock the back door", "date": "2026-12-28", "time": "22:00"}],
+  ["Remind me to send the photos on Wednesday at noon.", {"a": "create_reminder", "title": "send the photos", "date": "2026-12-30", "time": "12:00"}],
+  ["In half an hour remind me to turn off the pump.", {"a": "create_reminder", "title": "turn off the pump", "date": "2026-12-28", "time": "10:30"}],
+  ["Add pick up the laundry to my tasks.", {"a": "create_task", "title": "pick up the laundry"}],
+  ["I spent eighty rupees on an auto.", {"a": "record_expense", "minor": 8000, "title": "an auto"}],
+  ["I paid two thousand five hundred rupees for shoes yesterday.", {"a": "record_expense", "minor": 250000, "title": "shoes", "date": "2026-12-27"}],
+  ["Make a note that the plumber comes on Mondays.", {"a": "save_note", "title": "the plumber comes on Mondays"}],
+  ["Remove the tailor task.", {"a": "delete_task", "title": "Tailor"}],
+  ["I have finished the car service.", {"a": "complete_task", "title": "Car service"}],
+  ["Move the school fees to tomorrow.", {"a": "reschedule_task", "title": "School fees", "date": "2026-12-29"}],
+  ["Turn off the reminder for the train.", {"a": "cancel_reminder", "title": "Book the train"}],
+  ["Set a timer for ten minutes.", {"a": "set_timer", "minutes": 10}],
+  ["Show me my tasks.", {"a": "open_screen", "title": "tasks"}],
+  ["How much did I spend this month?", {"a": "answer"}]
+ ],
+ "hi": [
+  ["आज रात दस बजे दरवाज़ा बंद करना याद दिलाना।", {"a": "create_reminder", "title": "दरवाज़ा बंद करना", "date": "2026-12-28", "time": "22:00"}],
+  ["बुधवार को दोपहर बारह बजे फोटो भेजना याद दिलाना।", {"a": "create_reminder", "title": "फोटो भेजना", "date": "2026-12-30", "time": "12:00"}],
+  ["आधे घंटे बाद मोटर बंद करना याद दिलाना।", {"a": "create_reminder", "title": "मोटर बंद करना", "date": "2026-12-28", "time": "10:30"}],
+  ["कपड़े लाने का टास्क बना दो।", {"a": "create_task", "title": "कपड़े लाने"}],
+  ["ऑटो पर अस्सी रुपये खर्च हुए।", {"a": "record_expense", "minor": 8000, "title": "ऑटो"}],
+  ["कल जूतों पर ढाई हज़ार रुपये खर्च किए।", {"a": "record_expense", "minor": 250000, "title": "जूतों", "date": "2026-12-27"}],
+  ["टेलर वाला टास्क हटाओ।", {"a": "delete_task", "title": "Tailor"}],
+  ["कार सर्विस का काम पूरा हो गया।", {"a": "complete_task", "title": "Car service"}],
+  ["स्कूल फीस का काम कल कर दो।", {"a": "reschedule_task", "title": "School fees", "date": "2026-12-29"}],
+  ["दस मिनट का टाइमर लगा दो।", {"a": "set_timer", "minutes": 10}],
+  ["मेरे टास्क दिखाओ।", {"a": "open_screen", "title": "tasks"}],
+  ["इस महीने कितना खर्च हुआ?", {"a": "answer"}]
+ ],
+ "te": [
+  ["ఈ రోజు రాత్రి పది గంటలకు తలుపు వేయాలని గుర్తు చెయ్యి.", {"a": "create_reminder", "title": "తలుపు వేయాలి", "date": "2026-12-28", "time": "22:00"}],
+  ["బుధవారం మధ్యాహ్నం పన్నెండు గంటలకు ఫోటోలు పంపాలని గుర్తు చెయ్యి.", {"a": "create_reminder", "title": "ఫోటోలు పంపాలి", "date": "2026-12-30", "time": "12:00"}],
+  ["అరగంటలో మోటర్ ఆపాలని గుర్తు చెయ్యి.", {"a": "create_reminder", "title": "మోటర్ ఆపాలి", "date": "2026-12-28", "time": "10:30"}],
+  ["బట్టలు తీసుకురావాలి అని టాస్క్ పెట్టు.", {"a": "create_task", "title": "బట్టలు తీసుకురావాలి"}],
+  ["ఆటో కోసం ఎనభై రూపాయలు ఖర్చు చేశాను.", {"a": "record_expense", "minor": 8000, "title": "ఆటో"}],
+  ["నిన్న చెప్పుల కోసం రెండు వేల ఐదు వందల రూపాయలు ఖర్చు చేశాను.", {"a": "record_expense", "minor": 250000, "title": "చెప్పుల", "date": "2026-12-27"}],
+  ["టైలర్ పని తీసేయ్.", {"a": "delete_task", "title": "Tailor"}],
+  ["కార్ సర్వీస్ పని పూర్తయింది.", {"a": "complete_task", "title": "Car service"}],
+  ["స్కూల్ ఫీజు పనిని రేపటికి మార్చు.", {"a": "reschedule_task", "title": "School fees", "date": "2026-12-29"}],
+  ["పది నిమిషాల టైమర్ పెట్టు.", {"a": "set_timer", "minutes": 10}],
+  ["నా టాస్కులు చూపించు.", {"a": "open_screen", "title": "tasks"}],
+  ["ఈ నెల ఎంత ఖర్చు అయింది?", {"a": "answer"}]
+ ],
+ "answers": {
+  "en": [["Yes, go ahead.", "yes"], ["Sure.", "yes"], ["No, leave it.", "no"], ["Please don't.", "no"], ["Forget it.", "no"]],
+  "hi": [["जी हाँ।", "yes"], ["बिल्कुल।", "yes"], ["नहीं, रहने दो।", "no"], ["बंद करो।", "no"], ["छोड़ दो।", "no"]],
+  "te": [["అవును, చెయ్యి.", "yes"], ["ఓకే.", "again"], ["వద్దు, ఆపు.", "no"], ["వదిలెయ్.", "no"], ["అలా చేయకు.", "no"]]
+ }
+}

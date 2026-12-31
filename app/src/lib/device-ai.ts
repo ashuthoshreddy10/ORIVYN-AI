@@ -5,6 +5,7 @@ import { initWhisper } from 'whisper.rn/index';
 import type { ChatMessage, DocumentParser, EmbeddingProvider, LLMProvider, LocalFile, OCRProvider, Parsed, Segment, SpeechToTextProvider } from '@core/ai';
 import { fileType, parseTextFile, phoneReads } from '@core/documents';
 import { encodeVector } from '@core/vector';
+import { HINT } from '@core/voice/hint';
 import native from '@native';
 import { modelPath } from './models';
 
@@ -108,6 +109,17 @@ export const deviceSpeech: SpeechToTextProvider = {
     }
   },
 };
+
+const hearing = new Slot(() => { const m = modelPath('speech'); if (!m) throw new Error('This model is not installed.'); return initWhisper({ filePath: path(m.uri), useGpu: false }); }, (c) => c.release());
+/** One spoken request, 16-bit sound at 16 kHz. The model stays loaded for a moment, so that a follow-up is quick. */
+export const hearOnPhone = (sound: Uint8Array, lang: string | null): Promise<string> => hearing.use(async (c) => {
+  // Whisper needs a second of sound to work with.
+  const padded = new Uint8Array(Math.max(sound.byteLength, 38_400));
+  padded.set(sound);
+  const r = await c.transcribeData(padded.buffer, { language: lang ?? 'auto', maxThreads: 4, prompt: HINT[lang ?? ''] }).promise;
+  padded.fill(0);
+  return r.segments.map((s) => s.text.trim()).filter((s) => /\p{L}|\d/u.test(s) && !/^\s*[[(].*[\])]\s*$/.test(s)).join(' ');
+});
 
 const lines = async (uri: string, page: number | null): Promise<Segment[]> => {
   const found = await native.recognizeText(uri);

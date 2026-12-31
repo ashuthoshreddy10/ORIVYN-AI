@@ -25,7 +25,7 @@ from .config import settings
 from .db import dispose, session
 from .filetypes import Unsupported, sniff
 from .models import Attachment, Chunk, Item, Job, User
-from .sync import commit, hub_stamp, lock_user, now_ms, tombstone, write_fields
+from .sync import commit, hub_stamp, lock_user, now_ms, sweep, tombstone, write_fields
 
 log = logging.getLogger("orivyn.worker")
 CONTRACT = json.loads((Path(__file__).parent / "contract.json").read_text(encoding="utf-8"))
@@ -49,7 +49,7 @@ def chunk(segments: list[dict]) -> list[dict]:
         pieces = [text]
         while len(pieces[-1]) > CHUNK_CHARS * 1.4:
             head, tail = pieces[-1][:CHUNK_CHARS], pieces[-1][CHUNK_CHARS:]
-            cut = max(head.rfind(". "), head.rfind("\n"), head.rfind("? "), head.rfind("! "))
+            cut = max(head.rfind(". "), head.rfind("\n"), head.rfind("? "), head.rfind("! "), head.rfind("। "))
             cut = cut + 1 if cut > CHUNK_CHARS // 2 else (head.rfind(" ") if " " in head[CHUNK_CHARS // 2:] else CHUNK_CHARS)
             pieces[-1:] = [pieces[-1][:cut].strip(), (head[cut:] + tail).strip()]
         for p in pieces:
@@ -83,10 +83,11 @@ def run_parser(kind: str, data: bytes) -> dict:
         env |= {"ORIVYN_MAX_PAGES": str(settings().max_pages), "OMP_NUM_THREADS": "4"}
         if settings().whisper_model:
             env["ORIVYN_WHISPER_MODEL"] = str(settings().whisper_model.resolve())
+            env["ORIVYN_MODELS_DIR"] = str(settings().whisper_model.resolve().parent)
         try:
             p = subprocess.run([  # noqa: S603 - fixed argv, no shell
                 sys.executable, "-m", "orivyn.parse", kind, str(src), str(dst)], env=env,
-                               cwd=Path(__file__).parent.parent, timeout=settings().parse_timeout_s, capture_output=True)
+                               cwd=Path(__file__).parent.parent, timeout=settings().parse_timeout_s * (12 if kind == "audio" else 1), capture_output=True)
         except subprocess.TimeoutExpired:
             raise Permanent("This file took too long to read.") from None
         if not dst.exists():
@@ -185,16 +186,23 @@ async def read(job: Job) -> dict:
         if item is None or item.deleted:  # deleted while we worked: discard everything
             return {"skipped": "deleted"}
         stamp = hub_stamp(max((v for v in item.clock.values()), default=""))
-        for old in (await db.execute(select(Chunk).where(Chunk.item_id == item.id, Chunk.deleted.is_(False)))).scalars().all():
-            if old.id not in {uuid.uuid5(item.id, f"chunk-{c['ord']}") for c in chunks}:
+        # One passage for each place. The one that is there is kept, whichever device made it. A phone never takes back an id that it has
+        # seen deleted, so a passage that returns gets a new id, and one that an older hub revived is replaced.
+        there: dict[int, Chunk] = {}
+        for old in (await db.execute(select(Chunk).where(Chunk.item_id == item.id, Chunk.deleted.is_(False)).order_by(Chunk.ord, Chunk.id))).scalars().all():
+            if 0 <= old.ord < len(chunks) and old.ord not in there and "deleted" not in old.clock:
+                there[old.ord] = old
+            else:
                 await tombstone(db, user, "chunk", old, stamp)
         for c, v in zip(chunks, vectors):
-            cid = uuid.uuid5(item.id, f"chunk-{c['ord']}")
-            row = await db.get(Chunk, cid)
+            row = there.get(c["ord"])
             if row is None:
+                n, cid = 0, uuid.uuid5(item.id, f"chunk-{c['ord']}")
+                while await db.get(Chunk, cid) is not None:
+                    n += 1
+                    cid = uuid.uuid5(item.id, f"chunk-{c['ord']}-{n}")
                 row = Chunk(id=cid, user_id=user.id, clock={}, seq=0, item_id=item.id)
                 db.add(row)
-            row.deleted = False
             write_fields(user, row, {**{k: c[k] for k in ("ord", "page", "section", "text", "source", "confidence", "t0", "t1")},
                                      "item_id": item.id, "embedding": v, "embed_model": settings().embed_model if v else None,
                                      "created_at": now_ms()}, hub_stamp(max((x for x in row.clock.values()), default="")))
@@ -202,7 +210,7 @@ async def read(job: Job) -> dict:
             if att_pages.get(att.id):
                 write_fields(user, att, {"pages": att_pages[att.id]}, hub_stamp(max(att.clock.values(), default="")))
         fields = {"status": "ready", "extraction": None, "engine": "pending" if understand else None, "lang": lang,
-                  "reviewed": False, "error": None if chunks else "No readable text was found."}
+                  "reviewed": False, "error": None if chunks else "No speech was heard in this recording." if item.kind == "voice" else "No readable text was found."}
         write_fields(user, item, fields, stamp)
         if understand:
             await db.execute(insert(Job).values(id=uuid.uuid4(), user_id=user.id, item_id=item.id, kind="understand").on_conflict_do_nothing())
@@ -287,13 +295,23 @@ async def lane(kind: str) -> None:
             await asyncio.sleep(5)
 
 
+async def clean() -> None:
+    while True:
+        try:
+            log.info("removed %s records of deleted notes", await sweep())
+            return
+        except (OSError, DBAPIError) as e:  # the database may still be starting
+            log.warning("clean-up waits: %s", type(e).__name__)
+            await asyncio.sleep(5)
+
+
 async def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
     log.info("worker started")
     try:
         # Separate lanes, so a slow model never delays the next file from becoming searchable.
-        await asyncio.gather(lane("read"), *(lane("understand") for _ in range(settings().llm_lanes)))
+        await asyncio.gather(clean(), lane("read"), *(lane("understand") for _ in range(settings().llm_lanes)))
     finally:
         await dispose()
 

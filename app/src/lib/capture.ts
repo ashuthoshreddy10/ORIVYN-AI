@@ -1,9 +1,10 @@
 import { File } from 'expo-file-system';
 import { fetch } from 'expo/fetch';
-import { fileType, htmlToText } from '@core/documents';
+import { fileType, htmlToText, isHeic } from '@core/documents';
 import { uuid } from '@core/ids';
 import { indexText } from '@core/pipeline';
 import type { ItemKind } from '@core/schema';
+import native from '@native';
 import { getRepo, kick, routeFor } from './app';
 import { say } from './say';
 import { dropCopy, extensionOf, localFile } from './storage';
@@ -11,16 +12,21 @@ import { dropCopy, extensionOf, localFile } from './storage';
 export interface Incoming { uri: string; name: string; mime: string; durationMs?: number }
 export const MAX_FILE = 50 * 1024 * 1024;
 
-export async function saveNote(title: string, body: string, id: string | null = null): Promise<string> {
-  const repo = getRepo(), first = body.trim().split('\n')[0]!.slice(0, 80);
-  const item = await repo.put('item', id, { kind: 'note', title: title.trim() || first, body, status: 'ready', ...(id ? {} : { summary: '', category: '' }) });
-  await indexText(repo, item);
+/** Null: the note was deleted meanwhile, and the text is kept as a draft. */
+export async function saveNote(title: string, body: string, id: string | null = null): Promise<string | null> {
+  return read(await getRepo().writeNote(id, title.trim() || body.trim().split('\n')[0]!.slice(0, 80), body));
+}
+export const restoreDraft = async (id: string): Promise<string | null> => read(await getRepo().restoreDraft(id));
+async function read(note: string | null): Promise<string | null> {
+  if (note) await indexText(getRepo(), note);
   kick(0);
-  return item;
+  return note;
 }
 
 /** One item made of one or more files, for example the pages of a scan. The files are copied before anything else happens. */
-export async function saveFiles(kind: ItemKind, files: Incoming[], title?: string): Promise<string> {
+export async function saveFiles(kind: ItemKind, given: Incoming[], title?: string): Promise<string> {
+  const files: Incoming[] = [];
+  for (const f of given) files.push(native.toJpeg && isHeic(f.name, f.mime) ? { ...f, uri: await native.toJpeg(f.uri), name: f.name.replace(/\.hei[cf]$/i, '.jpg'), mime: 'image/jpeg' } : f);
   const repo = getRepo(), ready: { id: string; name: string; size: number; sha: string; src: Incoming }[] = [];
   for (const f of files) {
     const src = new File(f.uri);
@@ -34,7 +40,7 @@ export async function saveFiles(kind: ItemKind, files: Incoming[], title?: strin
   const [twin] = ready.length === 1 ? await repo.db.all<{ item_id: string }>('SELECT a.item_id FROM attachment a JOIN item i ON i.id = a.item_id AND i.deleted = 0 WHERE a.sha256 = ? AND a.deleted = 0 AND (SELECT count(*) FROM attachment b WHERE b.item_id = a.item_id AND b.deleted = 0) = 1 LIMIT 1', [ready[0]!.sha]) : [];
   if (twin) {
     localFile(ready[0]!.name).delete();
-    dropCopy(files[0]!.uri);
+    for (const f of [...files, ...given]) dropCopy(f.uri);
     say('You already saved this file. Here it is.');
     return twin.item_id;
   }
@@ -46,7 +52,7 @@ export async function saveFiles(kind: ItemKind, files: Incoming[], title?: strin
       await t.db.run('INSERT INTO file VALUES (?, ?)', [r.id, r.name]);
     }
   });
-  for (const f of files) dropCopy(f.uri);
+  for (const f of [...files, ...given]) dropCopy(f.uri);
   kick(0);
   return item;
 }

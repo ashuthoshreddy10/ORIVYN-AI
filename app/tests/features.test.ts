@@ -44,6 +44,7 @@ describe('tasks', () => {
     await repo.put('subscription', null, { name: 'Streamly', amount_minor: 999, currency: 'USD', period: 'monthly', next_renewal: '2026-12-01', remind_days: 2, active: true });
     const plan = planReminders(await repo.list('task'), await repo.list('subscription'), now);
     expect(plan.map((p) => [p.title, isoDate(new Date(p.at))])).toEqual([['Soon', '2026-12-23'], ['Streamly renews Friday', '2026-12-30']]);
+    expect(plan[1]!.ahead).toEqual({ title: 'Streamly', detail: 'Renews 1 Jan 2027, $9.99' }); // seen today, "Friday" would be the wrong one
   });
   it('accepting twice creates one task', async () => {
     const repo = await newRepo();
@@ -104,6 +105,12 @@ describe('routing', () => {
     const ext = { ...base, device: { ...base.device, llm: false }, hub: { ...base.hub, llmPlace: 'external' as const } };
     expect(route('chat', ext).to).toBe('wait');
     expect(route('chat', { ...ext, hub: { ...ext.hub, allowExternal: true } }).to).toBe('external');
+  });
+  it('does not suggest a model to a phone that cannot run one', () => {
+    const old = { ...base, hub: { ...base.hub, connected: false, online: false }, device: { llm: false, speech: true, ocr: true, noLlm: true } };
+    for (const c of [old, { ...old, mode: 'device' as const }]) { expect(route('chat', c)).toMatchObject({ to: 'wait' }); expect(route('chat', c).why).toMatch(/cannot run/); expect(route('chat', c).why).not.toMatch(/install/i); expect(route('speech', c).to).toBe('device'); }
+    expect(route('chat', { ...old, hub: base.hub }).to).toBe('hub');
+    expect(route('chat', { ...old, hub: { ...base.hub, online: false } }).why).toBe('Waiting for your hub.');
   });
   it('falls back to the phone offline', () => expect(route('chat', { ...base, hub: { ...base.hub, online: false } }).to).toBe('device'));
 });
@@ -195,6 +202,22 @@ describe('small parts', () => {
     const hub = new Hub({ url: 'http://localhost', email: '', access_token: 'old', refresh_token: 'r1', user_id: randomUUID(), device_id: '' }, fetcher, (s) => { saved.push(s); });
     await Promise.all([hub.account(), hub.status(), hub.account()]);
     expect([refreshes, saved.length]).toEqual([1, 1]);
+  });
+  it('follows the hub to a new address and keeps the sign-in, but not to a stranger', async () => {
+    const calls: string[] = [], session = { url: 'http://192.168.1.20:8000', email: 'a', access_token: 'old', refresh_token: 'r1', user_id: 'u', device_id: 'd' };
+    const fetcher = async (url: string, init: Record<string, unknown>) => {
+      const auth = (init.headers as Record<string, string> | undefined)?.Authorization;
+      calls.push(`${url}${auth ? ' with token' : ''}`);
+      if (url.includes('.50:')) return new Response('<html>a printer</html>');
+      if (url.endsWith('/healthz')) return Response.json({ ok: true });
+      if (url.endsWith('/refresh')) return Response.json({ access_token: 'new', refresh_token: 'r2' });
+      return auth === 'Bearer new' ? Response.json({}) : Response.json({ error: { code: 'unauthorized', message: '' } }, { status: 401 });
+    };
+    const hub = new Hub(session, fetcher, () => { throw new Error('the present session must not change'); });
+    await expect(hub.moved('192.168.1.50:8000')).rejects.toThrow('no hub');
+    expect(calls).toEqual(['http://192.168.1.50:8000/healthz']); // a stranger never sees the token
+    expect(await hub.moved('192.168.1.21:8000')).toMatchObject({ url: 'http://192.168.1.21:8000', access_token: 'new', refresh_token: 'r2', user_id: 'u' });
+    expect(hub.session.url).toBe(session.url);
   });
 });
 

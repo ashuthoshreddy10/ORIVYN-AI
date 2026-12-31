@@ -1,6 +1,7 @@
-/** Android settings Expo has no option for. */
-const { withAndroidManifest, withAppBuildGradle, withDangerousMod, withGradleProperties } = require('expo/config-plugins');
-const { mkdirSync, writeFileSync } = require('node:fs');
+/* global __dirname */
+/** Settings Expo has no option for. Listed first in app.config.ts, so its changes are applied after those of the other plugins. */
+const { IOSConfig, withAndroidManifest, withAppBuildGradle, withDangerousMod, withEntitlementsPlist, withGradleProperties, withXcodeProject } = require('expo/config-plugins');
+const { copyFileSync, mkdirSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 
 // Plain http is refused in app code except for private addresses (core/hub.ts, checkHubUrl). The system rule has to
@@ -12,6 +13,15 @@ const NETWORK = `<?xml version="1.0" encoding="utf-8"?>
 `;
 
 module.exports = (config) => {
+  // expo-notifications asks for push. ORIVYN only uses notifications made on the phone, and a free Apple ID cannot sign an app with push.
+  config = withEntitlementsPlist(config, (c) => { delete c.modResults['aps-environment']; return c; });
+  // Siri looks for an app's intents in the app itself, not in its libraries, so this one file becomes part of the app target.
+  config = withXcodeProject(config, (c) => {
+    const { platformProjectRoot, projectName } = c.modRequest, file = 'OrivyIntents.swift';
+    copyFileSync(join(__dirname, file), join(platformProjectRoot, projectName, file));
+    c.modResults = IOSConfig.XcodeUtils.addBuildSourceFileToGroup({ filepath: `${projectName}/${file}`, groupName: projectName, project: c.modResults });
+    return c;
+  });
   config = withDangerousMod(config, ['android', (c) => {
     const dir = join(c.modRequest.platformProjectRoot, 'app/src/main/res/xml');
     mkdirSync(dir, { recursive: true });

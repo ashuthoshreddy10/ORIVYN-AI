@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import json
 import logging
@@ -8,6 +9,7 @@ import uuid
 import zipfile
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from functools import lru_cache
 from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, Request, Response
@@ -20,12 +22,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.exceptions import HTTPException
 
-from . import __version__, ai, storage, sync
+from . import __version__, ai, ids, storage, sync
 from .config import settings
 from .db import dispose, get_db
 from .filetypes import Unsupported, sniff
-from .models import SYNCED, Attachment, Device, Item, Job, SyncOp, User, fields_of
+from .models import SYNCED, Attachment, AuditEvent, Device, Item, Job, SyncOp, User, fields_of
+from .parse import load_whisper, transcribe
 from .security import (
+    MIN_PASSWORD,
     Principal,
     audit,
     client_ip,
@@ -41,6 +45,7 @@ from .security import (
 )
 
 log = logging.getLogger("orivyn.api")
+MAX_SPEECH = 45 * 16_000 * 2
 DB = Annotated[AsyncSession, Depends(get_db)]
 Me = Annotated[Principal, Depends(principal)]
 
@@ -99,7 +104,7 @@ async def schema():
 
 class Credentials(BaseModel):
     email: EmailStr
-    password: str = Field(min_length=10, max_length=200)
+    password: str = Field(min_length=MIN_PASSWORD, max_length=200)
     device_name: str = Field(default="Phone", max_length=100)
 
 
@@ -184,7 +189,8 @@ async def me_get(me: Me, db: DB):
     devices = (await db.execute(select(Device).where(Device.user_id == user.id).order_by(Device.created_at))).scalars().all()
     size, files = (await db.execute(select(func.coalesce(func.sum(Attachment.size), 0), func.count()).where(
         Attachment.user_id == user.id, Attachment.uploaded.is_(True), Attachment.deleted.is_(False)))).one()
-    return {"email": user.email, "allow_external_ai": user.allow_external_ai, "stored_bytes": int(size), "stored_files": files,
+    backup = (await db.execute(select(func.max(AuditEvent.at)).where(AuditEvent.action == "backup"))).scalar_one()
+    return {"email": user.email, "allow_external_ai": user.allow_external_ai, "last_backup_at": backup, "stored_bytes": int(size), "stored_files": files,
             "devices": [{"id": d.id, "name": d.name, "last_seen_at": d.last_seen_at, "current": d.id == me.device_id} for d in devices]}
 
 
@@ -201,6 +207,27 @@ async def me_patch(body: Preferences, me: Me, db: DB):
 async def revoke_device(device_id: uuid.UUID, me: Me, db: DB):
     await db.execute(delete(Device).where(Device.id == device_id, Device.user_id == me.user_id))
     audit(db, me.user_id, "device_revoked")
+    await db.commit()
+    return Response(status_code=204)
+
+
+class ChangePassword(BaseModel):
+    password: str = Field(max_length=200)
+    new_password: str = Field(min_length=MIN_PASSWORD, max_length=200)
+
+
+@app.post("/v1/me/password", status_code=204)
+async def change_password(body: ChangePassword, me: Me, db: DB):
+    limiter.check(f"password:{me.user_id}", 8, 600)
+    user = await load_user(db, me)
+    if not verify_password(body.password, user.password_hash):
+        audit(db, user.id, "password_change_failed")
+        await db.commit()
+        raise error(403, "bad_credentials", "The present password is not right.")
+    user.password_hash = hash_password(body.new_password)
+    # Whoever knew the old password must not stay in. This phone goes on without a new sign-in.
+    await db.execute(delete(Device).where(Device.user_id == user.id, Device.id != me.device_id))
+    audit(db, user.id, "password_changed")
     await db.commit()
     return Response(status_code=204)
 
@@ -256,8 +283,54 @@ class SyncRequest(BaseModel):
     limit: int = Field(default=300, ge=1, le=500)
 
 
+class KeyedSyncRequest(SyncRequest):
+    ids: str | None = Field(default=None, max_length=64)  # `ids.mark` of the phone's keys
+
+
+class IdKeys(BaseModel):
+    keys: list[Annotated[str, StringConstraints(pattern="^[0-9a-f]{64}$")]] = Field(default_factory=list, max_length=20)
+
+
+@app.post("/v1/me/ids")
+async def id_keys(body: IdKeys, me: Me, db: DB):
+    """Tells a phone the keys of the account, and learns those the phone has. The first phone that asks brings the change about."""
+    limiter.check(f"ids:{me.user_id}", 60, 600)
+    user = await sync.lock_user(db, me.user_id)
+    known = ids.keys_of(user)
+    keys = list(dict.fromkeys([*known, *body.keys])) or [ids.first_key(user)]
+    if len(keys) > 20:
+        raise error(409, "too_many_keys", "Too many different accounts were joined in this one.")
+    if keys != known:
+        if user.id_keys and not known:
+            audit(db, user.id, "id_keys_replaced")  # ORIVYN_SECRET has changed
+        audit(db, user.id, "ids_sealed", changed=await ids.use(db, user, keys), keys=len(keys))
+        await db.commit()
+    return {"keys": keys}
+
+
+def _open_ids(op: sync.Op) -> bool:
+    cited = op.fields.get("citations")
+    return any(ids.is_open(i) for i in (op.id, op.fields.get("entity_id"), op.fields.get("series_id"),
+                                        *(c.get("id") for c in (cited if isinstance(cited, list) else []) if isinstance(c, dict))))
+
+
 @app.post("/v1/sync")
-async def sync_endpoint(body: SyncRequest, me: Me, db: DB) -> dict[str, Any]:
+async def sync_older(body: SyncRequest, me: Me, db: DB) -> dict[str, Any]:
+    """For apps that calculate ids without a key. They would add every such record a second time, so this ends when the ids are sealed."""
+    if (await sync.lock_user(db, me.user_id)).id_keys:
+        raise error(426, "update_app", "Update ORIVYN on this phone to go on syncing. Everything on it is kept, and is sent after the update.")
+    return await _sync(body, me, db)
+
+
+@app.post("/v2/sync")
+async def sync_keyed(body: KeyedSyncRequest, me: Me, db: DB) -> dict[str, Any]:
+    keys = ids.keys_of(await sync.lock_user(db, me.user_id))
+    if not keys or body.ids != ids.mark(keys) or any(_open_ids(op) for op in body.ops):
+        raise error(409, "ids", "This phone and the hub do not have the same keys yet.")
+    return await _sync(body, me, db)
+
+
+async def _sync(body: SyncRequest, me: Principal, db: AsyncSession) -> dict[str, Any]:
     limiter.check(f"sync:{me.user_id}", 600, 60)
     results = []
     if body.ops:
@@ -268,8 +341,8 @@ async def sync_endpoint(body: SyncRequest, me: Me, db: DB) -> dict[str, Any]:
     if device:
         device.last_seen_at = datetime.now(UTC)
     await db.execute(delete(SyncOp).where(SyncOp.user_id == me.user_id, SyncOp.created_at < datetime.now(UTC) - timedelta(days=30)))
+    changes, cursor, more = await sync.pull(db, me.user_id, body.cursor, body.limit)  # before the lock goes: the ids may be sealed right after it
     await sync.commit(db)
-    changes, cursor, more = await sync.pull(db, me.user_id, body.cursor, body.limit)
     return {"results": results, "changes": changes, "cursor": cursor, "more": more, "server_time": sync.now_ms()}
 
 
@@ -295,7 +368,7 @@ async def upload(attachment_id: uuid.UUID, request: Request, me: Me, db: DB):
     data = bytes(data)
     digest = hashlib.sha256(data).hexdigest()
     if digest != a.sha256:
-        raise error(409, "checksum_mismatch", "The upload was incomplete. It will be retried.")
+        raise error(409, "checksum_mismatch", "The file did not arrive whole. Try again.")
     try:
         mime, _ = sniff(data, a.name)
     except Unsupported as e:
@@ -315,6 +388,12 @@ async def upload(attachment_id: uuid.UUID, request: Request, me: Me, db: DB):
 async def download(attachment_id: uuid.UUID, me: Me, db: DB):
     a = await _own_attachment(db, me, attachment_id)
     if (data := storage.get(me.user_id, a.id)) is None:
+        if a.uploaded:  # an older hub believed a phone that meant another hub; now the phone that has the file sends it
+            user = await sync.lock_user(db, me.user_id)
+            await db.refresh(a)
+            if storage.get(me.user_id, a.id) is None:  # it may have come in just now
+                sync.write_fields(user, a, {"uploaded": None}, sync.hub_stamp(max(a.clock.values(), default="")))
+            await db.commit()
         raise error(404, "not_uploaded", "That file is not on the hub yet.")
     # Always a download, never rendered: a stored HTML file must not run in the hub's origin.
     return Response(data, media_type="application/octet-stream", headers={"Content-Disposition": "attachment"})
@@ -383,7 +462,7 @@ class ChatRequest(BaseModel):
 
 @app.post("/v1/ai/chat")
 async def ai_chat(body: ChatRequest, me: Me, db: DB):
-    limiter.check(f"chat:{me.user_id}", 40, 60)
+    limiter.check(f"chat:{me.user_id}", 90, 60)  # one question can take two calls: the answer, and the check on it
     await _guard_external(db, me, settings().llm_url)
     messages = [m.model_dump() for m in body.messages]
     if body.schema_:
@@ -401,6 +480,44 @@ async def ai_chat(body: ChatRequest, me: Me, db: DB):
         except ai.AIUnavailable:
             yield 'data: {"error": "ai_unavailable"}\n\n'
     return StreamingResponse(events(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no"})
+
+
+_speech = asyncio.Lock()
+
+
+@lru_cache(maxsize=4)  # the usual one, Hindi, Telugu, and one chosen for requests
+def _whisper(path: str):
+    return load_whisper(path)
+
+
+def _words(raw: bytes, lang: str | None) -> dict:
+    import numpy as np
+    audio = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768
+    # Whisper invents text on silence, and needs at least a second.
+    if len(audio) < 4800 or float(np.sqrt(np.mean(audio**2))) < 1e-3:
+        return {"text": "", "lang": lang}
+    if len(audio) < 1.2 * 16000:
+        audio = np.pad(audio, (0, int(1.2 * 16000) - len(audio)))
+    found, lang = transcribe(audio, settings().whisper_model, lambda p: _whisper(str(p)), lang, hint=True)
+    return {"text": " ".join(s["text"] for s in found), "lang": lang}
+
+
+@app.post("/v1/ai/speech")
+async def ai_speech(request: Request, me: Me, lang: Literal["en", "hi", "te"] | None = None):
+    """One spoken request as 16-bit mono sound at 16 kHz. Neither the sound nor the words are stored or logged."""
+    limiter.check(f"speech:{me.user_id}", 60, 60)
+    model = settings().whisper_model
+    if not (model and model.exists()):
+        raise error(503, "ai_unavailable", "No speech model is installed on this hub.")
+    raw = bytearray()
+    async for part in request.stream():
+        raw += part
+        if len(raw) > MAX_SPEECH:
+            raise error(413, "too_large", "This is too long for a spoken request.")
+    if len(raw) % 2:
+        raise error(422, "invalid", "This is not 16-bit sound.")
+    async with _speech:
+        return await asyncio.to_thread(_words, bytes(raw), lang)
 
 
 class EmbedRequest(BaseModel):

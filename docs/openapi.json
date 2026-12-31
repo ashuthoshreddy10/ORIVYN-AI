@@ -266,6 +266,42 @@
     }
    }
   },
+  "/v1/me/password": {
+   "post": {
+    "summary": "Change Password",
+    "operationId": "change_password_v1_me_password_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ChangePassword"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ]
+   }
+  },
   "/v1/me/delete": {
    "post": {
     "summary": "Delete Account",
@@ -579,6 +615,61 @@
     ]
    }
   },
+  "/v1/ai/speech": {
+   "post": {
+    "summary": "Ai Speech",
+    "description": "One spoken request as 16-bit mono sound at 16 kHz. Neither the sound nor the words are stored or logged.",
+    "operationId": "ai_speech_v1_ai_speech_post",
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "lang",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "en",
+          "hi",
+          "te"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Lang"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/v1/ai/embed": {
    "post": {
     "summary": "Ai Embed",
@@ -623,6 +714,27 @@
  },
  "components": {
   "schemas": {
+   "ChangePassword": {
+    "properties": {
+     "password": {
+      "type": "string",
+      "maxLength": 200,
+      "title": "Password"
+     },
+     "new_password": {
+      "type": "string",
+      "maxLength": 200,
+      "minLength": 10,
+      "title": "New Password"
+     }
+    },
+    "type": "object",
+    "required": [
+     "password",
+     "new_password"
+    ],
+    "title": "ChangePassword"
+   },
    "ChatMessage": {
     "properties": {
      "role": {

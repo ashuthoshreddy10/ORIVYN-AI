@@ -1,0 +1,307 @@
+5.603328 M trained
+['asr\\syn_0', 'asr\\syn_1', 'asr\\syn_2', 'asr\\syn_3', 'asr\\syn_4', 'asr\\syn_5', 'asr\\syn_6'] 6300
+['asr/real_in'] 888
+['asr/real_en'] 270
+1 0.0 min loss 1.592
+2 0.2 min loss 1.732
+3 0.3 min loss 1.933
+10 1.7 min loss 1.863
+20 3.1 min loss 1.821
+30 4.5 min loss 1.807
+40 5.9 min loss 1.744
+50 7.5 min loss 1.688
+60 8.9 min loss 1.554
+70 10.8 min loss 1.447
+80 12.4 min loss 1.33
+90 14.1 min loss 1.242
+100 15.6 min loss 1.182
+110 16.9 min loss 1.164
+120 18.4 min loss 1.145
+130 19.9 min loss 1.135
+140 21.7 min loss 1.12
+150 23.3 min loss 1.093
+160 25.0 min loss 1.084
+170 27.0 min loss 1.071
+180 28.7 min loss 1.045
+190 30.4 min loss 1.044
+200 32.2 min loss 1.051
+210 34.3 min loss 1.05
+220 36.0 min loss 1.03
+230 37.5 min loss 1.03
+240 39.1 min loss 1.028
+250 41.0 min loss 1.021
+260 42.8 min loss 1.008
+270 44.6 min loss 1.007
+280 46.4 min loss 0.996
+290 48.0 min loss 0.989
+300 49.6 min loss 0.983
+310 51.3 min loss 0.978
+320 53.3 min loss 0.971
+330 54.9 min loss 0.973
+340 56.8 min loss 0.971
+350 58.3 min loss 0.961
+360 60.0 min loss 0.961
+370 61.4 min loss 0.964
+380 63.0 min loss 0.96
+390 64.6 min loss 0.963
+400 66.5 min loss 0.958
+410 68.0 min loss 0.956
+420 69.8 min loss 0.964
+430 71.4 min loss 0.963
+440 72.9 min loss 0.965
+450 74.5 min loss 0.977
+460 76.1 min loss 0.98
+470 77.9 min loss 0.963
+480 79.7 min loss 0.963
+490 81.1 min loss 0.953
+500 82.3 min loss 0.941
+510 83.7 min loss 0.943
+520 85.6 min loss 0.95
+530 87.1 min loss 0.957
+540 88.5 min loss 0.954
+550 89.9 min loss 0.955
+560 91.6 min loss 0.963
+570 93.4 min loss 0.959
+580 95.0 min loss 0.947
+590 96.6 min loss 0.95
+600 98.0 min loss 0.955
+610 100.0 min loss 0.953
+620 101.9 min loss 0.958
+630 103.8 min loss 0.962
+640 105.3 min loss 0.958
+650 106.8 min loss 0.951
+660 108.5 min loss 0.933
+670 110.1 min loss 0.929
+680 111.9 min loss 0.924
+690 113.6 min loss 0.917
+700 115.1 min loss 0.917
+710 116.6 min loss 0.92
+720 117.8 min loss 0.921
+730 119.3 min loss 0.922
+740 120.9 min loss 0.92
+750 122.6 min loss 0.92
+760 124.3 min loss 0.918
+770 126.2 min loss 0.917
+780 127.7 min loss 0.92
+790 129.3 min loss 0.918
+800 131.3 min loss 0.916
+810 133.0 min loss 0.923
+820 134.4 min loss 0.916
+830 136.1 min loss 0.914
+840 137.3 min loss 0.915
+850 138.5 min loss 0.92
+860 139.8 min loss 0.922
+870 141.1 min loss 0.933
+880 142.7 min loss 0.927
+890 144.0 min loss 0.931
+900 145.7 min loss 0.925
+910 147.4 min loss 0.908
+920 148.7 min loss 0.893
+930 150.5 min loss 0.896
+940 152.0 min loss 0.9
+950 153.4 min loss 0.904
+960 155.0 min loss 0.913
+970 156.3 min loss 0.917
+980 157.7 min loss 0.911
+990 159.0 min loss 0.906
+1000 160.4 min loss 0.903
+1010 161.7 min loss 0.894
+1020 163.2 min loss 0.897
+1030 164.9 min loss 0.904
+1040 166.2 min loss 0.896
+1050 167.7 min loss 0.892
+1060 169.3 min loss 0.89
+1070 171.2 min loss 0.885
+1080 173.0 min loss 0.879
+1090 174.7 min loss 0.882
+1100 176.3 min loss 0.882
+1110 178.0 min loss 0.883
+1120 179.8 min loss 0.878
+1130 181.5 min loss 0.886
+1140 183.3 min loss 0.886
+1150 185.2 min loss 0.883
+Traceback (most recent call last):
+  File "<home>\AppData\Local\Temp\claude\s\776659480662\scratchpad\kws\asr\fit.py", line 52, in <module>
+    X,Y,W=batch(); l=m.decoder(Y[:,:-1],m.encoder(X)); c=F.cross_entropy(l.transpose(1,2),Y[:,1:],reduction='none',label_smoothing=.05); c=(c*W[:,1:]).sum()/W[:,1:].sum()
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<home>\AppData\Local\Temp\claude\s\776659480662\scratchpad\kwsenv\Lib\site-packages\torch\nn\modules\module.py", line 1788, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<home>\AppData\Local\Temp\claude\s\776659480662\scratchpad\kwsenv\Lib\site-packages\torch\nn\modules\module.py", line 1799, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<home>\AppData\Local\Temp\claude\s\776659480662\scratchpad\kws\asr\net.py", line 58, in forward
+    return s.ln(x)@s.token_embedding.weight.T
+           ~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~
+RuntimeError: [enforce fail at alloc_cpu.cpp:117] data. DefaultCPUAllocator: not enough memory: you tried to allocate 46470144 bytes.
+5.603328 M trained
+['asr\\syn_0', 'asr\\syn_1', 'asr\\syn_2', 'asr\\syn_3', 'asr\\syn_4', 'asr\\syn_5', 'asr\\syn_6'] 6300
+['asr/real_in'] 888
+['asr/real_en'] 270
+goes on at 1150
+1160 186.9 min loss 0.916
+1170 188.5 min loss 0.891
+1180 190.4 min loss 0.89
+1190 191.7 min loss 0.894
+1200 192.9 min loss 0.891
+1210 194.3 min loss 0.888
+1220 195.6 min loss 0.893
+1230 197.0 min loss 0.895
+1240 198.4 min loss 0.894
+1250 199.6 min loss 0.892
+1260 201.1 min loss 0.887
+1270 202.2 min loss 0.888
+1280 203.4 min loss 0.887
+1290 204.4 min loss 0.887
+1300 205.8 min loss 0.896
+1310 207.3 min loss 0.903
+1320 208.9 min loss 0.9
+1330 210.4 min loss 0.896
+1340 211.8 min loss 0.899
+1350 212.9 min loss 0.896
+1360 214.5 min loss 0.891
+1370 216.1 min loss 0.894
+1380 217.3 min loss 0.9
+1390 218.9 min loss 0.895
+1400 220.2 min loss 0.889
+1410 221.3 min loss 0.888
+1420 222.6 min loss 0.885
+1430 224.0 min loss 0.884
+1440 225.3 min loss 0.88
+1450 226.7 min loss 0.895
+1460 228.2 min loss 0.899
+1470 230.0 min loss 0.9
+5.603328 M trained
+['asr\\syn_0', 'asr\\syn_1', 'asr\\syn_2', 'asr\\syn_3', 'asr\\syn_4', 'asr\\syn_5', 'asr\\syn_6'] 6300
+['asr/real_in'] 888
+['asr/real_en'] 270
+goes on at 1450
+1460 228.0 min loss 0.883
+1470 229.5 min loss 0.875
+1480 230.7 min loss 0.877
+1490 232.0 min loss 0.876
+1500 233.1 min loss 0.876
+1510 234.4 min loss 0.886
+1520 235.6 min loss 0.893
+1530 236.9 min loss 0.9
+1540 238.3 min loss 0.903
+1550 239.8 min loss 0.906
+1560 241.1 min loss 0.9
+1570 242.4 min loss 0.896
+1580 243.6 min loss 0.89
+1590 244.8 min loss 0.892
+1600 246.2 min loss 0.891
+1610 247.6 min loss 0.883
+1620 249.0 min loss 0.879
+1630 250.5 min loss 0.882
+1640 252.0 min loss 0.879
+1650 253.4 min loss 0.885
+1660 254.9 min loss 0.886
+1670 256.1 min loss 0.889
+1680 257.3 min loss 0.883
+1690 258.5 min loss 0.881
+1700 259.9 min loss 0.876
+1710 261.0 min loss 0.882
+1720 262.1 min loss 0.883
+1730 263.4 min loss 0.883
+1740 264.5 min loss 0.881
+1750 265.9 min loss 0.879
+1760 267.2 min loss 0.876
+1770 269.0 min loss 0.872
+1780 270.8 min loss 0.878
+1790 272.7 min loss 0.885
+1800 274.4 min loss 0.883
+1810 276.5 min loss 0.884
+1820 278.2 min loss 0.889
+1830 280.1 min loss 0.887
+1840 282.0 min loss 0.881
+1850 283.5 min loss 0.88
+1860 284.4 min loss 0.878
+1870 285.5 min loss 0.879
+1880 286.4 min loss 0.879
+1890 287.3 min loss 0.881
+1900 288.3 min loss 0.884
+1910 289.2 min loss 0.883
+1920 290.0 min loss 0.881
+1930 290.8 min loss 0.884
+1940 291.8 min loss 0.88
+1950 292.7 min loss 0.892
+1960 293.7 min loss 0.893
+1970 294.7 min loss 0.893
+1980 295.7 min loss 0.888
+1990 296.7 min loss 0.895
+2000 297.5 min loss 0.882
+2010 298.4 min loss 0.877
+2020 299.5 min loss 0.879
+2030 300.4 min loss 0.88
+2040 301.3 min loss 0.872
+2050 302.3 min loss 0.87
+2060 303.1 min loss 0.871
+2070 303.9 min loss 0.867
+2080 304.9 min loss 0.867
+2090 305.6 min loss 0.878
+2100 306.6 min loss 0.882
+2110 307.6 min loss 0.889
+2120 308.5 min loss 0.887
+2130 309.3 min loss 0.882
+2140 310.5 min loss 0.872
+2150 311.5 min loss 0.872
+2160 312.4 min loss 0.876
+2170 313.4 min loss 0.881
+2180 314.4 min loss 0.881
+2190 315.3 min loss 0.884
+2200 316.3 min loss 0.883
+2210 317.2 min loss 0.872
+2220 318.1 min loss 0.871
+2230 319.1 min loss 0.87
+2240 319.9 min loss 0.873
+2250 320.9 min loss 0.871
+2260 321.9 min loss 0.874
+2270 322.9 min loss 0.875
+2280 323.8 min loss 0.887
+2290 324.7 min loss 0.885
+2300 325.6 min loss 0.881
+2310 326.4 min loss 0.879
+2320 327.3 min loss 0.877
+2330 328.3 min loss 0.872
+2340 329.3 min loss 0.883
+2350 330.3 min loss 0.886
+2360 331.2 min loss 0.885
+2370 332.2 min loss 0.884
+5.603328 M trained
+['asr\\syn_0', 'asr\\syn_1', 'asr\\syn_2', 'asr\\syn_3', 'asr\\syn_4', 'asr\\syn_5', 'asr\\syn_6'] 6300
+['asr/real_in'] 888
+['asr/real_en'] 270
+goes on at 2350
+2360 331.4 min loss 0.869
+2370 332.5 min loss 0.889
+2380 333.3 min loss 0.877
+2390 334.3 min loss 0.873
+2400 335.3 min loss 0.872
+2410 336.2 min loss 0.879
+2420 337.2 min loss 0.873
+2430 337.9 min loss 0.88
+2440 339.2 min loss 0.885
+2450 339.9 min loss 0.889
+2460 340.8 min loss 0.879
+2470 341.5 min loss 0.886
+2480 342.4 min loss 0.879
+2490 343.6 min loss 0.876
+2500 344.4 min loss 0.872
+2510 345.4 min loss 0.873
+2520 346.3 min loss 0.865
+2530 347.4 min loss 0.867
+2540 348.3 min loss 0.864
+2550 349.3 min loss 0.866
+2560 350.2 min loss 0.87
+2570 351.0 min loss 0.87
+2580 352.0 min loss 0.876
+2590 353.0 min loss 0.883
+2600 353.8 min loss 0.88
+2610 354.6 min loss 0.879
+2620 355.4 min loss 0.875
+2630 356.3 min loss 0.869
+2640 357.2 min loss 0.862
+2650 358.1 min loss 0.863
+2660 359.1 min loss 0.865
+done 2668
